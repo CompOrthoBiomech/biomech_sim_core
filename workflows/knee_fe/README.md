@@ -14,7 +14,7 @@ ingest_segmentation → kneemesh_brep → kneemesh_mesh → build_febio_model �
 
 ```bash
 cd workflows/knee_fe
-GIT_LFS_SKIP_SMUDGE=1 uv sync        # see "Known issues"
+uv sync
 uv run python scripts/make_synthetic_segmentation.py   # demo input
 uv run snakemake --profile profiles/local -n           # dry run: the plan
 uv run snakemake --profile profiles/local              # run (~20 s for the demo)
@@ -66,9 +66,6 @@ first use: partition/account names, scratch path, how FEBio is provided
 
 ## Known issues
 
-- `kneemesh` installs from git, and its repo references a Git LFS object that is
-  missing on GitHub (`tests/dat/femoral_cartilage.nii`). `GIT_LFS_SKIP_SMUDGE=1`
-  skips LFS downloads (the package code does not need them).
 - The workflow run id is created in `onstart` and reaches jobs through the
   environment (`BIOMECH_SIM_WORKFLOW_RUN_ID`); Snakemake's Slurm executor submits with
   the caller's environment by default. If a cluster setting strips it, jobs still run

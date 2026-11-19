@@ -62,7 +62,7 @@ Read before designing anything: `docs/requirements.md`, `docs/architecture.md`,
 - `uv run pytest` - tests
 - `uv run ruff check . && uv run ruff format .`
 - `docker compose up -d` - local PostgreSQL
-- Workflow (own uv env): `cd workflows/knee_fe && GIT_LFS_SKIP_SMUDGE=1 uv sync &&
+- Workflow (own uv env): `cd workflows/knee_fe && uv sync &&
   uv run snakemake --profile profiles/local` (FEBio on PATH; demo input via
   `scripts/make_synthetic_segmentation.py`)
 - Inspect provenance: `uv run python -m biomech_sim_core.catalog.spool show <spool_dir>`
