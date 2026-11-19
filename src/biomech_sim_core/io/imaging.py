@@ -30,9 +30,7 @@ def read_geometry(path: Path, frame: CoordinateFrame | None = None) -> ImageGeom
     )
 
 
-def describe_image(
-    path: Path, modality: Literal["CT", "MR", "US", "XR", "other"], defaced: bool = False
-) -> ImageMeta:
+def describe_image(path: Path, modality: Literal["CT", "MR", "US", "XR", "other"], defaced: bool = False) -> ImageMeta:
     return ImageMeta(modality=modality, geometry=read_geometry(path), defaced=defaced)
 
 

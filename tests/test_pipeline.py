@@ -38,9 +38,7 @@ def run_pipeline(w):
             out,
             name="knee_seg",
             format=FileFormat.NRRD,
-            metadata=SegmentationMeta(
-                geometry=GEOM, labels={1: "femur", 2: "tibia"}, method="automatic"
-            ),
+            metadata=SegmentationMeta(geometry=GEOM, labels={1: "femur", 2: "tibia"}, method="automatic"),
         )
 
     with t.activity("mesh_tibia", "meshing", parameters={"edge_mm": 0.8}) as act:
@@ -64,9 +62,7 @@ def run_pipeline(w):
             name="gait_result",
             format=FileFormat.FEBIO_XPLT,
             subject_id=mesh.subject_id,
-            metadata=SimulationResultMeta(
-                solver=SolverRef(name="febio", version="4.8"), converged=True
-            ),
+            metadata=SimulationResultMeta(solver=SolverRef(name="febio", version="4.8"), converged=True),
         )
     return seg, mesh, res
 
@@ -97,14 +93,21 @@ def test_failed_activity_recorded_without_outputs(world):
             out,
             name="partial",
             format=FileFormat.FEBIO_XPLT,
-            metadata=SimulationResultMeta(
-                solver=SolverRef(name="febio", version="4.8"), converged=False
-            ),
+            metadata=SimulationResultMeta(solver=SolverRef(name="febio", version="4.8"), converged=False),
         )
         raise RuntimeError("solver crashed")
     failed = [a for a in cat.activities.values() if a.status is ActivityStatus.FAILED]
     assert len(failed) == 1 and "solver crashed" in failed[0].error
     assert len(cat.artifacts) == n_before  # no outputs registered
+
+
+def test_non_json_parameters_fail_before_work_runs(world):
+    t, cat = world["tracker"], world["catalog"]
+    n_before = len(cat.activities)
+    ran = False
+    with pytest.raises(ValueError), t.activity("simulate", "simulation", parameters={"bad": object()}):
+        ran = True
+    assert not ran and len(cat.activities) == n_before
 
 
 def test_gc_only_removes_unreferenced_and_respects_pins(world):
@@ -120,9 +123,7 @@ def test_gc_only_removes_unreferenced_and_respects_pins(world):
     assert plan_gc(cat, store, grace=timedelta(days=1)).digests == ()
 
     # Pin the result (and its upstream), tombstone the mesh: mesh must survive.
-    cat.add_release(
-        Release(study_id=world["study"].id, name="paper", artifact_ids=frozenset({res.id}))
-    )
+    cat.add_release(Release(study_id=world["study"].id, name="paper", artifact_ids=frozenset({res.id})))
     cat.tombstone(mesh.id)
     plan = plan_gc(cat, store, grace=timedelta(seconds=-1))
     assert plan.digests == (orphan_digest,)

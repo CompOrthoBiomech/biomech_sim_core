@@ -24,12 +24,12 @@ import traceback
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, overload
 from uuid import UUID, uuid4
 
-from pydantic import JsonValue
+from pydantic import JsonValue, TypeAdapter
 
-from ..catalog.base import Catalog
+from ..catalog.base import CatalogWriter
 from ..models import (
     Activity,
     ActivityStatus,
@@ -61,9 +61,7 @@ def _suffix(path: Path) -> str:
 
 
 class ActivityContext:
-    def __init__(
-        self, tracker: Tracker, activity_id: UUID, workdir: Path, subject_id: UUID | None
-    ) -> None:
+    def __init__(self, tracker: Tracker, activity_id: UUID, workdir: Path, subject_id: UUID | None) -> None:
         self._tracker = tracker
         self.id = activity_id
         self.workdir = workdir
@@ -73,8 +71,16 @@ class ActivityContext:
         self.outputs: list[Artifact] = []
         self.blobs: list[Blob] = []
 
+    @overload
+    def use(self, artifact: Artifact, role: str, materialize: Literal[True] = True) -> Path: ...
+    @overload
+    def use(self, artifact: Artifact, role: str, materialize: Literal[False]) -> None: ...
+    @overload
+    def use(self, artifact: Artifact, role: str, materialize: bool) -> Path | None: ...
+
     def use(self, artifact: Artifact, role: str, materialize: bool = True) -> Path | None:
-        """Declare an input. Returns a local path to its bytes (read-only)."""
+        """Declare an input. Returns a local path to its bytes (read-only),
+        or None when `materialize=False` (lineage only, no bytes fetched)."""
         self.inputs.append(Usage(artifact_id=artifact.id, role=role))
         self._input_artifacts.append(artifact)
         if not materialize:
@@ -115,10 +121,13 @@ class ActivityContext:
         return art
 
 
+_PARAMS: TypeAdapter[dict[str, JsonValue]] = TypeAdapter(dict[str, JsonValue])
+
+
 class Tracker:
     def __init__(
         self,
-        catalog: Catalog,
+        catalog: CatalogWriter,
         store: BlobStore,
         study_id: UUID,
         *,
@@ -147,10 +156,13 @@ class Tracker:
         name: str,
         activity_type: str,
         *,
-        parameters: Mapping[str, JsonValue] | None = None,
+        parameters: Mapping[str, Any] | None = None,
         subject_id: UUID | None = None,
         code_ref: str | None = None,
     ) -> Iterator[ActivityContext]:
+        # Typed loosely so plain config dicts type-check; validated as JSON here, before
+        # any work runs, so a bad value fails fast rather than after a long solve.
+        params = _PARAMS.validate_python(dict(parameters or {}))
         activity_id = uuid4()
         started = utcnow()
         workdir = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=self.scratch_root))
@@ -163,7 +175,7 @@ class Tracker:
             "workflow_run_id": self.workflow_run_id,
             "agent_id": self.agent_id,
             "environment_id": self.environment.id,
-            "parameters": dict(parameters or {}),
+            "parameters": params,
             "started_at": started,
             "host": socket.gethostname(),
             "code_ref": code_ref,
@@ -181,9 +193,7 @@ class Tracker:
             self.catalog.record_activity(failed, blobs=[], outputs=[])
             raise
         else:
-            done = Activity(
-                **common, inputs=ctx.inputs, status=ActivityStatus.SUCCEEDED, ended_at=utcnow()
-            )
+            done = Activity(**common, inputs=ctx.inputs, status=ActivityStatus.SUCCEEDED, ended_at=utcnow())
             self.catalog.record_activity(done, blobs=ctx.blobs, outputs=ctx.outputs)
         finally:
             if not self.keep_workdir and not os.environ.get("BIOMECH_SIM_KEEP_WORKDIR"):

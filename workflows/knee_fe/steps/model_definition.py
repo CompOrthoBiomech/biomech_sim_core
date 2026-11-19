@@ -20,10 +20,11 @@ from typing import Any
 import meshio
 import numpy as np
 import pyfebio as feb
+from pyfebio.mesh import SolidFEBioElementType
 
 #: meshio cell type -> FEBio element type. Higher-order elements need node
 #: reordering between VTK and FEBio conventions - add with care.
-_SOLIDS = {"tetra": "tet4", "hexahedron": "hex8"}
+_SOLIDS: dict[str, SolidFEBioElementType] = {"tetra": "tet4", "hexahedron": "hex8"}
 _NOT_SETS = {"node_id", "element_id", "structure", "scaled_jacobian", "frobenius_aspect", "warp"}
 
 
@@ -36,9 +37,7 @@ def _add_structure(
     params: dict[str, Any],
 ) -> tuple[int, int]:
     m = meshio.read(path)
-    model.mesh_.add_node_domain(
-        feb.mesh.numpy_to_nodes(m.points, name=structure, offset=node_offset)
-    )
+    model.mesh_.add_node_domain(feb.mesh.numpy_to_nodes(m.points, name=structure, offset=node_offset))
     n_elems = 0
     for block in m.cells:
         if block.type in _SOLIDS:
@@ -58,9 +57,7 @@ def _add_structure(
             continue
         ids = np.flatnonzero(np.asarray(values).ravel() == 1) + 1 + node_offset
         if ids.size:
-            model.mesh_.add_node_set(
-                feb.mesh.NodeSet(name=f"{structure}_{name}", text=",".join(map(str, ids)))
-            )
+            model.mesh_.add_node_set(feb.mesh.NodeSet(name=f"{structure}_{name}", text=",".join(map(str, ids))))
     mat = params.get("materials", {}).get(structure, params["default_material"])
     model.material_.add_material(
         feb.material.NeoHookean(
@@ -80,16 +77,10 @@ def build_model(mesh_paths: dict[str, Path], params: dict[str, Any]) -> feb.mode
         nodes, elems = _add_structure(model, structure, path, nodes, elems, params)
 
     # DEMO loading: menisci - fix the posterior horn, displace the anterior horn.
-    model.loaddata_.add_load_curve(
-        feb.loaddata.LoadCurve(id=1, points=feb.loaddata.CurvePoints(points=["0,0", "1,1"]))
-    )
+    model.loaddata_.add_load_curve(feb.loaddata.LoadCurve(id=1, points=feb.loaddata.CurvePoints(points=["0,0", "1,1"])))
     for structure in mesh_paths:
         if structure.endswith("meniscus"):
-            model.boundary_.add_bc(
-                feb.boundary.BCZeroDisplacement(
-                    node_set=f"{structure}_posterior_horn", x_dof=1, y_dof=1, z_dof=1
-                )
-            )
+            model.boundary_.add_bc(feb.boundary.BCZeroDisplacement(node_set=f"{structure}_posterior_horn", x_dof=1, y_dof=1, z_dof=1))
             model.boundary_.add_bc(
                 feb.boundary.BCPrescribedDisplacement(
                     node_set=f"{structure}_anterior_horn",
@@ -98,11 +89,6 @@ def build_model(mesh_paths: dict[str, Path], params: dict[str, Any]) -> feb.mode
                 )
             )
     model.output_.add_plotfile(
-        feb.output.OutputPlotfile(
-            all_vars=[
-                feb.output.Var(type=v)
-                for v in params.get("plot_variables", ["displacement", "stress"])
-            ]
-        )
+        feb.output.OutputPlotfile(all_vars=[feb.output.Var(type=v) for v in params.get("plot_variables", ["displacement", "stress"])])
     )
     return model

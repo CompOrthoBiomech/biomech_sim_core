@@ -24,19 +24,22 @@ from ..models import (
 )
 
 
-class Catalog(Protocol):
+class CatalogWriter(Protocol):
+    """Append-only write side: everything a pipeline (Tracker / WorkflowContext) needs.
+
+    Satisfied by the full catalogs *and* by the write-only `SpoolCatalog` used on
+    compute nodes without DB access (ADR-0008).
+    """
+
     # --- registry
     def add_study(self, study: Study) -> None: ...
     def add_subject(self, subject: Subject) -> None: ...
     def upsert_agent(self, agent: Agent) -> None: ...
     def upsert_environment(self, env: SoftwareEnvironment) -> None: ...
     def add_workflow_run(self, run: WorkflowRun) -> None: ...
-    def add_release(self, release: Release) -> None: ...
 
     # --- provenance
-    def record_activity(
-        self, activity: Activity, blobs: Iterable[Blob], outputs: Iterable[Artifact]
-    ) -> None:
+    def record_activity(self, activity: Activity, blobs: Iterable[Blob], outputs: Iterable[Artifact]) -> None:
         """Atomically write an activity, its usages, new blobs, and outputs."""
         ...
 
@@ -44,6 +47,12 @@ class Catalog(Protocol):
         """Register ingested data with no generating activity (generated_by=None).
         Prefer modelling ingest as an Activity so the source is captured."""
         ...
+
+
+class Catalog(CatalogWriter, Protocol):
+    """Full catalog: writes plus releases, queries and GC support."""
+
+    def add_release(self, release: Release) -> None: ...
 
     # --- queries
     def get_artifact(self, artifact_id: UUID) -> Artifact: ...

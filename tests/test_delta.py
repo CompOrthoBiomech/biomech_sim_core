@@ -13,9 +13,7 @@ from biomech_sim_core.tables.delta import append_results, snapshot
 def test_append_and_pinned_snapshot(tmp_path):
     uri = str(tmp_path / "contact_results")
     a1, a2 = uuid4(), uuid4()
-    v0 = append_results(
-        pl.DataFrame({"t": [0.0, 0.1], "peak_contact_MPa": [1.2, 3.4]}), uri, activity_id=a1
-    )
+    v0 = append_results(pl.DataFrame({"t": [0.0, 0.1], "peak_contact_MPa": [1.2, 3.4]}), uri, activity_id=a1)
     v1 = append_results(pl.DataFrame({"t": [0.0], "peak_contact_MPa": [2.0]}), uri, activity_id=a2)
     assert (v0, v1) == (0, 1)
 

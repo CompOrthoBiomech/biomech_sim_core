@@ -25,9 +25,7 @@ from biomech_sim_core.workflow import ArtifactHandle, WorkflowContext
 from . import model_definition
 
 
-def build_model(
-    ctx: WorkflowContext, subject: str, mesh_handle: Path, febio_cfg: dict[str, Any], out: Path
-) -> None:
+def build_model(ctx: WorkflowContext, subject: str, mesh_handle: Path, febio_cfg: dict[str, Any], out: Path) -> None:
     meshes = ArtifactHandle.read(mesh_handle).artifacts
     params = febio_cfg["model"]
     units = UnitSystem.model_validate(febio_cfg["units"])
@@ -51,7 +49,7 @@ def build_model(
                 solver=SolverRef(name="febio", version=febio_cfg.get("version", "unknown")),
                 units=units,
                 analysis_type=params.get("analysis_type"),
-                summary={"structures": sorted(paths), "febio_spec": model.version},
+                summary={"structures": [*sorted(paths)], "febio_spec": model.version},
             ),
         )
     ArtifactHandle(activity_id=act.id, artifacts={"model": art}).write(out)
@@ -72,9 +70,8 @@ def run(
     """Run FEBio. Non-convergence is a *successful* activity with converged=False;
     a missing plot file (FEBio could not start) fails the activity."""
     model = ArtifactHandle.read(model_handle).one("model")
-    tool = probe_tool(
-        "febio4", febio_cfg["executable"], version=febio_cfg.get("version", "unknown")
-    )
+    tool = probe_tool("febio4", febio_cfg["executable"], version=febio_cfg.get("version", "unknown"))
+    assert tool.path is not None  # probe_tool always records the resolved path
     tracker = ctx.tracker(tools=[tool])
     with tracker.activity(
         "run_febio",
@@ -107,20 +104,20 @@ def run(
         log_text = log_path.read_text(errors="replace") if log_path.exists() else proc.stdout
         if not log_path.exists():
             log_path.write_text(proc.stdout + proc.stderr)
-        log = act.produce(
-            log_path, name="febio_log", format=FileFormat.TEXT, metadata=LogMeta(stream="solver")
-        )
+        log = act.produce(log_path, name="febio_log", format=FileFormat.TEXT, metadata=LogMeta(stream="solver"))
         if not xplt_path.exists():
             raise RuntimeError(f"FEBio produced no plot file (exit {proc.returncode}); see log")
         version = m.group(1) if (m := _VERSION.search(log_text)) else tool.version
-        meta_in = model.metadata  # ModelDefinitionMeta
+        meta_in = model.metadata
+        if not isinstance(meta_in, ModelDefinitionMeta):
+            raise TypeError(f"expected a model_definition artifact, got kind={meta_in.kind!r}")
         result = act.produce(
             xplt_path,
             name="febio_result",
             format=FileFormat.FEBIO_XPLT,
             metadata=SimulationResultMeta(
                 solver=SolverRef(name="febio", version=version),
-                units=meta_in.units,  # type: ignore[union-attr]
+                units=meta_in.units,
                 converged=proc.returncode == 0 and bool(_NORMAL.search(log_text)),
             ),
         )
@@ -141,7 +138,8 @@ def convert(ctx: WorkflowContext, subject: str, run_handle: Path, out: Path) -> 
         dst = act.workdir / "run.hdf5"
         xplt.to_hdf5(src, dst)
         with h5py.File(dst) as f:
-            n_states = len(f["states"]) if "states" in f else 0
+            states = f.get("states")
+            n_states = len(states) if isinstance(states, h5py.Group) else 0
         result = act.produce(
             dst,
             name="febio_result_hdf5",

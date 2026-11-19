@@ -51,9 +51,7 @@ class InMemoryCatalog:
         self.releases[release.id] = release
 
     # --- provenance
-    def record_activity(
-        self, activity: Activity, blobs: Iterable[Blob], outputs: Iterable[Artifact]
-    ) -> None:
+    def record_activity(self, activity: Activity, blobs: Iterable[Blob], outputs: Iterable[Artifact]) -> None:
         outputs = list(outputs)
         for u in activity.inputs:
             if u.artifact_id not in self.artifacts:

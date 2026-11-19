@@ -41,9 +41,7 @@ def append_results(
     return DeltaTable(table_uri, storage_options=storage_options).version()
 
 
-def snapshot(
-    table_uri: str, version: int | None = None, storage_options: dict[str, str] | None = None
-) -> tuple[pl.DataFrame, TableMeta]:
+def snapshot(table_uri: str, version: int | None = None, storage_options: dict[str, str] | None = None) -> tuple[pl.DataFrame, TableMeta]:
     """Read a pinned version of a Delta table and describe it for provenance."""
     from deltalake import DeltaTable
 

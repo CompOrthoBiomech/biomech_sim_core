@@ -31,13 +31,16 @@ def test_identified_data_rejected():
 
 
 def test_metadata_discriminator_roundtrip():
-    a = Artifact(
-        study_id=uuid4(),
-        name="mesh",
-        digest=DIGEST,
-        size_bytes=1,
-        format=FileFormat.VTU,
-        metadata={"kind": "mesh", "n_points": 10, "n_cells": 3, "cell_types": ["tet4"]},
+    # Validate from raw data (as read from JSON/DB) so the `kind` discriminator is exercised.
+    a = Artifact.model_validate(
+        {
+            "study_id": uuid4(),
+            "name": "mesh",
+            "digest": DIGEST,
+            "size_bytes": 1,
+            "format": FileFormat.VTU,
+            "metadata": {"kind": "mesh", "n_points": 10, "n_cells": 3, "cell_types": ["tet4"]},
+        }
     )
     assert isinstance(a.metadata, MeshMeta)
     assert a.kind == "mesh"
@@ -59,9 +62,7 @@ def test_bad_digest_rejected():
 
 def test_image_geometry_dimension_check():
     with pytest.raises(ValidationError, match="dimensionality"):
-        ImageGeometry(
-            size=(4, 4, 4), spacing=(1, 1), origin=(0, 0, 0), direction=(1,) * 9, pixel_type="u8"
-        )
+        ImageGeometry(size=(4, 4, 4), spacing=(1, 1), origin=(0, 0, 0), direction=(1,) * 9, pixel_type="u8")
 
 
 def test_environment_is_content_addressed():

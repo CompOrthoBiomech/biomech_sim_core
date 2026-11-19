@@ -16,9 +16,7 @@ from pydantic import Field, JsonValue, model_validator
 from .common import BioSimModel, PhiLevel, Slug, utcnow
 
 #: Regions where imaging/derived geometry may be face-recognisable (ADR-0006).
-HEAD_NECK_REGIONS = frozenset(
-    {"head", "face", "skull", "jaw", "tmj", "neck", "cervical_spine", "shoulder_with_neck"}
-)
+HEAD_NECK_REGIONS = frozenset({"head", "face", "skull", "jaw", "tmj", "neck", "cervical_spine", "shoulder_with_neck"})
 
 
 class Study(BioSimModel):

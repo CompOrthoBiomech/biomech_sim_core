@@ -1,4 +1,4 @@
-from .base import Catalog
+from .base import Catalog, CatalogWriter
 from .memory import InMemoryCatalog
 
-__all__ = ["Catalog", "InMemoryCatalog"]
+__all__ = ["Catalog", "CatalogWriter", "InMemoryCatalog"]

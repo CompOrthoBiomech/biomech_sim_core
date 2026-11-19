@@ -90,6 +90,7 @@ def test_handles_chain_steps_and_spool_ingests(ctx, tmp_path):
     assert ctx.study_id in cat.studies and ctx.subject_id("s1") in cat.subjects
     assert ctx.agent_id in cat.agents
     assert {cat.artifacts[i].name for i in cat.upstream(mesh.id)} == {"segmentation"}
+    assert mesh.generated_by is not None
     act = cat.get_activity(mesh.generated_by)
     assert act.workflow_run_id == workflow_run_id() and act.agent_id == ctx.agent_id
 

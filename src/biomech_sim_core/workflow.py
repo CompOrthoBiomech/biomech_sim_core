@@ -83,9 +83,7 @@ class ArtifactHandle(BioSimModel):
         try:
             return self.artifacts[key]
         except KeyError:
-            raise KeyError(
-                f"handle has no artifact {key!r}; has {sorted(self.artifacts)}"
-            ) from None
+            raise KeyError(f"handle has no artifact {key!r}; has {sorted(self.artifacts)}") from None
 
 
 class StorageConfig(BioSimModel):
@@ -112,9 +110,7 @@ class WorkflowContext:
     """Everything a step needs to open tracked activities, built from the
     workflow config's `study` and `storage` sections."""
 
-    def __init__(
-        self, study: StudyConfig, storage: StorageConfig, workflow_name: str, repo: Path
-    ) -> None:
+    def __init__(self, study: StudyConfig, storage: StorageConfig, workflow_name: str, repo: Path) -> None:
         self.study_cfg = study
         self.storage = storage
         self.workflow_name = workflow_name
@@ -133,12 +129,8 @@ class WorkflowContext:
         return SpoolCatalog(self.storage.spool_dir)
 
     @classmethod
-    def from_config(
-        cls, config: Mapping[str, Any], workflow_name: str, repo: Path | str = "."
-    ) -> WorkflowContext:
-        storage = StorageConfig.model_validate(
-            {k: _expand(v) for k, v in config["storage"].items()}
-        )
+    def from_config(cls, config: Mapping[str, Any], workflow_name: str, repo: Path | str = ".") -> WorkflowContext:
+        storage = StorageConfig.model_validate({k: _expand(v) for k, v in config["storage"].items()})
         return cls(StudyConfig.model_validate(config["study"]), storage, workflow_name, Path(repo))
 
     def subject_id(self, pseudonym: str) -> UUID:
@@ -159,11 +151,7 @@ class WorkflowContext:
                     source=info.get("source_type", "human"),
                 )
             )
-        self.catalog.upsert_agent(
-            Agent(
-                id=self.agent_id, kind=AgentKind.PERSON, name=self.username, username=self.username
-            )
-        )
+        self.catalog.upsert_agent(Agent(id=self.agent_id, kind=AgentKind.PERSON, name=self.username, username=self.username))
         git = capture_git(self.repo)
         run_id = uuid4()
         os.environ[RUN_ID_ENV] = str(run_id)  # inherited by every job started after this

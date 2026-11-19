@@ -149,16 +149,7 @@ class GenericMeta(BioSimModel):
 
 
 ArtifactMetadata = Annotated[
-    ImageMeta
-    | SegmentationMeta
-    | SurfaceMeta
-    | CadMeta
-    | MeshMeta
-    | ModelDefinitionMeta
-    | SimulationResultMeta
-    | TableMeta
-    | LogMeta
-    | GenericMeta,
+    ImageMeta | SegmentationMeta | SurfaceMeta | CadMeta | MeshMeta | ModelDefinitionMeta | SimulationResultMeta | TableMeta | LogMeta | GenericMeta,
     Field(discriminator="kind"),
 ]
 
@@ -203,10 +194,7 @@ class Artifact(BioSimModel):
     @model_validator(mode="after")
     def _no_phi_in_research_catalog(self) -> Artifact:
         if self.phi_level is PhiLevel.IDENTIFIED:
-            raise ValueError(
-                "IDENTIFIED data must not be registered in the research catalog; "
-                "de-identify in the intake zone first."
-            )
+            raise ValueError("IDENTIFIED data must not be registered in the research catalog; de-identify in the intake zone first.")
         return self
 
     def as_row(self) -> dict[str, Any]:

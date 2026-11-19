@@ -10,7 +10,7 @@ from kneemesh.config import BONE_STRUCTURES, BrepMesh, LabelMapBrep
 from kneemesh.pipeline import run_brep, run_mesh
 
 from biomech_sim_core.io.mesh import describe_surface
-from biomech_sim_core.models import CadMeta, CoordinateFrame, FileFormat, MeshMeta
+from biomech_sim_core.models import CadMeta, CoordinateFrame, FileFormat, MeshMeta, SegmentationMeta
 from biomech_sim_core.workflow import ArtifactHandle, WorkflowContext
 
 #: kneemesh works in SimpleITK's LPS physical space, in mm.
@@ -32,12 +32,12 @@ _CELL_NAMES = {
 }
 
 
-def brep(
-    ctx: WorkflowContext, subject: str, seg_handle: Path, params: dict[str, Any], out: Path
-) -> None:
+def brep(ctx: WorkflowContext, subject: str, seg_handle: Path, params: dict[str, Any], out: Path) -> None:
     """kneemesh `run_brep`. `params` = LabelMapBrep settings *without* paths."""
     seg = ArtifactHandle.read(seg_handle).one("segmentation")
-    labels = {name: value for value, name in seg.metadata.labels.items()}  # type: ignore[union-attr]
+    if not isinstance(seg.metadata, SegmentationMeta):
+        raise TypeError(f"expected a segmentation artifact, got kind={seg.metadata.kind!r}")
+    labels = {name: value for value, name in seg.metadata.labels.items()}
     tracker = ctx.tracker()
     with tracker.activity(
         "kneemesh_brep",
@@ -87,9 +87,7 @@ def _quality(mesh: Any) -> dict[str, float]:
     return stats
 
 
-def mesh(
-    ctx: WorkflowContext, subject: str, brep_handle: Path, params: dict[str, Any], out: Path
-) -> None:
+def mesh(ctx: WorkflowContext, subject: str, brep_handle: Path, params: dict[str, Any], out: Path) -> None:
     """kneemesh `run_mesh`. Per-structure meshes are written as .vtu (keeps the
     named sets); all structures are also assembled into one .vtkhdf."""
     breps = ArtifactHandle.read(brep_handle).artifacts
@@ -103,13 +101,14 @@ def mesh(
     ) as act:
         paths = {s: act.use(a, role=f"brep:{s}") for s, a in breps.items()}
         out_dir = act.workdir / "mesh"
+        assembled = out_dir / "assembled.vtkhdf"
         cfg = BrepMesh.model_validate(
             {
                 "output": "_{element_type}.vtu",
                 **params,
                 "breps": paths,
                 "output_directory": out_dir,
-                "assembled_mesh": out_dir / "assembled.vtkhdf",
+                "assembled_mesh": assembled,
             }
         )
         meshes = run_mesh(cfg)
@@ -132,15 +131,13 @@ def mesh(
                 ),
             )
         arts["assembled"] = act.produce(
-            cfg.assembled_mesh,
+            assembled,
             name="assembled_mesh",
             format=FileFormat.VTKHDF,
             metadata=MeshMeta(
                 n_points=sum(len(m.nodes) for m in meshes.values()),
                 n_cells=sum(m.element_count for m in meshes.values()),
-                cell_types=sorted(
-                    {_CELL_NAMES.get(k, k) for m in meshes.values() for k in m.elements}
-                ),
+                cell_types=sorted({_CELL_NAMES.get(k, k) for m in meshes.values() for k in m.elements}),
                 frame=LPS,
                 structures=sorted(meshes),
                 node_sets=sorted(f"{s}_{n}" for s, m in meshes.items() for n in m.node_sets),

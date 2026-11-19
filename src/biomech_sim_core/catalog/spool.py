@@ -82,13 +82,7 @@ class PrimaryArtifactRecord(BioSimModel):
 
 
 SpoolRecord = Annotated[
-    StudyRecord
-    | SubjectRecord
-    | AgentRecord
-    | EnvironmentRecord
-    | WorkflowRunRecord
-    | ActivityRecord
-    | PrimaryArtifactRecord,
+    StudyRecord | SubjectRecord | AgentRecord | EnvironmentRecord | WorkflowRunRecord | ActivityRecord | PrimaryArtifactRecord,
     Field(discriminator="type"),
 ]
 
@@ -98,7 +92,7 @@ class _Envelope(BioSimModel):
 
 
 class SpoolCatalog:
-    """Write-only Catalog that serialises records to a spool directory."""
+    """Write-only catalog (a `CatalogWriter`) that serialises records to a spool directory."""
 
     def __init__(self, spool_dir: Path | str) -> None:
         self.spool_dir = Path(spool_dir)
@@ -131,9 +125,7 @@ class SpoolCatalog:
     def add_workflow_run(self, run: WorkflowRun) -> None:
         self._write(WorkflowRunRecord(workflow_run=run))
 
-    def record_activity(
-        self, activity: Activity, blobs: Iterable[Blob], outputs: Iterable[Artifact]
-    ) -> None:
+    def record_activity(self, activity: Activity, blobs: Iterable[Blob], outputs: Iterable[Artifact]) -> None:
         self._write(ActivityRecord(activity=activity, blobs=list(blobs), outputs=list(outputs)))
 
     def add_primary_artifact(self, blob: Blob, artifact: Artifact) -> None:
@@ -141,9 +133,7 @@ class SpoolCatalog:
 
     # --- everything else is unavailable on a compute node
     def __getattr__(self, name: str):
-        raise NotImplementedError(
-            f"SpoolCatalog is write-only; '{name}' must run against the real catalog."
-        )
+        raise NotImplementedError(f"SpoolCatalog is write-only; '{name}' must run against the real catalog.")
 
 
 def _apply(rec: SpoolRecord, catalog: Catalog) -> None:
@@ -206,9 +196,7 @@ def _show(spool_dir: Path) -> None:
     for act in sorted(cat.activities.values(), key=lambda a: a.started_at):
         outs = [a.name for a in cat.artifacts.values() if a.generated_by == act.id]
         dur = (act.ended_at - act.started_at).total_seconds() if act.ended_at else float("nan")
-        print(
-            f"  {act.started_at:%H:%M:%S} {act.status.value:9} {act.name:24} {dur:7.1f}s -> {outs}"
-        )
+        print(f"  {act.started_at:%H:%M:%S} {act.status.value:9} {act.name:24} {dur:7.1f}s -> {outs}")
         if act.error:
             print(f"      error: {act.error}")
     consumed = {u.artifact_id for a in cat.activities.values() for u in a.inputs}
@@ -223,9 +211,7 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description="Inspect or ingest a provenance spool.")
     sub = parser.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("show", help="summarise without moving files").add_argument(
-        "spool_dir", type=Path
-    )
+    sub.add_parser("show", help="summarise without moving files").add_argument("spool_dir", type=Path)
     args = parser.parse_args()
     _show(args.spool_dir)
 

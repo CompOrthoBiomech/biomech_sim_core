@@ -43,9 +43,7 @@ def plan_gc(catalog: Catalog, store: BlobStore, grace: timedelta = timedelta(day
     protected = _protected_digests(catalog)
     cutoff = utcnow() - grace
     stored = list(store.iter_digests())
-    candidates = tuple(
-        sorted(d for d, written in stored if d not in protected and written < cutoff)
-    )
+    candidates = tuple(sorted(d for d, written in stored if d not in protected and written < cutoff))
     return GcPlan(grace=grace, digests=candidates, n_blobs_in_store=len(stored))
 
 

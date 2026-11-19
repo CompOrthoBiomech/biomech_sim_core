@@ -19,14 +19,36 @@ cli = ["typer>=0.12"]
 all = ["biomech-sim-core[postgres,tables,imaging,mesh,s3,cli]"]
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11", "polars>=1.10", "deltalake>=0.22"]
+# The core dev env installs every extra so all of src/ type-checks and tests run.
+# Study/workflow environments install only the extras they need (see workflows/*/pyproject.toml).
+dev = ["biomech-sim-core[all]", "pytest>=8", "ruff>=0.6", "mypy>=1.11"]
 
 [build-system]
 requires = ["uv_build>=0.8.13,<0.10"]
 build-backend = "uv_build"
 
 [tool.ruff]
-line-length = 100
+# Mirrors kneemesh: ruff defaults (pyflakes + pycodestyle errors) plus import sorting.
+line-length = 150
+target-version = "py313"
+
+[tool.ruff.lint]
+extend-select = ["I"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["biomech_sim_core", "steps"]
+
+[tool.basedpyright]
+# Core code is checked against the root .venv (`uv sync --group dev`).
+# Each workflow has its own uv env; point its execution environment at that venv's
+# site-packages so editors opened at the repo root resolve kneemesh, pyfebio, etc.
+# Add one entry per new workflow/study template.
+venvPath = "."
+venv = ".venv"
+pythonVersion = "3.13"
+executionEnvironments = [
+    { root = "workflows/knee_fe", extraPaths = ["workflows/knee_fe/.venv/lib/python3.13/site-packages"] },
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

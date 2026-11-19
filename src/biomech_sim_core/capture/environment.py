@@ -18,9 +18,7 @@ from ..storage.base import hash_file
 
 def _git(args: list[str], cwd: Path) -> str | None:
     try:
-        out = subprocess.run(
-            ["git", *args], cwd=cwd, capture_output=True, text=True, check=True, timeout=10
-        )
+        out = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
         return None
     return out.stdout.strip()
@@ -67,9 +65,7 @@ def capture_packages() -> dict[str, str]:
     return dict(sorted(pkgs.items()))
 
 
-def capture_environment(
-    tools: Sequence[ToolVersion] = (), repo: Path | None = None
-) -> SoftwareEnvironment:
+def capture_environment(tools: Sequence[ToolVersion] = (), repo: Path | None = None) -> SoftwareEnvironment:
     """Snapshot interpreter, packages, external tools, container, and git state.
 
     Container identity is read from env vars your container build should set:

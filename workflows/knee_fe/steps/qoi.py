@@ -19,20 +19,26 @@ def _summaries(h5: h5py.File, variables: set[str] | None) -> list[dict[str, Any]
     """Max/mean of every dataset at states/<n>/<kind>/<variable>/<region>.
     Vectors and tensors are reduced to their Euclidean norm per item."""
     rows = []
-    for state_key in sorted(h5.get("states", {}), key=int):
-        state = h5["states"][state_key]
+    states = h5.get("states")
+    if not isinstance(states, h5py.Group):
+        return rows
+    for state_key in sorted(states, key=int):
+        state = states[state_key]
+        if not isinstance(state, h5py.Group):
+            continue
         time = float(np.ravel(state.attrs.get("time", [np.nan]))[0])
         for kind in ("node_data", "element_data", "surface_data"):
-            for variable, regions in state.get(kind, {}).items():
-                if variables and variable not in variables:
+            group = state.get(kind)
+            if not isinstance(group, h5py.Group):
+                continue
+            for variable, regions in group.items():
+                if (variables and variable not in variables) or not isinstance(regions, h5py.Group):
                     continue
                 for region, ds in regions.items():
+                    if not isinstance(ds, h5py.Dataset):
+                        continue
                     data = np.asarray(ds)
-                    mag = (
-                        np.linalg.norm(data, axis=1)
-                        if data.ndim == 2 and data.shape[1] > 1
-                        else data.ravel()
-                    )
+                    mag = np.linalg.norm(data, axis=1) if data.ndim == 2 and data.shape[1] > 1 else data.ravel()
                     rows.append(
                         {
                             "state": int(state_key),
@@ -48,9 +54,7 @@ def _summaries(h5: h5py.File, variables: set[str] | None) -> list[dict[str, Any]
     return rows
 
 
-def extract(
-    ctx: WorkflowContext, subject: str, hdf5_handle: Path, params: dict[str, Any], out: Path
-) -> None:
+def extract(ctx: WorkflowContext, subject: str, hdf5_handle: Path, params: dict[str, Any], out: Path) -> None:
     src = ArtifactHandle.read(hdf5_handle).one("hdf5")
     tracker = ctx.tracker()
     with tracker.activity(
@@ -96,9 +100,7 @@ def collect(ctx: WorkflowContext, qoi_handles: list[Path], table_name: str, out:
 
     uri = str(Path(ctx.storage.delta_root) / table_name)
     tracker = ctx.tracker()
-    with tracker.activity(
-        "collect_qois", "analysis", parameters={"table": table_name}, code_ref=f"{__name__}:collect"
-    ) as act:
+    with tracker.activity("collect_qois", "analysis", parameters={"table": table_name}, code_ref=f"{__name__}:collect") as act:
         present: set[str] = set()
         if (Path(uri) / "_delta_log").exists():
             present = set(pl.read_delta(uri, columns=["_artifact_id"])["_artifact_id"].to_list())
@@ -120,7 +122,5 @@ def collect(ctx: WorkflowContext, qoi_handles: list[Path], table_name: str, out:
         _, meta = snapshot(uri, version=DeltaTable(uri).version())
         manifest = act.workdir / "table_manifest.json"
         manifest.write_text(json.dumps(meta.model_dump(mode="json"), indent=2))
-        art = act.produce(
-            manifest, name=f"{table_name}_snapshot", format=FileFormat.JSON, metadata=meta
-        )
+        art = act.produce(manifest, name=f"{table_name}_snapshot", format=FileFormat.JSON, metadata=meta)
     ArtifactHandle(activity_id=act.id, artifacts={"table": art}).write(out)
