@@ -26,3 +26,7 @@ kneemesh = { git = "https://github.com/CompOrthoBiomech/kneemesh" }
 venvPath = "."
 venv = ".venv"
 pythonVersion = "3.13"
+# "standard" = real bugs only. basedpyright's default ("recommended") also demands full
+# annotations and flags every untyped value from h5py/vtk/SimpleITK/meshio and Any-typed configs.
+# A project config overrides editor settings, so this is what Neovim, Zed and CI all see.
+typeCheckingMode = "standard"

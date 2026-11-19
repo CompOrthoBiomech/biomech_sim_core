@@ -46,6 +46,10 @@ known-first-party = ["biomech_sim_core", "steps"]
 venvPath = "."
 venv = ".venv"
 pythonVersion = "3.13"
+# "standard" = real bugs only. basedpyright's default ("recommended") also demands full
+# annotations and flags every untyped value from h5py/vtk/SimpleITK/meshio and Any-typed configs.
+# A project config overrides editor settings, so this is what Neovim, Zed and CI all see.
+typeCheckingMode = "standard"
 executionEnvironments = [
     { root = "workflows/knee_fe", extraPaths = ["workflows/knee_fe/.venv/lib/python3.13/site-packages"] },
 ]
