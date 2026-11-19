@@ -1,0 +1,61 @@
+"""Catalog interface: the metadata + lineage store (Postgres in production).
+
+The catalog is the single source of truth for *what exists and how it was
+made*. Code lives in git; bytes live in the BlobStore; nothing else is
+authoritative. There are no pointer files to keep in sync (cf. DVC .dvc files).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from typing import Protocol
+from uuid import UUID
+
+from ..models import (
+    Activity,
+    Agent,
+    Artifact,
+    Blob,
+    Release,
+    SoftwareEnvironment,
+    Study,
+    Subject,
+    WorkflowRun,
+)
+
+
+class Catalog(Protocol):
+    # --- registry
+    def add_study(self, study: Study) -> None: ...
+    def add_subject(self, subject: Subject) -> None: ...
+    def upsert_agent(self, agent: Agent) -> None: ...
+    def upsert_environment(self, env: SoftwareEnvironment) -> None: ...
+    def add_workflow_run(self, run: WorkflowRun) -> None: ...
+    def add_release(self, release: Release) -> None: ...
+
+    # --- provenance
+    def record_activity(
+        self, activity: Activity, blobs: Iterable[Blob], outputs: Iterable[Artifact]
+    ) -> None:
+        """Atomically write an activity, its usages, new blobs, and outputs."""
+        ...
+
+    def add_primary_artifact(self, blob: Blob, artifact: Artifact) -> None:
+        """Register ingested data with no generating activity (generated_by=None).
+        Prefer modelling ingest as an Activity so the source is captured."""
+        ...
+
+    # --- queries
+    def get_artifact(self, artifact_id: UUID) -> Artifact: ...
+    def get_activity(self, activity_id: UUID) -> Activity: ...
+    def upstream(self, artifact_id: UUID) -> set[UUID]: ...
+    def downstream(self, artifact_id: UUID) -> set[UUID]: ...
+
+    # --- GC support
+    def live_digests(self) -> set[str]:
+        """Digests referenced by any non-tombstoned artifact."""
+        ...
+
+    def pinned_artifact_ids(self) -> set[UUID]:
+        """Release members (+ their upstream when pin_upstream)."""
+        ...

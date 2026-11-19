@@ -1,0 +1,253 @@
+-- biomech_sim_core catalog schema (PostgreSQL >= 16)
+-- Reference DDL. In practice, manage changes with Alembic migrations generated
+-- from this file; keep this file as the human/agent-readable source of truth.
+--
+-- Mirrors the pydantic models in src/biomech_sim_core/models/. If you change one, change both
+-- (tests/test_schema_sync.py should eventually enforce this).
+
+BEGIN;
+
+-- ---------------------------------------------------------------- enums
+CREATE TYPE phi_level       AS ENUM ('identified', 'limited', 'deidentified', 'synthetic');
+CREATE TYPE agent_kind      AS ENUM ('person', 'software', 'organization');
+CREATE TYPE activity_status AS ENUM ('running', 'succeeded', 'failed');
+CREATE TYPE blob_state      AS ENUM ('present', 'evicted');
+CREATE TYPE artifact_kind   AS ENUM (
+    'image', 'segmentation', 'surface', 'cad', 'mesh', 'model_definition',
+    'simulation_result', 'table', 'log', 'other'
+);
+
+-- ---------------------------------------------------------------- study / subject
+CREATE TABLE study (
+    id            uuid PRIMARY KEY,
+    slug          text NOT NULL UNIQUE,
+    title         text NOT NULL,
+    irb_protocol  text,
+    max_phi_level phi_level NOT NULL DEFAULT 'deidentified',
+    anatomical_regions text[] NOT NULL DEFAULT '{knee}',
+    facial_reidentification_reviewed boolean NOT NULL DEFAULT false,
+    agreements    text[] NOT NULL DEFAULT '{}',   -- DUA / data transfer agreement refs
+    created_at    timestamptz NOT NULL DEFAULT now(),
+    CHECK (max_phi_level <> 'identified'),
+    -- head/neck studies need an explicit facial re-identification review (ADR-0006)
+    CHECK (facial_reidentification_reviewed OR NOT anatomical_regions &&
+           ARRAY['head','face','skull','jaw','tmj','neck','cervical_spine','shoulder_with_neck'])
+);
+
+-- No PHI here. pseudonym <-> identity lives in the restricted intake zone.
+CREATE TABLE subject (
+    id         uuid PRIMARY KEY,
+    study_id   uuid NOT NULL REFERENCES study(id),
+    pseudonym  text NOT NULL,
+    source     text NOT NULL DEFAULT 'human',
+    attributes jsonb NOT NULL DEFAULT '{}',
+    UNIQUE (study_id, pseudonym)
+);
+
+-- ---------------------------------------------------------------- agents / environments
+CREATE TABLE agent (
+    id       uuid PRIMARY KEY,
+    kind     agent_kind NOT NULL,
+    name     text NOT NULL,
+    orcid    text,
+    username text UNIQUE
+);
+
+-- Content-addressed: id = sha256 of the canonical JSON of the environment.
+CREATE TABLE software_environment (
+    id               text PRIMARY KEY,
+    python_version   text NOT NULL,
+    platform         text NOT NULL,
+    packages         jsonb NOT NULL,      -- {"SimpleITK": "2.4.0", ...}
+    tools            jsonb NOT NULL DEFAULT '[]',  -- [{"name":"febio4","version":"4.8"}]
+    container_image  text,
+    container_digest text,
+    git              jsonb,
+    created_at       timestamptz NOT NULL DEFAULT now()
+);
+
+-- ---------------------------------------------------------------- provenance
+CREATE TABLE workflow_run (
+    id               uuid PRIMARY KEY,
+    study_id         uuid NOT NULL REFERENCES study(id),
+    engine           text NOT NULL,
+    workflow_name    text NOT NULL,
+    workflow_version text,
+    started_at       timestamptz NOT NULL,
+    ended_at         timestamptz,
+    ro_crate_uri     text
+);
+
+CREATE TABLE activity (
+    id                uuid PRIMARY KEY,
+    study_id          uuid NOT NULL REFERENCES study(id),
+    name              text NOT NULL,
+    activity_type     text NOT NULL,
+    workflow_run_id   uuid REFERENCES workflow_run(id),
+    agent_id          uuid REFERENCES agent(id),
+    environment_id    text REFERENCES software_environment(id),
+    parameters        jsonb NOT NULL DEFAULT '{}',
+    parameters_digest text NOT NULL,
+    status            activity_status NOT NULL,
+    started_at        timestamptz NOT NULL,
+    ended_at          timestamptz,
+    host              text,
+    code_ref          text,
+    error             text
+);
+CREATE INDEX activity_cache_key ON activity (name, parameters_digest, environment_id);
+
+-- ---------------------------------------------------------------- blobs / artifacts
+-- Bytes. 'evicted' = bytes deleted by GC but the record (and lineage) is kept,
+-- so we can still answer "what was this?" and re-derive it if needed.
+CREATE TABLE blob (
+    digest     text PRIMARY KEY CHECK (digest ~ '^sha256:[0-9a-f]{64}$'),
+    size_bytes bigint NOT NULL CHECK (size_bytes >= 0),
+    state      blob_state NOT NULL DEFAULT 'present',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    evicted_at timestamptz
+);
+
+CREATE TABLE artifact (
+    id           uuid PRIMARY KEY,
+    study_id     uuid NOT NULL REFERENCES study(id),
+    subject_id   uuid REFERENCES subject(id),
+    name         text NOT NULL,
+    kind         artifact_kind NOT NULL,
+    digest       text NOT NULL REFERENCES blob(digest),
+    size_bytes   bigint NOT NULL,
+    format       text NOT NULL,
+    phi_level    phi_level NOT NULL,
+    metadata     jsonb NOT NULL,
+    generated_by uuid REFERENCES activity(id),       -- PROV wasGeneratedBy
+    labels       jsonb NOT NULL DEFAULT '{}',
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    deleted_at   timestamptz,                        -- soft delete (tombstone)
+    CHECK (phi_level <> 'identified'),
+    CHECK (metadata->>'kind' = kind::text)
+);
+CREATE INDEX artifact_digest       ON artifact (digest);
+CREATE INDEX artifact_subject_kind ON artifact (subject_id, kind);
+CREATE INDEX artifact_generated_by ON artifact (generated_by);
+CREATE INDEX artifact_metadata_gin ON artifact USING gin (metadata jsonb_path_ops);
+
+-- PROV used
+CREATE TABLE activity_input (
+    activity_id uuid NOT NULL REFERENCES activity(id),
+    artifact_id uuid NOT NULL REFERENCES artifact(id),
+    role        text NOT NULL,
+    PRIMARY KEY (activity_id, artifact_id, role)
+);
+CREATE INDEX activity_input_artifact ON activity_input (artifact_id);
+
+-- Artifacts are immutable except for labels and the tombstone.
+CREATE FUNCTION artifact_immutable() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF (NEW.id, NEW.digest, NEW.metadata, NEW.generated_by, NEW.kind, NEW.phi_level)
+       IS DISTINCT FROM
+       (OLD.id, OLD.digest, OLD.metadata, OLD.generated_by, OLD.kind, OLD.phi_level) THEN
+        RAISE EXCEPTION 'artifacts are immutable; register a new artifact instead';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER artifact_immutable BEFORE UPDATE ON artifact
+    FOR EACH ROW EXECUTE FUNCTION artifact_immutable();
+
+-- ---------------------------------------------------------------- releases (GC pins)
+CREATE TABLE release (
+    id           uuid PRIMARY KEY,
+    study_id     uuid NOT NULL REFERENCES study(id),
+    name         text NOT NULL,
+    description  text,
+    pin_upstream boolean NOT NULL DEFAULT true,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (study_id, name)
+);
+CREATE TABLE release_member (
+    release_id  uuid NOT NULL REFERENCES release(id),
+    artifact_id uuid NOT NULL REFERENCES artifact(id),
+    PRIMARY KEY (release_id, artifact_id)
+);
+
+-- ---------------------------------------------------------------- V&V40 credibility (ADR-0007)
+CREATE TABLE context_of_use (
+    id                     uuid PRIMARY KEY,
+    study_id               uuid NOT NULL REFERENCES study(id),
+    question_of_interest   text NOT NULL,
+    context_of_use         text NOT NULL,
+    quantities_of_interest text[] NOT NULL,
+    risk                   jsonb NOT NULL,     -- ModelRisk
+    created_at             timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE credibility_evidence (
+    id                 uuid PRIMARY KEY,
+    context_of_use_id  uuid NOT NULL REFERENCES context_of_use(id),
+    factor             text NOT NULL,        -- CredibilityFactor
+    goal_gradation     text NOT NULL,
+    achieved_gradation text,
+    rationale          text NOT NULL,
+    assessed_by        uuid REFERENCES agent(id),
+    assessed_at        timestamptz
+);
+CREATE TABLE credibility_evidence_activity (
+    evidence_id uuid NOT NULL REFERENCES credibility_evidence(id),
+    activity_id uuid NOT NULL REFERENCES activity(id),
+    PRIMARY KEY (evidence_id, activity_id)
+);
+CREATE TABLE credibility_evidence_artifact (
+    evidence_id uuid NOT NULL REFERENCES credibility_evidence(id),
+    artifact_id uuid NOT NULL REFERENCES artifact(id),
+    PRIMARY KEY (evidence_id, artifact_id)
+);
+
+-- ---------------------------------------------------------------- audit log
+-- Append-only record of reads/exports/deletes (HIPAA-style accountability).
+CREATE TABLE audit_event (
+    id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    at          timestamptz NOT NULL DEFAULT now(),
+    actor       text NOT NULL,       -- db role or agent username
+    action      text NOT NULL,       -- 'read', 'export', 'tombstone', 'gc_evict', ...
+    artifact_id uuid,
+    detail      jsonb NOT NULL DEFAULT '{}'
+);
+CREATE FUNCTION audit_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'audit_event is append-only';
+END $$;
+CREATE TRIGGER audit_no_update BEFORE UPDATE OR DELETE ON audit_event
+    FOR EACH ROW EXECUTE FUNCTION audit_append_only();
+
+-- ---------------------------------------------------------------- lineage queries
+-- Everything an artifact was derived from (transitively).
+CREATE FUNCTION upstream_artifacts(target uuid)
+RETURNS TABLE (artifact_id uuid, depth int) LANGUAGE sql STABLE AS $$
+    WITH RECURSIVE up(artifact_id, depth) AS (
+        SELECT ai.artifact_id, 1
+          FROM artifact a JOIN activity_input ai ON ai.activity_id = a.generated_by
+         WHERE a.id = target
+        UNION
+        SELECT ai.artifact_id, up.depth + 1
+          FROM up
+          JOIN artifact a        ON a.id = up.artifact_id
+          JOIN activity_input ai ON ai.activity_id = a.generated_by
+    )
+    SELECT artifact_id, min(depth) FROM up GROUP BY artifact_id;
+$$;
+
+-- Everything derived from an artifact (impact analysis: "this segmentation was wrong").
+CREATE FUNCTION downstream_artifacts(target uuid)
+RETURNS TABLE (artifact_id uuid, depth int) LANGUAGE sql STABLE AS $$
+    WITH RECURSIVE down(artifact_id, depth) AS (
+        SELECT a.id, 1
+          FROM activity_input ai JOIN artifact a ON a.generated_by = ai.activity_id
+         WHERE ai.artifact_id = target
+        UNION
+        SELECT a.id, down.depth + 1
+          FROM down
+          JOIN activity_input ai ON ai.artifact_id = down.artifact_id
+          JOIN artifact a        ON a.generated_by = ai.activity_id
+    )
+    SELECT artifact_id, min(depth) FROM down GROUP BY artifact_id;
+$$;
+
+COMMIT;

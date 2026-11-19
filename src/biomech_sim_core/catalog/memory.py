@@ -1,0 +1,128 @@
+"""In-memory Catalog for tests, notebooks, and prototyping workflows."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from uuid import UUID
+
+from ..models import (
+    Activity,
+    Agent,
+    Artifact,
+    Blob,
+    Release,
+    SoftwareEnvironment,
+    Study,
+    Subject,
+    WorkflowRun,
+)
+
+
+class InMemoryCatalog:
+    def __init__(self) -> None:
+        self.studies: dict[UUID, Study] = {}
+        self.subjects: dict[UUID, Subject] = {}
+        self.agents: dict[UUID, Agent] = {}
+        self.environments: dict[str, SoftwareEnvironment] = {}
+        self.workflow_runs: dict[UUID, WorkflowRun] = {}
+        self.releases: dict[UUID, Release] = {}
+        self.activities: dict[UUID, Activity] = {}
+        self.blobs: dict[str, Blob] = {}
+        self.artifacts: dict[UUID, Artifact] = {}
+        self.tombstoned: set[UUID] = set()
+
+    # --- registry
+    def add_study(self, study: Study) -> None:
+        self.studies[study.id] = study
+
+    def add_subject(self, subject: Subject) -> None:
+        self.subjects[subject.id] = subject
+
+    def upsert_agent(self, agent: Agent) -> None:
+        self.agents[agent.id] = agent
+
+    def upsert_environment(self, env: SoftwareEnvironment) -> None:
+        self.environments.setdefault(env.id, env)
+
+    def add_workflow_run(self, run: WorkflowRun) -> None:
+        self.workflow_runs[run.id] = run
+
+    def add_release(self, release: Release) -> None:
+        self.releases[release.id] = release
+
+    # --- provenance
+    def record_activity(
+        self, activity: Activity, blobs: Iterable[Blob], outputs: Iterable[Artifact]
+    ) -> None:
+        outputs = list(outputs)
+        for u in activity.inputs:
+            if u.artifact_id not in self.artifacts:
+                raise KeyError(f"input artifact {u.artifact_id} not in catalog")
+        for a in outputs:
+            if a.generated_by != activity.id:
+                raise ValueError("output.generated_by must equal activity.id")
+        self.activities[activity.id] = activity
+        for b in blobs:
+            self.blobs.setdefault(b.digest, b)
+        for a in outputs:
+            self.artifacts[a.id] = a
+
+    def add_primary_artifact(self, blob: Blob, artifact: Artifact) -> None:
+        self.blobs.setdefault(blob.digest, blob)
+        self.artifacts[artifact.id] = artifact
+
+    def tombstone(self, artifact_id: UUID) -> None:
+        self.tombstoned.add(artifact_id)
+
+    # --- queries
+    def get_artifact(self, artifact_id: UUID) -> Artifact:
+        return self.artifacts[artifact_id]
+
+    def get_activity(self, activity_id: UUID) -> Activity:
+        return self.activities[activity_id]
+
+    def upstream(self, artifact_id: UUID) -> set[UUID]:
+        seen: set[UUID] = set()
+        stack = [artifact_id]
+        while stack:
+            art = self.artifacts[stack.pop()]
+            if art.generated_by is None:
+                continue
+            for u in self.activities[art.generated_by].inputs:
+                if u.artifact_id not in seen:
+                    seen.add(u.artifact_id)
+                    stack.append(u.artifact_id)
+        return seen
+
+    def downstream(self, artifact_id: UUID) -> set[UUID]:
+        consumers: dict[UUID, list[UUID]] = {}
+        for act in self.activities.values():
+            for u in act.inputs:
+                consumers.setdefault(u.artifact_id, []).append(act.id)
+        produced: dict[UUID, list[UUID]] = {}
+        for a in self.artifacts.values():
+            if a.generated_by is not None:
+                produced.setdefault(a.generated_by, []).append(a.id)
+        seen: set[UUID] = set()
+        stack = [artifact_id]
+        while stack:
+            cur = stack.pop()
+            for act_id in consumers.get(cur, []):
+                for out in produced.get(act_id, []):
+                    if out not in seen:
+                        seen.add(out)
+                        stack.append(out)
+        return seen
+
+    # --- GC support
+    def live_digests(self) -> set[str]:
+        return {a.digest for a in self.artifacts.values() if a.id not in self.tombstoned}
+
+    def pinned_artifact_ids(self) -> set[UUID]:
+        pinned: set[UUID] = set()
+        for r in self.releases.values():
+            pinned |= r.artifact_ids
+            if r.pin_upstream:
+                for aid in r.artifact_ids:
+                    pinned |= self.upstream(aid)
+        return pinned

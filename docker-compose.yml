@@ -1,0 +1,22 @@
+# Local development services. Do NOT use these credentials beyond a laptop.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: biomech_sim
+      POSTGRES_PASSWORD: biomech_sim
+      POSTGRES_DB: biomech_sim
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./src/biomech_sim_core/catalog/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
+
+  # S3-compatible object store for testing S3BlobStore later.
+  # MinIO CE is archived (2026); SeaweedFS is a maintained alternative.
+  # seaweedfs:
+  #   image: chrislusf/seaweedfs
+  #   command: server -s3
+  #   ports: ["8333:8333"]
+
+volumes:
+  pgdata:

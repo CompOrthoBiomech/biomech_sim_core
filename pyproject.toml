@@ -1,0 +1,32 @@
+[project]
+name = "biomech-sim-core"
+version = "0.0.1"
+description = "Core suite for provenance-tracked data management in computational biomechanics."
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "pydantic>=2.9",
+    "pydantic-settings>=2.5",
+]
+
+[project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.2", "sqlalchemy>=2.0", "alembic>=1.13"]
+tables = ["polars>=1.10", "deltalake>=0.22"]
+imaging = ["SimpleITK>=2.4", "pynrrd>=1.0"]
+mesh = ["vtk>=9.3", "h5py>=3.11"]
+s3 = ["obstore>=0.4"]
+cli = ["typer>=0.12"]
+all = ["biomech-sim-core[postgres,tables,imaging,mesh,s3,cli]"]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11", "polars>=1.10", "deltalake>=0.22"]
+
+[build-system]
+requires = ["uv_build>=0.8.13,<0.10"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
