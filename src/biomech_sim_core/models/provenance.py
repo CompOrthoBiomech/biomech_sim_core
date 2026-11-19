@@ -54,6 +54,8 @@ class ToolVersion(BioSimModel):
     name: str  # "febio4", "knee_fast", "gmsh", "newton"
     version: str
     path: str | None = None
+    #: Hash of the executable itself: exact identity even if the version string lies.
+    digest: Digest | None = None
 
 
 class SoftwareEnvironment(BioSimModel):

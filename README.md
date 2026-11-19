@@ -36,6 +36,8 @@ uv run pytest
 docker compose up -d   # PostgreSQL for when PostgresCatalog is implemented
 ```
 
+Try the end-to-end demo workflow: see [`workflows/knee_fe/README.md`](workflows/knee_fe/README.md).
+
 ## Layout
 
 ```
@@ -48,6 +50,9 @@ src/biomech_sim_core/
   io/          SimpleITK / VTK readers -> artifact metadata
   adapters/    solver adapters: FEBio, in-house fast knee sim, Newton (stubs)
   gc.py        safe two-phase garbage collection
+  workflow.py  Snakemake glue: handle files, stable ids, WorkflowContext
+workflows/
+  knee_fe/     starter Snakemake workflow: segmentation -> kneemesh -> FEBio -> QoIs
 docs/
   architecture.md  requirements.md  open-questions.md  adr/
 ```

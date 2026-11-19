@@ -72,7 +72,9 @@ def test_spool_roundtrip_preserves_lineage(tmp_path, env):
 
     catalog = InMemoryCatalog()
     catalog.add_study(study)
-    assert ingest_spool(tmp_path / "spool", catalog) == 4  # environment, primary artifact, 2 activities
+    assert (
+        ingest_spool(tmp_path / "spool", catalog) == 4
+    )  # environment, primary artifact, 2 activities
     assert catalog.upstream(mesh.id) == {seg.id, ct.id}
     assert catalog.get_artifact(mesh.id) == mesh
     assert ingest_spool(tmp_path / "spool", catalog) == 0  # idempotent: files moved to done/

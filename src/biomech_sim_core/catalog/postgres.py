@@ -8,6 +8,10 @@ Guidelines:
   * Use separate DB roles: `bms_writer` (pipelines), `bms_reader`
     (analysis), `bms_admin` (migrations, GC). Only admin may tombstone.
   * Write an audit_event for exports and GC actions.
+  * Make inserts idempotent (ON CONFLICT DO NOTHING on ids): spooled records may be
+    re-ingested, and study/subject/agent records repeat on every workflow run.
+  * Raise KeyError when an activity's input artifact is missing (FK violation), so
+    `ingest_spool` defers the record and retries it after the others.
 """
 
 from __future__ import annotations

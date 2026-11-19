@@ -29,9 +29,33 @@ from uuid import uuid4
 
 from pydantic import Field
 
-from ..models import Activity, Artifact, Blob, SoftwareEnvironment, WorkflowRun
+from ..models import (
+    Activity,
+    Agent,
+    Artifact,
+    Blob,
+    SoftwareEnvironment,
+    Study,
+    Subject,
+    WorkflowRun,
+)
 from ..models.common import BioSimModel
 from .base import Catalog
+
+
+class StudyRecord(BioSimModel):
+    type: Literal["study"] = "study"
+    study: Study
+
+
+class SubjectRecord(BioSimModel):
+    type: Literal["subject"] = "subject"
+    subject: Subject
+
+
+class AgentRecord(BioSimModel):
+    type: Literal["agent"] = "agent"
+    agent: Agent
 
 
 class EnvironmentRecord(BioSimModel):
@@ -58,7 +82,13 @@ class PrimaryArtifactRecord(BioSimModel):
 
 
 SpoolRecord = Annotated[
-    EnvironmentRecord | WorkflowRunRecord | ActivityRecord | PrimaryArtifactRecord,
+    StudyRecord
+    | SubjectRecord
+    | AgentRecord
+    | EnvironmentRecord
+    | WorkflowRunRecord
+    | ActivityRecord
+    | PrimaryArtifactRecord,
     Field(discriminator="type"),
 ]
 
@@ -85,7 +115,16 @@ class SpoolCatalog:
         os.replace(tmp, dest)
         return dest
 
-    # --- write side used by Tracker
+    # --- write side used by Tracker / workflow context
+    def add_study(self, study: Study) -> None:
+        self._write(StudyRecord(study=study))
+
+    def add_subject(self, subject: Subject) -> None:
+        self._write(SubjectRecord(subject=subject))
+
+    def upsert_agent(self, agent: Agent) -> None:
+        self._write(AgentRecord(agent=agent))
+
     def upsert_environment(self, env: SoftwareEnvironment) -> None:
         self._write(EnvironmentRecord(environment=env))
 
@@ -107,26 +146,88 @@ class SpoolCatalog:
         )
 
 
-def ingest_spool(spool_dir: Path | str, catalog: Catalog) -> int:
-    """Replay spooled records into `catalog`. Returns the number ingested."""
+def _apply(rec: SpoolRecord, catalog: Catalog) -> None:
+    match rec:
+        case StudyRecord():
+            catalog.add_study(rec.study)
+        case SubjectRecord():
+            catalog.add_subject(rec.subject)
+        case AgentRecord():
+            catalog.upsert_agent(rec.agent)
+        case EnvironmentRecord():
+            catalog.upsert_environment(rec.environment)
+        case WorkflowRunRecord():
+            catalog.add_workflow_run(rec.workflow_run)
+        case ActivityRecord():
+            catalog.record_activity(rec.activity, rec.blobs, rec.outputs)
+        case PrimaryArtifactRecord():
+            catalog.add_primary_artifact(rec.blob, rec.artifact)
+
+
+def ingest_spool(spool_dir: Path | str, catalog: Catalog, *, move: bool = True) -> int:
+    """Replay spooled records into `catalog`. Returns the number ingested.
+
+    Records are applied in filename (timestamp) order. An activity whose inputs are
+    not in the catalog yet (e.g. small clock skew between Slurm nodes) is deferred
+    and retried after the others; files that still fail stay in the spool.
+    With `move=False` files are left in place (read-only inspection).
+    """
     spool_dir = Path(spool_dir)
     done = spool_dir / "done"
-    done.mkdir(exist_ok=True)
+    if move:
+        done.mkdir(exist_ok=True)
+    pending = sorted(spool_dir.glob("*.json"))
     n = 0
-    for path in sorted(spool_dir.glob("*.json")):
-        rec = _Envelope.model_validate_json(path.read_bytes()).record
-        match rec:
-            case EnvironmentRecord():
-                catalog.upsert_environment(rec.environment)
-            case WorkflowRunRecord():
-                catalog.add_workflow_run(rec.workflow_run)
-            case ActivityRecord():
-                catalog.record_activity(rec.activity, rec.blobs, rec.outputs)
-            case PrimaryArtifactRecord():
-                catalog.add_primary_artifact(rec.blob, rec.artifact)
-        shutil.move(path, done / path.name)
-        n += 1
+    while pending:
+        deferred: list[Path] = []
+        for path in pending:
+            rec = _Envelope.model_validate_json(path.read_bytes()).record
+            try:
+                _apply(rec, catalog)
+            except KeyError:
+                deferred.append(path)
+                continue
+            if move:
+                shutil.move(path, done / path.name)
+            n += 1
+        if len(deferred) == len(pending):
+            break  # no progress; leave remaining files for a later ingest
+        pending = deferred
     return n
+
+
+def _show(spool_dir: Path) -> None:
+    """Load a spool into memory (without moving files) and print a summary."""
+    from .memory import InMemoryCatalog
+
+    cat = InMemoryCatalog()
+    n = ingest_spool(spool_dir, cat, move=False)
+    print(f"{n} records, {len(cat.activities)} activities, {len(cat.artifacts)} artifacts")
+    for act in sorted(cat.activities.values(), key=lambda a: a.started_at):
+        outs = [a.name for a in cat.artifacts.values() if a.generated_by == act.id]
+        dur = (act.ended_at - act.started_at).total_seconds() if act.ended_at else float("nan")
+        print(
+            f"  {act.started_at:%H:%M:%S} {act.status.value:9} {act.name:24} {dur:7.1f}s -> {outs}"
+        )
+        if act.error:
+            print(f"      error: {act.error}")
+    consumed = {u.artifact_id for a in cat.activities.values() for u in a.inputs}
+    for art in cat.artifacts.values():
+        if art.id not in consumed:
+            chain = sorted(cat.artifacts[i].name for i in cat.upstream(art.id))
+            print(f"  final: {art.name} <- {chain}")
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Inspect or ingest a provenance spool.")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("show", help="summarise without moving files").add_argument(
+        "spool_dir", type=Path
+    )
+    args = parser.parse_args()
+    _show(args.spool_dir)
 
 
 __all__ = ["SpoolCatalog", "ingest_spool"]

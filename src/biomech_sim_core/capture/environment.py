@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import platform
+import shutil
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -12,6 +13,7 @@ from pathlib import Path
 
 from ..models import GitState, SoftwareEnvironment, ToolVersion
 from ..models.common import digest_bytes
+from ..storage.base import hash_file
 
 
 def _git(args: list[str], cwd: Path) -> str | None:
@@ -40,6 +42,20 @@ def capture_git(repo: Path | None = None) -> GitState | None:
         dirty=dirty,
         diff_digest=diff_digest,
     )
+
+
+def probe_tool(name: str, executable: str, version: str = "unknown") -> ToolVersion:
+    """Identify an external executable by resolved path and content hash.
+
+    `version` is whatever the caller knows (config, banner, log); the digest is the
+    ground truth, so two runs with the same digest used the same binary.
+    """
+    resolved = shutil.which(executable) or executable
+    path = Path(resolved)
+    if not path.is_file():
+        raise FileNotFoundError(f"{name}: executable not found: {executable}")
+    digest, _ = hash_file(path.resolve())
+    return ToolVersion(name=name, version=version, path=str(path.resolve()), digest=digest)
 
 
 def capture_packages() -> dict[str, str]:

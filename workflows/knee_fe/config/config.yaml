@@ -1,0 +1,57 @@
+# Knee FE workflow configuration. Copy this workflow per study and edit.
+# Paths are relative to this workflow directory unless absolute; $VARS and ~ expand.
+
+study:
+  slug: demo_knee_fe              # stable id is derived from this - don't rename later
+  title: "Demo knee FE workflow"
+  irb_protocol: null
+  anatomical_regions: [knee]      # head/neck regions require facial_reidentification_reviewed
+  agreements: []                  # e.g. ["SimTK KneeHub data use terms"]
+
+storage:
+  blob_root: .biomech_sim/blobs   # Kamiak: /data/lab/<lab>/biomech_sim/blobs
+  spool_dir: .biomech_sim/spool   # Kamiak: /data/lab/<lab>/biomech_sim/spool
+  delta_root: .biomech_sim/tables
+  scratch_root: .biomech_sim/scratch   # Kamiak: a scratch workspace
+
+# Default label values in the segmentations (kneemesh structure names).
+labels:
+  lateral_meniscus: 1
+
+subjects:
+  demo001:
+    segmentation: data/demo001/segmentation.nrrd
+    source:
+      name: synthetic
+      method: automatic
+      phi_level: synthetic
+    source_type: synthetic
+    attributes: {side: right}
+  # s0001:
+  #   segmentation: data/s0001/labels.nrrd
+  #   labels: {femur: 1, tibia: 2, medial_meniscus: 3, ...}   # per-subject override
+  #   source: {name: KneeHub, url: "https://simtk.org/projects/kneehub", version: "1.0",
+  #            method: manual, phi_level: deidentified}
+  #   attributes: {sex: F, age_bin: "30-39", side: left}
+
+# kneemesh settings WITHOUT paths (paths are supplied by the workflow).
+kneemesh:
+  brep: {}                        # LabelMapBrep fields, e.g. {meniscus: {points_per_slice: 32}}
+  mesh:
+    element_type: tet4
+    meniscus: {max_size: 1.5}
+
+febio:
+  executable: febio4              # on PATH, or an absolute path
+  version: "4.x"                  # informational; the binary's hash is recorded too
+  extra_args: []
+  units: {length: mm, force: N, time: s, mass: tonne, pressure: MPa}
+  model:                          # passed to steps/model_definition.py:build_model
+    default_material: {E: 20.0, v: 0.45}
+    materials: {}
+    demo_displacement_mm: -0.5
+    plot_variables: [displacement, stress]
+
+qoi:
+  table: knee_qois                # Delta table under storage.delta_root
+  variables: []                   # empty = all variables in the plot file

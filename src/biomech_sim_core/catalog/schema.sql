@@ -117,6 +117,7 @@ CREATE TABLE artifact (
     digest       text NOT NULL REFERENCES blob(digest),
     size_bytes   bigint NOT NULL,
     format       text NOT NULL,
+    suffix       text,                               -- e.g. '.nii.gz'
     phi_level    phi_level NOT NULL,
     metadata     jsonb NOT NULL,
     generated_by uuid REFERENCES activity(id),       -- PROV wasGeneratedBy

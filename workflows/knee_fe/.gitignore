@@ -1,0 +1,5 @@
+.snakemake/
+.biomech_sim/
+handles/
+data/
+.venv/

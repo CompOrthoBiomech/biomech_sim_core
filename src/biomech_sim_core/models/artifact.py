@@ -185,6 +185,9 @@ class Artifact(BioSimModel):
     digest: Digest
     size_bytes: int = Field(ge=0)
     format: FileFormat
+    #: Original file suffix(es), e.g. ".nii.gz", ".nrrd"; used when materialising so
+    #: tools that dispatch on extension (SimpleITK, VTK, kneemesh) read it correctly.
+    suffix: str | None = None
     phi_level: PhiLevel = PhiLevel.DEIDENTIFIED
     metadata: ArtifactMetadata
     #: PROV wasGeneratedBy. None only for ingested/primary data.

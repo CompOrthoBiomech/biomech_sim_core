@@ -52,6 +52,9 @@ Read before designing anything: `docs/requirements.md`, `docs/architecture.md`,
   `models/artifact.py`, the enum value in `schema.sql`, and a test.
 - Heavy optional deps (SimpleITK, VTK, polars, deltalake, psycopg) are imported inside
   submodules behind extras; core `biomech_sim_core.models` must import with pydantic only.
+- Workflow steps live in `workflows/<name>/steps/` as plain functions taking a
+  `WorkflowContext`; Snakemake rules only call them. `steps/model_definition.py` is
+  study-specific science - don't "improve" it without the owner.
 - Record significant design decisions as a new ADR (`docs/adr/NNNN-title.md`, use 0000 template).
 
 ## Commands
@@ -59,3 +62,7 @@ Read before designing anything: `docs/requirements.md`, `docs/architecture.md`,
 - `uv run pytest` - tests
 - `uv run ruff check . && uv run ruff format .`
 - `docker compose up -d` - local PostgreSQL
+- Workflow (own uv env): `cd workflows/knee_fe && GIT_LFS_SKIP_SMUDGE=1 uv sync &&
+  uv run snakemake --profile profiles/local` (FEBio on PATH; demo input via
+  `scripts/make_synthetic_segmentation.py`)
+- Inspect provenance: `uv run python -m biomech_sim_core.catalog.spool show <spool_dir>`

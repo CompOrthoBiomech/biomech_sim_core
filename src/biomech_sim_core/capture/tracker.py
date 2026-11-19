@@ -53,6 +53,13 @@ def _most_restrictive(levels: Sequence[PhiLevel]) -> PhiLevel:
     return max(levels, key=_PHI_ORDER.index) if levels else PhiLevel.DEIDENTIFIED
 
 
+def _suffix(path: Path) -> str:
+    """'.nii.gz' for 'ct.nii.gz', '.vtu' for 'tibia_tet4.vtu'."""
+    if len(path.suffixes) >= 2 and path.suffixes[-1] in {".gz", ".bz2", ".zst"}:
+        return "".join(path.suffixes[-2:])
+    return path.suffix
+
+
 class ActivityContext:
     def __init__(
         self, tracker: Tracker, activity_id: UUID, workdir: Path, subject_id: UUID | None
@@ -72,7 +79,8 @@ class ActivityContext:
         self._input_artifacts.append(artifact)
         if not materialize:
             return None
-        dest = self.workdir / "inputs" / role / f"{artifact.name}.{artifact.format.value}"
+        suffix = artifact.suffix or f".{artifact.format.value}"
+        dest = self.workdir / "inputs" / role.replace(":", "_") / f"{artifact.name}{suffix}"
         return self._tracker.store.get_to(artifact.digest, dest)
 
     def produce(
@@ -87,7 +95,8 @@ class ActivityContext:
         labels: Mapping[str, str] | None = None,
     ) -> Artifact:
         """Store an output file and stage its catalog record."""
-        digest, size = self._tracker.store.put_file(Path(path))
+        path = Path(path)
+        digest, size = self._tracker.store.put_file(path)
         self.blobs.append(Blob(digest=digest, size_bytes=size))
         art = Artifact(
             study_id=self._tracker.study_id,
@@ -96,6 +105,7 @@ class ActivityContext:
             digest=digest,
             size_bytes=size,
             format=format,
+            suffix=_suffix(path),
             phi_level=phi_level or _most_restrictive([a.phi_level for a in self._input_artifacts]),
             metadata=metadata,
             generated_by=self.id,
@@ -127,6 +137,8 @@ class Tracker:
         self.environment = environment or capture_environment(tools)
         self.catalog.upsert_environment(self.environment)
         self.scratch_root = scratch_root
+        if scratch_root is not None:
+            Path(scratch_root).mkdir(parents=True, exist_ok=True)
         self.keep_workdir = keep_workdir
 
     @contextmanager

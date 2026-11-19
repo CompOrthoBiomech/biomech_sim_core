@@ -1,0 +1,141 @@
+# Knee FE workflow: segmentation -> kneemesh -> pyfebio/FEBio -> QoIs (Delta table).
+#
+# Snakemake only wires steps together and schedules them (locally or on Slurm).
+# Every step is a plain-Python function in steps/ that records its own provenance
+# (ADR-0009). Rule outputs are small *handle* files; the data itself goes to the
+# content-addressed blob store, and provenance to the spool (ADR-0008).
+#
+#   uv run snakemake --profile profiles/local            # workstation
+#   uv run snakemake --profile profiles/kamiak           # Slurm on Kamiak
+#   uv run snakemake --profile profiles/local -n         # dry run: show the plan
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, workflow.basedir)  # make steps/ importable in every job
+
+from biomech_sim_core.workflow import WorkflowContext
+from steps import febio, geometry, ingest, qoi
+
+
+configfile: "config/config.yaml"
+
+
+CTX = WorkflowContext.from_config(config, workflow_name="knee_fe", repo=Path(workflow.basedir))
+SUBJECTS = list(config["subjects"])
+H = config.get("handles_dir", "handles")
+
+
+def subject_cfg(w):
+    return config["subjects"][w.subject]
+
+
+onstart:
+    # Main process only: records study/subjects/agent and creates the run id that
+    # every job inherits through the environment.
+    run_id = CTX.register_run(config["subjects"])
+    print(f"biomech_sim_core: workflow run {run_id}; spool -> {CTX.storage.spool_dir}")
+
+
+onsuccess:
+    print(f"Done. Inspect provenance: uv run python -m biomech_sim_core.catalog.spool show {CTX.storage.spool_dir}")
+
+
+rule all:
+    input:
+        f"{H}/study/qoi_table.json",
+
+
+rule ingest_segmentation:
+    input:
+        lambda w: subject_cfg(w)["segmentation"],
+    output:
+        f"{H}/{{subject}}/segmentation.json",
+    params:
+        labels=lambda w: subject_cfg(w).get("labels", config["labels"]),
+        source=lambda w: subject_cfg(w)["source"],
+    localrule: True
+    run:
+        ingest.segmentation(CTX, wildcards.subject, Path(input[0]), dict(params.labels),
+                            dict(params.source), Path(output[0]))
+
+
+rule kneemesh_brep:
+    input:
+        f"{H}/{{subject}}/segmentation.json",
+    output:
+        f"{H}/{{subject}}/brep.json",
+    params:
+        kneemesh=config["kneemesh"]["brep"],
+    run:
+        geometry.brep(CTX, wildcards.subject, Path(input[0]), dict(params.kneemesh),
+                      Path(output[0]))
+
+
+rule kneemesh_mesh:
+    input:
+        f"{H}/{{subject}}/brep.json",
+    output:
+        f"{H}/{{subject}}/mesh.json",
+    params:
+        kneemesh=config["kneemesh"]["mesh"],
+    run:
+        geometry.mesh(CTX, wildcards.subject, Path(input[0]), dict(params.kneemesh),
+                      Path(output[0]))
+
+
+rule build_febio_model:
+    input:
+        f"{H}/{{subject}}/mesh.json",
+    output:
+        f"{H}/{{subject}}/model.json",
+    params:
+        febio=config["febio"],
+    run:
+        febio.build_model(CTX, wildcards.subject, Path(input[0]), dict(params.febio),
+                          Path(output[0]))
+
+
+rule run_febio:
+    input:
+        f"{H}/{{subject}}/model.json",
+    output:
+        f"{H}/{{subject}}/run.json",
+    params:
+        febio=config["febio"],
+    threads: 4
+    run:
+        febio.run(CTX, wildcards.subject, Path(input[0]), dict(params.febio), threads,
+                  Path(output[0]))
+
+
+rule xplt_to_hdf5:
+    input:
+        f"{H}/{{subject}}/run.json",
+    output:
+        f"{H}/{{subject}}/hdf5.json",
+    run:
+        febio.convert(CTX, wildcards.subject, Path(input[0]), Path(output[0]))
+
+
+rule extract_qois:
+    input:
+        f"{H}/{{subject}}/hdf5.json",
+    output:
+        f"{H}/{{subject}}/qois.json",
+    params:
+        qoi=config["qoi"],
+    run:
+        qoi.extract(CTX, wildcards.subject, Path(input[0]), dict(params.qoi), Path(output[0]))
+
+
+rule collect_qois:
+    input:
+        expand(f"{H}/{{subject}}/qois.json", subject=SUBJECTS),
+    output:
+        f"{H}/study/qoi_table.json",
+    params:
+        table=config["qoi"]["table"],
+    localrule: True
+    run:
+        qoi.collect(CTX, [Path(p) for p in input], params.table, Path(output[0]))
