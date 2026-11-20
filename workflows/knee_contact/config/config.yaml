@@ -1,0 +1,167 @@
+# Tibiofemoral contact workflow: femoral compression of a hex8 knee with menisci.
+# Paths are relative to this workflow directory unless absolute; $VARS and ~ expand.
+
+study:
+  slug: knee_contact_demo         # stable id is derived from this - don't rename later
+  title: "Femoral compression of a hex8 knee (Open Knee(s) geometry)"
+  irb_protocol: null
+  anatomical_regions: [knee]      # head/neck regions require facial_reidentification_reviewed
+  agreements: ["Open Knee(s) data: cite the project (https://simtk.org/projects/openknee)"]
+
+storage:
+  blob_root: .biomech_sim/blobs   # Kamiak: /data/lab/<lab>/biomech_sim/blobs
+  spool_dir: .biomech_sim/spool   # Kamiak: /data/lab/<lab>/biomech_sim/spool
+  delta_root: .biomech_sim/tables
+  scratch_root: .biomech_sim/scratch   # Kamiak: a scratch workspace
+
+# Structures in the model and their label values in the segmentation. Patella (3)
+# and patellar cartilage (8) are present in knee.nrrd but deliberately left out.
+labels:
+  femur: 1
+  tibia: 2
+  lateral_meniscus: 4
+  medial_meniscus: 5
+  lateral_tibial_cartilage: 6
+  medial_tibial_cartilage: 7
+  femoral_cartilage: 9
+
+subjects:
+  knee001:
+    # cp ~/gitrepos/kneemesh/examples/knee.nrrd data/knee001/knee.nrrd
+    segmentation: data/knee001/knee.nrrd
+    source:
+      name: Open Knee(s) via kneemesh examples/knee.nrrd
+      url: https://simtk.org/projects/openknee
+      version: kneemesh@ccd9618
+      method: manual
+      phi_level: deidentified
+    source_type: cadaver
+    attributes: {}
+
+# kneemesh settings WITHOUT paths (paths are supplied by the workflow).
+# From kneemesh examples/knee_brep_hex.json and knee_mesh_hex8.json; bones are left
+# at kneemesh's default surface mesh (tri3) instead of the example's tet4 volumes.
+kneemesh:
+  brep:
+    # level < 0 shrinks each soft-tissue surface inside its label boundary (mm), to
+    # reduce overclosure between neighbouring segmentations at the contact surfaces.
+    meniscus: {hex_blocks: true, hex_design: butterfly, level: -0.05}   # -0.2 breaks the lateral meniscus hex blocks
+    cartilage: {hex_blocks: true, level: -0.05}
+    femoral_cartilage: {hex_blocks: true, level: -0.05}
+    femur: {shaft_cut_fraction: 0.4}
+    tibia: {shaft_cut_fraction: 0.3}
+  mesh:
+    element_type: hex8
+    meniscus: {transverse_size: 1.0, circumferential_size: 1.0, optimize: true}
+    cartilage: {element_size: 1.0, elements_through: 2, optimize: true}
+    femoral_cartilage: {element_size: 1.0, elements_through: 2, optimize: true}
+    femur: {element_type: tri3}
+    tibia: {element_type: tri3}
+
+febio:
+  executable: febio4              # on PATH, or an absolute path
+  version: "4.x"                  # informational; the binary's hash is recorded too
+  extra_args: []
+  units: {length: mm, force: N, time: s, mass: tonne, pressure: MPa}
+  model:                          # passed to steps/model_definition.py:build_model
+    # Rigid bones (tri3 shells). Cartilage bone_side nodes are rigidly attached.
+    bones:
+      femur: {attached: [femoral_cartilage]}
+      tibia: {attached: [lateral_tibial_cartilage, medial_tibial_cartilage]}
+    shell_thickness_mm: 1.0       # only gives the rigid shells mass; no mechanical effect
+    # Soft tissues from E and v (MPa), placeholders. material_model:
+    #   neo-Hookean              - coupled neo-Hookean
+    #   uncoupled-Mooney-Rivlin  - c2 = 0, c1 = G/2 with G = E/(2(1+v)), k = E/(3(1-2v))
+    #                              (failed at first contact with these meshes)
+    material_model: neo-Hookean
+    materials:
+      femoral_cartilage: {E: 15.0, v: 0.45}
+      lateral_tibial_cartilage: {E: 15.0, v: 0.45}
+      medial_tibial_cartilage: {E: 15.0, v: 0.45}
+      lateral_meniscus: {E: 60.0, v: 0.45}
+      medial_meniscus: {E: 60.0, v: 0.45}
+    # Grood & Suntay joint coordinate system in the image (LPS) frame, from pyfebio's
+    # examples/openknee_elastic.py (Open Knee(s) model 003, same geometry; e1/e2 for a
+    # left knee). Chain of cylindrical joints: tibia -e3- tibiaGhost -e2- femurGhost
+    # -e1- femur, ghosts at the midpoint of the origins. The femur is driven along e3
+    # with rigid-body BCs/loads; the joints hold the other DoFs (see connectors_in).
+    grood_suntay:
+      femur_origin: [-1.036, -6.717, 0.171]
+      tibia_origin: [-4.4315, -7.2205, -24.9345]
+      e1: [-0.9889108468842679, 0.1485103932882822, 0.0]   # flexion-extension / medial-lateral
+      e2: [-0.1485103932882822, -0.9889108468842679, 0.0]  # varus-valgus / anterior-posterior
+      e3: [0.0, 0.0, 1.0]                                  # internal-external / inferior-superior
+      # Joint enforcement (hold_with: joints only): AUGLAG | LAGMULT | PENALTY.
+      connector: {laugon: AUGLAG, gaptol: 0.05, angtol: 0.0005}
+      # How the femur's other five DoFs are held at 0: rigid_bc (plain rigid-body BCs,
+      # exact; needs e3 along an image axis) or joints (the cylindrical-joint chain;
+      # AUGLAG let the femur swing on first contact, LAGMULT made the system singular).
+      hold_with: rigid_bc
+      # rigid_bc only: femur translations released (subset of [e1, e2]: ML, AP) and the
+      # steps in which they are free (not distract); [] holds all five DoFs.
+      # Freeing them in compress fails: before contact forms there is no lateral
+      # stiffness and the femur drifts away (~85 mm) at zero force.
+      free_translations: [e1, e2]
+      free_in: [load]
+      # Steps in which the joints hold the femur's rotations and AP/ML translations at
+      # 0; in other steps those DoFs are free so the knee settles to equilibrium.
+      connectors_in: [distract, compress, load]
+    # Loading along -e3 (compression):
+    #   step 2 (displacement control): femur moved along e3 to `displacement_mm` past
+    #     its original pose relative to the tibia (0 = original pose);
+    #   step 3 (load control): femur displacement released, compressive rigid force
+    #     along -e3 ramped 0 -> `force_N`.
+    compression:
+      displacement_mm: 0.0
+      force_N: 500.0
+    # Meniscal horn attachments: each horn's nodes are rigidly attached to a dummy
+    # rigid body per horn (centred at the horn-node centroid), whose translations are
+    # fixed and rotations free in all steps.
+    horn_attachment:
+      horns: [anterior_horn, posterior_horn]
+    # Sliding-elastic contact, augmented Lagrangian (settings from pyfebio's Open Knee
+    # example). Primary is listed first. `pairs` are active in compress and load. Meniscus "superior"/"inferior" are its non-horn
+    # faces split by normal direction relative to e3 (kneemesh gives one "body" set).
+    # Bone "surface" is the whole rigid tri3 shell (wound outward).
+    contact:
+      settings: {laugon: AUGLAG, penalty: 10.0, gaptol: 0.1, tolerance: 0, two_pass: 1, search_radius: 2.0, symmetric_stiffness: 0, fric_coeff: 0.0}
+      pairs:
+        # meniscus - cartilage
+        - [lateral_meniscus_superior, femoral_cartilage_articular_side]
+        - [medial_meniscus_superior, femoral_cartilage_articular_side]
+        - [lateral_meniscus_inferior, lateral_tibial_cartilage_articular_side]
+        - [medial_meniscus_inferior, medial_tibial_cartilage_articular_side]
+        # cartilage - cartilage
+        - [femoral_cartilage_articular_side, lateral_tibial_cartilage_articular_side]
+        - [femoral_cartilage_articular_side, medial_tibial_cartilage_articular_side]
+        # meniscus - bone (overlaps 0.495 mm at the start, so it can't be global)
+        - [lateral_meniscus_inferior, tibia_surface]
+      # Defined once at model level and active in every step, including distract, so
+      # they must not overlap at the start (checked). FEBio plots contact data for a
+      # step-level interface only in the first step defining it; these are plotted in
+      # every step.
+      global_pairs:
+        - [lateral_meniscus_superior, femur_surface]
+        - [medial_meniscus_superior, femur_surface]
+        - [medial_meniscus_inferior, tibia_surface]
+    # Step 1 ("distract", contact off): along e3 the tibia is lowered and the femur
+    # raised by the overclosure of the contact pairs measured on the mesh + clearance_mm
+    # (femur-side/meniscus pairs set the femur lift, meniscus/tibia-side pairs the tibia
+    # drop; femoral/tibial cartilage pairs need their sum); dummy horn bodies stay
+    # fixed. enabled: false skips the step.
+    distraction: {enabled: true, clearance_mm: 0.0}
+    # Each step spans 1.0 of analysis time with `time_steps` evenly spaced must points
+    # (dtmax = the spacing); see solver.plot_level for what is written to the plot file.
+    steps:
+      distract: {time_steps: 5}
+      compress: {time_steps: 10}
+      load: {time_steps: 10}
+    # qn_method: full-Newton | Broyden | BFGS (the stiffness is non-symmetric, so not BFGS).
+    # plot_level: PLOT_MUST_POINTS writes only the must points; PLOT_MAJOR_ITRS writes
+    # every converged step (use when debugging a failed run).
+    solver: {qn_method: full-Newton, plot_level: PLOT_MAJOR_ITRS, max_retries: 10}
+    plot_variables: [displacement, stress, contact pressure, contact gap, rigid force]
+
+qoi:
+  table: knee_contact_qois        # Delta table under storage.delta_root
+  variables: []                   # empty = all variables in the plot file

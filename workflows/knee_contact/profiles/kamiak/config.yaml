@@ -1,0 +1,30 @@
+# Snakemake profile for WSU Kamiak (Slurm). Requires snakemake-executor-plugin-slurm.
+# Run the main snakemake process on a login node inside tmux/screen (it only
+# submits and watches jobs), or submit it as a long, 1-core Slurm job itself.
+executor: slurm
+jobs: 50
+latency-wait: 60          # shared filesystem lag between nodes
+rerun-incomplete: true
+retries: 1
+configfile:
+  - config/config.yaml
+  - config/kamiak.yaml
+
+default-resources:
+  slurm_partition: kamiak  # TODO: your investor partition, if any
+  # slurm_account: ""      # TODO: if Kamiak requires an account
+  runtime: 60              # minutes
+  mem_mb: 4000
+  cpus_per_task: 1
+
+set-threads:
+  run_febio: 8
+
+set-resources:
+  kneemesh_mesh:
+    runtime: 120
+    mem_mb: 8000
+  run_febio:
+    runtime: 720
+    mem_mb: 16000
+    cpus_per_task: 8

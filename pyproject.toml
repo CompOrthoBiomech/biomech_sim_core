@@ -52,6 +52,7 @@ pythonVersion = "3.13"
 typeCheckingMode = "standard"
 executionEnvironments = [
     { root = "workflows/knee_fe", extraPaths = ["workflows/knee_fe/.venv/lib/python3.13/site-packages"] },
+    { root = "workflows/knee_contact", extraPaths = ["workflows/knee_contact/.venv/lib/python3.13/site-packages"] },
 ]
 
 [tool.pytest.ini_options]

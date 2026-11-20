@@ -1,0 +1,33 @@
+[project]
+name = "knee-contact-workflow"
+version = "0.0.1"
+description = "Tibiofemoral contact workflow: kneemesh hex8 knee -> FEBio femoral compression -> QoIs, with provenance."
+requires-python = ">=3.13"
+dependencies = [
+    "biomech-sim-core[tables,imaging,mesh]",
+    "kneemesh",
+    "pyfebio>=0.3",
+    "meshio>=5.3",
+    "h5py>=3.11",
+    "scipy>=1.11",
+    "polars>=1.10",
+    "snakemake>=9",
+    "snakemake-executor-plugin-slurm>=1",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+biomech-sim-core = { path = "../..", editable = true }
+kneemesh = { git = "https://github.com/CompOrthoBiomech/kneemesh" }
+
+[tool.basedpyright]
+# Used when the editor opens this workflow directory as its own project.
+venvPath = "."
+venv = ".venv"
+pythonVersion = "3.13"
+# "standard" = real bugs only. basedpyright's default ("recommended") also demands full
+# annotations and flags every untyped value from h5py/vtk/SimpleITK/meshio and Any-typed configs.
+# A project config overrides editor settings, so this is what Neovim, Zed and CI all see.
+typeCheckingMode = "standard"
