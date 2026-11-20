@@ -9,9 +9,9 @@ import numpy as np
 from kneemesh.config import BONE_STRUCTURES, BrepMesh, LabelMapBrep
 from kneemesh.pipeline import run_brep, run_mesh
 
-from biomech_sim_core.io.mesh import describe_surface
-from biomech_sim_core.models import CadMeta, CoordinateFrame, FileFormat, MeshMeta, SegmentationMeta
-from biomech_sim_core.workflow import ArtifactHandle, WorkflowContext
+from ..io.mesh import describe_surface
+from ..models import CadMeta, CoordinateFrame, FileFormat, MeshMeta, SegmentationMeta
+from ..workflow import ArtifactHandle, WorkflowContext
 
 #: kneemesh works in SimpleITK's LPS physical space, in mm.
 LPS = CoordinateFrame(name="scanner", convention="LPS")

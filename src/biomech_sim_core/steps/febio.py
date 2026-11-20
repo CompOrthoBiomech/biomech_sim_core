@@ -5,14 +5,16 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import h5py
 from pyfebio import xplt
+from pyfebio.model import Model
 
-from biomech_sim_core.capture import probe_tool
-from biomech_sim_core.models import (
+from ..capture import probe_tool
+from ..models import (
     FileFormat,
     LogMeta,
     ModelDefinitionMeta,
@@ -20,12 +22,15 @@ from biomech_sim_core.models import (
     SolverRef,
     UnitSystem,
 )
-from biomech_sim_core.workflow import ArtifactHandle, WorkflowContext
+from ..workflow import ArtifactHandle, WorkflowContext
 
-from . import model_definition
+#: The study's FE model: `build(mesh_paths, params) -> pyfebio Model`, where
+#: mesh_paths maps structure name -> mesh file and params is `febio.model`.
+ModelBuilder = Callable[[dict[str, Path], dict[str, Any]], Model]
 
 
-def build_model(ctx: WorkflowContext, subject: str, mesh_handle: Path, febio_cfg: dict[str, Any], out: Path) -> None:
+def build_model(ctx: WorkflowContext, subject: str, mesh_handle: Path, febio_cfg: dict[str, Any], out: Path, build: ModelBuilder) -> None:
+    """Build the .feb with the study's `build` function (recorded as the code_ref)."""
     meshes = ArtifactHandle.read(mesh_handle).artifacts
     params = febio_cfg["model"]
     units = UnitSystem.model_validate(febio_cfg["units"])
@@ -35,10 +40,10 @@ def build_model(ctx: WorkflowContext, subject: str, mesh_handle: Path, febio_cfg
         "model_build",
         subject_id=ctx.subject_id(subject),
         parameters={"model": params, "units": units.model_dump()},
-        code_ref=f"{model_definition.__name__}:build_model",
+        code_ref=f"{build.__module__}:{build.__qualname__}",
     ) as act:
         paths = {s: act.use(a, role=f"mesh:{s}") for s, a in meshes.items() if s != "assembled"}
-        model = model_definition.build_model(paths, params)
+        model = build(paths, params)
         feb_path = act.workdir / "model.feb"
         model.save(feb_path)
         art = act.produce(

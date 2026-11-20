@@ -1,8 +1,8 @@
-# Knee contact workflow: hex8 knee (kneemesh) -> femoral compression in FEBio -> QoIs (Delta table).
+# Study workflow: segmentation -> kneemesh -> FEBio (study's model_definition.py) -> QoIs (Delta table).
 #
 # Snakemake only wires steps together and schedules them (locally or on Slurm).
-# Every step is a plain-Python function in steps/ that records its own provenance
-# (ADR-0009). Rule outputs are small *handle* files; the data itself goes to the
+# Every step is a plain-Python function that records its own provenance (ADR-0009):
+# generic steps from biomech_sim_core.steps, the FE model from steps/model_definition.py. Rule outputs are small *handle* files; the data itself goes to the
 # content-addressed blob store, and provenance to the spool (ADR-0008).
 #
 #   uv run snakemake --profile profiles/local            # workstation
@@ -14,14 +14,15 @@ from pathlib import Path
 
 sys.path.insert(0, workflow.basedir)  # make steps/ importable in every job
 
+from biomech_sim_core.steps import febio, geometry, ingest, qoi
 from biomech_sim_core.workflow import WorkflowContext
-from steps import febio, geometry, ingest, qoi
+from steps import model_definition
 
 
 configfile: "config/config.yaml"
 
 
-CTX = WorkflowContext.from_config(config, workflow_name="knee_contact", repo=Path(workflow.basedir))
+CTX = WorkflowContext.from_config(config, workflow_name=config["workflow_name"], repo=Path(workflow.basedir))
 SUBJECTS = list(config["subjects"])
 H = config.get("handles_dir", "handles")
 
@@ -93,7 +94,7 @@ rule build_febio_model:
         febio=config["febio"],
     run:
         febio.build_model(CTX, wildcards.subject, Path(input[0]), dict(params.febio),
-                          Path(output[0]))
+                          Path(output[0]), build=model_definition.build_model)
 
 
 rule run_febio:

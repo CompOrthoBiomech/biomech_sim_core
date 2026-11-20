@@ -16,7 +16,12 @@ imaging = ["SimpleITK>=2.4", "pynrrd>=1.0"]
 mesh = ["vtk>=9.3", "h5py>=3.11"]
 s3 = ["obstore>=0.4"]
 cli = ["typer>=0.12"]
-all = ["biomech-sim-core[postgres,tables,imaging,mesh,s3,cli]"]
+# Tool adapters for the shared workflow steps (biomech_sim_core.steps).
+kneemesh = ["biomech-sim-core[imaging,mesh]", "kneemesh @ git+https://github.com/CompOrthoBiomech/kneemesh"]
+febio = ["pyfebio>=0.3", "meshio>=5.3", "h5py>=3.11"]
+# Everything a study repo generated from template/ needs (it adds its own science deps).
+workflow = ["biomech-sim-core[tables,imaging,mesh,kneemesh,febio]", "snakemake>=9", "snakemake-executor-plugin-slurm>=1"]
+all = ["biomech-sim-core[postgres,tables,imaging,mesh,s3,cli,kneemesh,febio]"]
 
 [dependency-groups]
 # The core dev env installs every extra so all of src/ type-checks and tests run.
@@ -42,7 +47,7 @@ known-first-party = ["biomech_sim_core", "steps"]
 # Core code is checked against the root .venv (`uv sync --group dev`).
 # Each workflow has its own uv env; point its execution environment at that venv's
 # site-packages so editors opened at the repo root resolve kneemesh, pyfebio, etc.
-# Add one entry per new workflow/study template.
+# Add one entry per reference workflow (study repos have their own config).
 venvPath = "."
 venv = ".venv"
 pythonVersion = "3.13"

@@ -1,6 +1,8 @@
 # Knee FE workflow configuration. Copy this workflow per study and edit.
 # Paths are relative to this workflow directory unless absolute; $VARS and ~ expand.
 
+workflow_name: knee_fe               # recorded on every WorkflowRun
+
 study:
   slug: demo_knee_fe              # stable id is derived from this - don't rename later
   title: "Demo knee FE workflow"

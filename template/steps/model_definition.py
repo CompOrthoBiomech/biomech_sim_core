@@ -1,0 +1,526 @@
+"""STUDY-SPECIFIC: femoral compression of a knee with menisci (pyfebio model).
+
+Model (all parameters come from `febio.model` in config/config.yaml):
+  * Femur and tibia: rigid bodies meshed as tri3 shells. Each cartilage's
+    `bone_side` nodes are attached to its bone with a rigid boundary condition.
+  * Femoral cartilage, tibial cartilages, menisci: hex8, from E and v with
+    `material_model`: coupled neo-Hookean, or uncoupled Mooney-Rivlin with c2 = 0
+    (uncoupled neo-Hookean), c1 = G/2 and bulk modulus k.
+  * Meniscal horns: each horn's nodes are attached with a rigid BC to their own
+    dummy rigid body, centred at the horn-node centroid. Dummy bodies have their
+    translations fixed and rotations free (a pin at the centroid) in all steps.
+  * Contact: sliding-elastic, one interface per configured pair (primary first):
+    menisci (primary) against the femoral and tibial cartilage and against the
+    femur and tibia bone surfaces; femoral cartilage (primary) against each tibial
+    cartilage. kneemesh gives one meniscus `body` set; it is split here into
+    superior/inferior by the face normal relative to e3. A bone's surface is its
+    whole tri3 shell, rewound outward. `pairs` are defined in the compress and load
+    steps; `global_pairs` at model level (all steps; must not overlap initially).
+  * Grood & Suntay joint coordinate system (as in pyfebio's openknee_elastic
+    example): tibia -e3- tibiaGhost -e2- femurGhost -e1- femur, cylindrical joints.
+    The femur's e3 translation is driven with ordinary rigid-body BCs/loads (FEBio
+    connectors don't carry prescribed values smoothly across steps). The other five
+    DoFs (rotations, AP along e2, ML along e1) are held at 0 by `hold_with`:
+    rigid_bc - plain rigid-body BCs; the AP/ML translations in
+      `free_translations` are released in the steps in `free_in`, so the femur
+      can settle to equilibrium on the contact surfaces;
+    joints - the joint chain, in the steps in `connectors_in` (free elsewhere).
+  * Steps (each 1.0 of analysis time; "distract" is skipped when
+    `distraction.enabled` is false):
+      1. "distract", contact off: segmentations overlap slightly, so along e3 the
+         tibia is lowered by the largest meniscus/tibia-side overclosure and the
+         femur raised by the largest femur-side/meniscus overclosure, each measured
+         on the mesh plus `distraction.clearance_mm`; if a femur-side/tibia-side
+         pair (cartilage-cartilage) overlaps by more than their sum, the remainder
+         is split between the two. The dummy horn bodies are fixed, so
+         the menisci stay in place.
+      2. "compress", contact on, displacement control: the femur is driven along e3
+         to `-compression.displacement_mm` relative to the original femur-tibia
+         pose, so the result does not depend on how far step 1 had to distract.
+      3. "load", load control: the femur's e3 displacement is released and a
+         compressive rigid force along -e3 is ramped from 0 to
+         `compression.force_N`.
+
+Contract: `build_model(mesh_paths, params) -> pyfebio.model.Model`
+  * mesh_paths: {structure: path to kneemesh .vtu}; node sets are point arrays and
+    face sets are cell arrays on the quad cells, with 1 for members.
+  * params: the `febio.model` section of the config (recorded as provenance).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Literal
+
+import meshio
+import numpy as np
+import pyfebio as feb
+from numpy.typing import NDArray
+from scipy.spatial import KDTree
+
+_NOT_SETS = {"node_id", "element_id", "structure", "scaled_jacobian", "frobenius_aspect", "warp"}
+
+#: Faces of a VTK hexahedron as local node indices (orientation is fixed separately).
+_HEX_FACES = np.array([[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]])
+
+
+@dataclass
+class Part:
+    """One kneemesh structure, with node indices local to the part (0-based)."""
+
+    name: str
+    points: NDArray[np.float64]
+    node_offset: int
+    hexes: NDArray[np.int64] | None = None
+    tris: NDArray[np.int64] | None = None
+    node_sets: dict[str, NDArray[np.int64]] = field(default_factory=dict)
+    face_sets: dict[str, NDArray[np.int64]] = field(default_factory=dict)  # outward quads (tri3 for bones)
+
+    def ids(self, local: NDArray[np.int64]) -> NDArray[np.int64]:
+        """FEBio (global, 1-based) node ids."""
+        return local + 1 + self.node_offset
+
+
+def _outward(quads: NDArray[np.int64], hexes: NDArray[np.int64], points: NDArray[np.float64]) -> NDArray[np.int64]:
+    """Order each boundary quad so its normal points out of the hex it bounds."""
+    owner = {}
+    for h, hexa in enumerate(hexes):
+        for face in hexa[_HEX_FACES]:
+            owner[tuple(sorted(face))] = h
+    out = quads.copy()
+    for i, q in enumerate(quads):
+        h = owner.get(tuple(sorted(q)))
+        if h is None:
+            raise ValueError(f"face {q.tolist()} is not a face of any hexahedron")
+        p = points[q]
+        normal = np.cross(p[2] - p[0], p[3] - p[1])
+        if normal @ (p.mean(0) - points[hexes[h]].mean(0)) < 0:
+            out[i] = q[::-1]
+    return out
+
+
+def _normals(faces: NDArray[np.int64], points: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Unit normals of quad (diagonal cross product) or tri faces."""
+    p = points[faces]
+    n = np.cross(p[:, 2] - p[:, 0], p[:, 3] - p[:, 1]) if faces.shape[1] == 4 else np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+    return n / np.linalg.norm(n, axis=1, keepdims=True)
+
+
+def read_part(name: str, path: Path, node_offset: int) -> Part:
+    m = meshio.read(path)
+    part = Part(name=name, points=np.asarray(m.points, dtype=float), node_offset=node_offset)
+    quads: dict[str, list[NDArray[np.int64]]] = {}
+    for b, block in enumerate(m.cells):
+        if block.type == "hexahedron":
+            part.hexes = np.asarray(block.data, dtype=np.int64)
+        elif block.type == "triangle":
+            part.tris = np.asarray(block.data, dtype=np.int64)
+        elif block.type == "quad":
+            for set_name, arrays in m.cell_data.items():
+                if set_name not in _NOT_SETS:
+                    quads.setdefault(set_name, []).append(block.data[np.asarray(arrays[b]).ravel() == 1])
+        else:
+            raise NotImplementedError(f"{name}: cell type {block.type!r} not handled")
+    for set_name, values in m.point_data.items():
+        if set_name not in _NOT_SETS:
+            part.node_sets[set_name] = np.flatnonzero(np.asarray(values).ravel() == 1)
+    if part.tris is not None:
+        # Whole closed shell as face set "surface", wound outward (kneemesh bone
+        # surfaces come wound inward: negative enclosed volume).
+        p = part.points[part.tris]
+        volume = np.einsum("ij,ij->i", p[:, 0], np.cross(p[:, 1], p[:, 2])).sum() / 6
+        part.face_sets["surface"] = part.tris if volume > 0 else part.tris[:, ::-1].copy()
+    if part.hexes is not None:
+        for set_name, blocks in quads.items():
+            faces = np.concatenate(blocks).astype(np.int64)
+            if len(faces):
+                part.face_sets[set_name] = _outward(faces, part.hexes, part.points)
+    return part
+
+
+def _split_meniscus(part: Part, up: NDArray[np.float64]) -> None:
+    """Add `superior`/`inferior` face sets: the `body` faces facing up/down."""
+    body = part.face_sets["body"]
+    facing_up = _normals(body, part.points) @ up > 0
+    part.face_sets["superior"], part.face_sets["inferior"] = body[facing_up], body[~facing_up]
+
+
+def _penetration_lift(nodes: NDArray[np.float64], faces_part: Part, faces_set: str, lift: NDArray[np.float64]) -> float:
+    """Translation of `nodes` along `lift` (mm) that brings them out from behind the faces.
+
+    A node behind a face (negative signed distance along its outward normal n) is
+    cleared once t * (n . lift) >= depth. Faces nearly parallel to `lift` are
+    clamped so a grazing overlap cannot demand an unbounded lift.
+    """
+    faces = faces_part.face_sets[faces_set]
+    centers = faces_part.points[faces].mean(1)
+    normals = _normals(faces, faces_part.points)
+    dist, j = KDTree(centers).query(nodes)
+    depth = -np.einsum("ij,ij->i", nodes - centers[j], normals[j])
+    hit = (depth > 0) & (dist < 2.0)
+    if not hit.any():
+        return 0.0
+    return float(np.max(depth[hit] / np.clip(normals[j][hit] @ lift, 0.3, None)))
+
+
+def _overclosure(upper: Part, upper_set: str, lower: Part, lower_set: str, up: NDArray[np.float64]) -> float:
+    """Translation of `upper` along `up` (mm) that separates two surfaces, checked both
+    ways (upper nodes behind lower faces, and lower nodes behind upper faces) so it
+    holds whichever surface is the contact primary."""
+    upper_nodes = upper.points[np.unique(upper.face_sets[upper_set])]
+    lower_nodes = lower.points[np.unique(lower.face_sets[lower_set])]
+    return max(_penetration_lift(upper_nodes, lower, lower_set, up), _penetration_lift(lower_nodes, upper, upper_set, -up))
+
+
+def _material(name: str, kind: str, mat: dict[str, Any]) -> feb.material.NeoHookean | feb.material.MooneyRivlinUC:
+    """Soft-tissue material from E and v (MPa): coupled neo-Hookean, or uncoupled
+    Mooney-Rivlin with c2 = 0, c1 = G/2 and bulk modulus k."""
+    E, v = float(mat["E"]), float(mat["v"])
+    if kind == "neo-Hookean":
+        return feb.material.NeoHookean(name=name, E=feb.material.MaterialParameter(text=E), v=feb.material.MaterialParameter(text=v))
+    if kind == "uncoupled-Mooney-Rivlin":
+        G, K = E / (2 * (1 + v)), E / (3 * (1 - 2 * v))
+        return feb.material.MooneyRivlinUC(
+            name=name,
+            c1=feb.material.MaterialParameter(text=G / 2),
+            c2=feb.material.MaterialParameter(text=0.0),
+            k=feb.material.MaterialParameter(text=K),
+        )
+    raise ValueError(f"material_model must be 'neo-Hookean' or 'uncoupled-Mooney-Rivlin', got {kind!r}")
+
+
+_QN_METHODS = {
+    "full-Newton": feb.control.FullNewtonMethod,
+    "Broyden": feb.control.BroydenMethod,
+    "BFGS": feb.control.BFGSMethod,
+}
+
+
+def _control(time_steps: int, step_size: float, solver: dict[str, Any]) -> feb.control.Control:
+    """Static step with line search; dtmax follows the must-point curve (load curve 4).
+    `solver`: qn_method (full-Newton | Broyden | BFGS), plot_level, max_retries."""
+    method = solver["qn_method"]
+    if method not in _QN_METHODS:
+        raise ValueError(f"solver.qn_method must be one of {sorted(_QN_METHODS)}, got {method!r}")
+    return feb.control.Control(
+        time_steps=time_steps,
+        step_size=step_size,
+        plot_level=solver["plot_level"],
+        solver=feb.control.SolidSolver(qn_method=_QN_METHODS[method](), lsiter=10),
+        time_stepper=feb.control.TimeStepper(dtmax=feb.control.TimeStepValue(lc=4), max_retries=int(solver["max_retries"])),
+    )
+
+
+def _vec(v: NDArray[np.float64]) -> str:
+    return ",".join(f"{c:.10g}" for c in v)
+
+
+def _surface(name: str, part: Part, set_name: str) -> feb.mesh.Surface:
+    faces = part.face_sets[set_name]
+    if faces.shape[1] == 3:
+        return feb.mesh.Surface(
+            name=name, all_tri3=[f for f in feb.mesh.numpy_to_surface_list(part.ids(faces), "tri3") if isinstance(f, feb.mesh.Tri3Element)]
+        )
+    return feb.mesh.Surface(
+        name=name, all_quad4=[f for f in feb.mesh.numpy_to_surface_list(part.ids(faces), "quad4") if isinstance(f, feb.mesh.Quad4Element)]
+    )
+
+
+def build_model(mesh_paths: dict[str, Path], params: dict[str, Any]) -> feb.model.Model:
+    bones: dict[str, dict[str, Any]] = params["bones"]
+    missing = (set(bones) | set(params["materials"])) - set(mesh_paths)
+    if missing:
+        raise ValueError(f"config names structures with no mesh: {sorted(missing)}")
+
+    parts: dict[str, Part] = {}
+    offset = 0
+    for name in sorted(mesh_paths):
+        parts[name] = read_part(name, mesh_paths[name], offset)
+        offset += len(parts[name].points)
+
+    gs = params["grood_suntay"]
+    e1, e2, e3 = (np.asarray(gs[k], dtype=float) / np.linalg.norm(gs[k]) for k in ("e1", "e2", "e3"))
+    up = e3  # compression is along -e3
+    femur_c, tibia_c = (parts[b].points.mean(0) for b in ("femur", "tibia"))
+    if (femur_c - tibia_c) @ up <= 0:
+        raise ValueError(f"grood_suntay.e3 {e3.tolist()} does not point from the tibia toward the femur")
+    for name, part in parts.items():
+        if name.endswith("meniscus"):
+            _split_meniscus(part, up)
+
+    model = feb.model.Model()
+    mat_ids: dict[str, int] = {}
+    elem_offset = 0
+    for name, part in parts.items():
+        model.mesh_.add_node_domain(feb.mesh.numpy_to_nodes(part.points, name=name, offset=part.node_offset))
+        if name in bones:
+            if part.tris is None:
+                raise ValueError(f"{name}: bones must be tri3 shells (kneemesh {name}.element_type: tri3)")
+            model.mesh_.add_element_domain(feb.mesh.numpy_to_elements(part.ids(part.tris), "tri3", name=name, offset=elem_offset))
+            elem_offset += len(part.tris)
+            model.material_.add_material(feb.material.RigidBody(name=name, center_of_mass=",".join(f"{c:.6g}" for c in part.points.mean(0))))
+            model.meshdomains_.add_shell_domain(feb.meshdomains.ShellDomain(name=name, mat=name, shell_thickness=params["shell_thickness_mm"]))
+        else:
+            if part.hexes is None:
+                raise ValueError(f"{name}: expected a hex8 mesh")
+            model.mesh_.add_element_domain(feb.mesh.numpy_to_elements(part.ids(part.hexes), "hex8", name=name, offset=elem_offset))
+            elem_offset += len(part.hexes)
+            model.material_.add_material(_material(name, params["material_model"], params["materials"][name]))
+            model.meshdomains_.add_solid_domain(feb.meshdomains.SolidDomain(name=name, mat=name))
+        mat_ids[name] = len(model.material_.all_materials)
+        for set_name, local in part.node_sets.items():
+            if local.size:
+                model.mesh_.add_node_set(feb.mesh.NodeSet(name=f"{name}_{set_name}", text=",".join(map(str, part.ids(local)))))
+
+    # Cartilage bone side -> rigid bone.
+    for bone, spec in bones.items():
+        for cartilage in spec.get("attached", []):
+            model.boundary_.add_bc(feb.boundary.BCRigid(name=f"{cartilage}_to_{bone}", node_set=f"{cartilage}_bone_side", rb=str(mat_ids[bone])))
+
+    # Meniscal horns -> one dummy rigid body per horn: the horn's nodes are attached
+    # to it with a rigid BC, so the horn moves as a rigid piece. The body's center
+    # (its rotation pivot) is the horn-node centroid; one small tri3 shell element
+    # there defines the rigid material (no mechanical role).
+    attach = params["horn_attachment"]
+    next_node = offset
+    dummies: list[str] = []
+    for name, part in parts.items():
+        if not name.endswith("meniscus"):
+            continue
+        for horn in attach["horns"]:
+            body = f"{name}_{horn}_anchor"
+            center = part.points[part.node_sets[horn]].mean(0)
+            triangle = center + 0.5 * np.eye(3)
+            model.mesh_.add_node_domain(feb.mesh.numpy_to_nodes(triangle, name=body, offset=next_node))
+            tri_ids = np.arange(3) + 1 + next_node
+            next_node += 3
+            model.mesh_.add_element_domain(feb.mesh.numpy_to_elements(tri_ids, "tri3", name=body, offset=elem_offset))
+            elem_offset += 1
+            model.material_.add_material(feb.material.RigidBody(name=body, center_of_mass=",".join(f"{c:.6g}" for c in center)))
+            mat_ids[body] = len(model.material_.all_materials)
+            model.meshdomains_.add_shell_domain(feb.meshdomains.ShellDomain(name=body, mat=body, shell_thickness=params["shell_thickness_mm"]))
+            model.boundary_.add_bc(feb.boundary.BCRigid(name=f"{name}_{horn}_to_{body}", node_set=f"{name}_{horn}", rb=str(mat_ids[body])))
+            dummies.append(body)
+
+    # Contact surfaces and sliding-elastic interfaces. `pairs` are defined in the
+    # compress and load steps (off in distract); `global_pairs` once at model level,
+    # active in every step. FEBio only writes contact pressure/gap to the plot file
+    # for a step-level interface in the first step that defines it, so the load-step
+    # copies of `pairs` are missing from the plot (reproducer: kc_repro).
+    contact = feb.contact.Contact()
+    added: set[str] = set()
+    global_pairs = [tuple(pair) for pair in params["contact"].get("global_pairs", [])]
+    all_pairs = [*params["contact"]["pairs"], *global_pairs]
+    for primary, secondary in all_pairs:
+        for surf in (primary, secondary):
+            if surf not in added:
+                part_name, set_name = _split_surface_name(surf, parts)
+                model.mesh_.add_surface(_surface(surf, parts[part_name], set_name))
+                added.add(surf)
+        pair = f"{primary}--{secondary}"
+        model.mesh_.add_surface_pair(feb.mesh.SurfacePair(name=pair, primary=primary, secondary=secondary))
+        interface = feb.contact.SlidingElastic(name=pair, surface_pair=pair, **params["contact"]["settings"])
+        (model.contact_ if (primary, secondary) in global_pairs else contact).add_contact(interface)
+
+    # Optional step 1 distraction along e3, from the overclosure on the mesh.
+    dist, comp = params["distraction"], params["compression"]
+    distract = bool(dist.get("enabled", True))
+    menisci = [n for n in parts if n.endswith("meniscus")]
+    lower_tibia = lift_femur = 0.0
+    if distract:
+        # Overclosure of every contact pair, by which side of the joint each surface
+        # moves with: femur side (femur + attached cartilage) is raised, tibia side
+        # lowered, menisci stay. A femur-side/tibia-side pair needs the sum of both.
+        clearance = float(dist["clearance_mm"])
+        side = {n: "femur" for n in ["femur", *bones["femur"].get("attached", [])]}
+        side |= {n: "tibia" for n in ["tibia", *bones["tibia"].get("attached", [])]}
+        side |= {m: "meniscus" for m in menisci}
+        femoral_gap = tibial_gap = through_gap = 0.0
+        for a, b in all_pairs:
+            (pa, sa), (pb, sb) = _split_surface_name(a, parts), _split_surface_name(b, parts)
+            if (side[pa], side[pb]) in (("tibia", "femur"), ("tibia", "meniscus"), ("meniscus", "femur")):
+                (pa, sa), (pb, sb) = (pb, sb), (pa, sa)  # (upper, lower)
+            gap = _overclosure(parts[pa], sa, parts[pb], sb, up)
+            match side[pa], side[pb]:
+                case "femur", "meniscus":
+                    femoral_gap = max(femoral_gap, gap)
+                case "meniscus", "tibia":
+                    tibial_gap = max(tibial_gap, gap)
+                case "femur", "tibia":
+                    through_gap = max(through_gap, gap)
+                case pair:
+                    raise ValueError(f"contact pair {a} / {b}: no distraction rule for sides {pair}")
+            if (a, b) in global_pairs and gap > float(params["contact"]["settings"]["gaptol"]):
+                raise ValueError(f"global contact pair {a} / {b} overlaps by {gap:.3f} mm at the start; it would act during distraction")
+        lower_tibia, lift_femur = tibial_gap + clearance, femoral_gap + clearance
+        if (deficit := through_gap + clearance - lower_tibia - lift_femur) > 0:
+            lower_tibia, lift_femur = lower_tibia + deficit / 2, lift_femur + deficit / 2
+        print(
+            f"distraction: femoral {femoral_gap:.3f}, tibial {tibial_gap:.3f}, femur-tibia {through_gap:.3f} mm "
+            f"-> tibia lowered {lower_tibia:.3f}, femur raised {lift_femur:.3f} mm"
+        )
+
+    # Steps, each spanning 1.0 of analysis time.
+    names = (["distract"] if distract else []) + ["compress", "load"]
+    start_of = {name: float(i) for i, name in enumerate(names)}
+    t_compress, t_load = start_of["compress"], start_of["load"]
+    d, force = float(comp["displacement_mm"]), float(comp["force_N"])
+
+    # Load curves (positions in mm along e3, absolute from the original pose).
+    #   1: tibia: lowered by its overclosure during distraction, then held
+    #   2: femur: raised by its overclosure during distraction, then driven to
+    #      -displacement_mm relative to the tibia's held position by the end of
+    #      compress (so relative to the original femur-tibia pose)
+    #   3: load-step force scale 0 -> 1
+    #   4: must points (plot output times) and dtmax for every step
+    curves = {
+        1: [(0.0, 0.0), (t_compress, -lower_tibia)],
+        2: [(0.0, 0.0), (t_compress, lift_femur), (t_load, -d - lower_tibia)],
+        3: [(t_load, 0.0), (t_load + 1.0, 1.0)],
+    }
+    must = [
+        (start_of[n] + (j + 1) / params["steps"][n]["time_steps"], 1.0 / params["steps"][n]["time_steps"])
+        for n in names
+        for j in range(params["steps"][n]["time_steps"])
+    ]
+    for lc, pts in curves.items():
+        model.loaddata_.add_load_curve(feb.loaddata.LoadCurve(id=lc, points=feb.loaddata.CurvePoints(points=[f"{t:.6g},{v:.6g}" for t, v in pts])))
+    model.loaddata_.add_load_curve(
+        feb.loaddata.LoadCurve(id=4, interpolate="STEP", points=feb.loaddata.CurvePoints(points=[f"{t:.6g},{v:.6g}" for t, v in must]))
+    )
+
+    # Tibia: rotations fixed, translation prescribed along e3 (curve 1).
+    tib, fem = str(mat_ids["tibia"]), str(mat_ids["femur"])
+    model.rigid_.add_rigid_bc(feb.rigid.RigidFixed(rb=tib, Ru_dof=1, Rv_dof=1, Rw_dof=1))
+    for dof, component in zip(("x", "y", "z"), up, strict=True):
+        model.rigid_.add_rigid_bc(feb.rigid.RigidPrescribed(rb=tib, dof=dof, value=feb.rigid.Value(lc=1, text=float(component))))
+
+    # Dummy horn bodies: translations fixed in every step, rotations free (pin).
+    for body in dummies:
+        model.rigid_.add_rigid_bc(feb.rigid.RigidFixed(rb=str(mat_ids[body]), Rx_dof=1, Ry_dof=1, Rz_dof=1))
+
+    # Femur along e3 with ordinary rigid-body BCs/loads (global x/y/z dofs), so e3
+    # must lie along one image axis for a displacement that constrains e3 alone.
+    axis = int(np.argmax(np.abs(e3)))
+    if np.abs(np.delete(e3, axis)).max() > 1e-6:
+        raise ValueError(f"grood_suntay.e3 {e3.tolist()} must lie along an image axis to prescribe the femur along it alone")
+    femur_dof: Literal["x", "y", "z"] = ("x", "y", "z")[axis]
+    femur_sign = float(np.sign(e3[axis]))
+
+    # Grood & Suntay joints for the other five femur DoFs (rotations, AP along e2,
+    # ML along e1), held at 0 in the steps listed in `grood_suntay.connectors_in`;
+    # elsewhere the femur is free in those DoFs and the (then unconnected) ghost
+    # bodies are fixed. The e3 joint holds internal-external rotation only.
+    # With hold_with: rigid_bc those DoFs are instead fixed by plain rigid-body BCs in
+    # every step (exact; equivalent because e3 lies along an image axis and e1, e2 are
+    # perpendicular to it), and no ghost bodies or joints are built.
+    hold_with = gs.get("hold_with", "joints")
+    if hold_with not in ("joints", "rigid_bc"):
+        raise ValueError(f"grood_suntay.hold_with must be 'joints' or 'rigid_bc', got {hold_with!r}")
+    femur_origin, tibia_origin = np.asarray(gs["femur_origin"], dtype=float), np.asarray(gs["tibia_origin"], dtype=float)
+    floating = (femur_origin + tibia_origin) / 2
+    ghosts = ("femurGhost", "tibiaGhost") if hold_with == "joints" else ()
+    for ghost in ghosts:
+        model.add_simple_rigid_body(origin=(float(floating[0]), float(floating[1]), float(floating[2])), name=ghost)
+        mat_ids[ghost] = len(model.material_.all_materials)
+    # rigid_bc: femur translations along `free_translations` (subset of e1, e2) are
+    # released in the steps listed in `free_in`; held translations must map onto
+    # image axes (both e1 and e2 held/free always does, since e3 is an image axis).
+    free = set(gs.get("free_translations", []))
+    if free - {"e1", "e2"}:
+        raise ValueError(f"grood_suntay.free_translations must be a subset of [e1, e2], got {sorted(free)}")
+    free_in = set(gs.get("free_in", []))
+    if free and free_in - set(names):
+        raise ValueError(f"grood_suntay.free_in names unknown steps {sorted(free_in - set(names))}; steps are {names}")
+    if "distract" in free_in and free:
+        raise ValueError("grood_suntay.free_in: the femur cannot be free in 'distract' (no contact there)")
+    other_axes = [a for a in range(3) if a != axis]
+
+    def held_axes(step: str) -> set[int]:
+        held = [d for k, d in (("e1", e1), ("e2", e2)) if not (k in free and step in free_in)]
+        if len(held) == 2:
+            return set(other_axes)
+        if not held:
+            return set()
+        (direction,) = held
+        a = int(np.argmax(np.abs(direction)))
+        if np.abs(np.delete(direction, a)).max() > 1e-6:
+            raise ValueError(f"holding only {direction.tolist()} needs it along an image axis (use joints, or free both e1 and e2)")
+        return {a}
+
+    def hold_femur(step: str) -> feb.rigid.RigidFixed:
+        held = held_axes(step)
+        return feb.rigid.RigidFixed(
+            rb=fem, Rx_dof=1 if 0 in held else 0, Ry_dof=1 if 1 in held else 0, Rz_dof=1 if 2 in held else 0, Ru_dof=1, Rv_dof=1, Rw_dof=1
+        )
+
+    tol = gs["connector"]
+
+    def joint(name: str, a: str, b: str, origin: NDArray[np.float64], axis: NDArray[np.float64], **dofs: Any) -> feb.rigid.RigidCylindricalJoint:
+        return feb.rigid.RigidCylindricalJoint(
+            name=name,
+            body_a=str(mat_ids[a]),
+            body_b=str(mat_ids[b]),
+            joint_origin=_vec(origin),
+            joint_axis=_vec(axis),
+            laugon=tol["laugon"],
+            auto_penalty=1,
+            tolerance=0,
+            gaptol=tol["gaptol"],
+            angtol=tol["angtol"],
+            prescribed_rotation=1,
+            rotation=feb.rigid.Value(text=0.0),
+            **dofs,
+        )
+
+    held = {"prescribed_translation": 1, "translation": feb.rigid.Value(text=0.0)}
+    connectors_in = set(gs["connectors_in"]) if hold_with == "joints" else set()
+    unknown = connectors_in - set(names)
+    if unknown:
+        raise ValueError(f"grood_suntay.connectors_in names unknown steps {sorted(unknown)}; steps are {names}")
+
+    def step_rigid(name: str) -> feb.rigid.Rigid:
+        rigid = feb.rigid.Rigid()
+        if name == "load":
+            for dof, component in zip(("Rx", "Ry", "Rz"), e3, strict=True):
+                if abs(component) > 1e-12:
+                    rigid.add_rigid_load(feb.rigid.RigidForceLoad(rb=fem, dof=dof, value=feb.rigid.Value(lc=3, text=-force * float(component))))
+        else:
+            rigid.add_rigid_bc(feb.rigid.RigidPrescribed(rb=fem, dof=femur_dof, value=feb.rigid.Value(lc=2, text=femur_sign)))
+        if hold_with == "rigid_bc":
+            rigid.add_rigid_bc(hold_femur(name))
+        elif name in connectors_in:
+            rigid.add_rigid_connector(joint("E1_flexion_ML", "femurGhost", "femur", femur_origin, e1, **held))
+            rigid.add_rigid_connector(joint("E2_varus_valgus_AP", "tibiaGhost", "femurGhost", floating, e2, **held))
+            rigid.add_rigid_connector(joint("E3_internal_external", "tibia", "tibiaGhost", tibia_origin, e3, prescribed_translation=0))
+        else:
+            for ghost in ghosts:
+                rigid.add_rigid_bc(feb.rigid.RigidFixed(rb=str(mat_ids[ghost]), Rx_dof=1, Ry_dof=1, Rz_dof=1, Ru_dof=1, Rv_dof=1, Rw_dof=1))
+        return rigid
+
+    model.control_ = None  # each step carries its own Control
+    for i, name in enumerate(names):
+        n = params["steps"][name]["time_steps"]
+        model.step_.add_step(
+            feb.step.StepEntry(
+                id=i + 1,
+                name=name,
+                control=_control(n, 1.0 / n, params["solver"]),
+                contact=None if name == "distract" else contact,
+                rigid=step_rigid(name),
+            )
+        )
+
+    model.output_.add_plotfile(feb.output.OutputPlotfile(all_vars=[feb.output.Var(type=v) for v in params["plot_variables"]]))
+    # Rigid body reaction forces and positions (femur, tibia), written into run.log.
+    model.output_.add_logfile(feb.output.OutputLogfile(rigid_body_data=[feb.output.DataEntry(data="Fx;Fy;Fz;x;y;z", text=f"{fem},{tib}")]))
+    return model
+
+
+def _split_surface_name(surface: str, parts: dict[str, Part]) -> tuple[str, str]:
+    """`medial_meniscus_superior` -> ("medial_meniscus", "superior")."""
+    for name in sorted(parts, key=len, reverse=True):
+        if surface.startswith(f"{name}_") and (set_name := surface[len(name) + 1 :]) in parts[name].face_sets:
+            return name, set_name
+    raise ValueError(f"contact surface {surface!r} is not <structure>_<face set>; sets: " + str({n: sorted(p.face_sets) for n, p in parts.items()}))

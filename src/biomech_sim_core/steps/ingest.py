@@ -5,9 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from biomech_sim_core.io.imaging import describe_segmentation
-from biomech_sim_core.models import FileFormat, PhiLevel
-from biomech_sim_core.workflow import ArtifactHandle, WorkflowContext
+from ..io.imaging import describe_segmentation
+from ..models import FileFormat, PhiLevel
+from ..workflow import ArtifactHandle, WorkflowContext
 
 _FORMATS = {
     ".nrrd": FileFormat.NRRD,

@@ -1,6 +1,8 @@
 # Tibiofemoral contact workflow: femoral compression of a hex8 knee with menisci.
 # Paths are relative to this workflow directory unless absolute; $VARS and ~ expand.
 
+workflow_name: knee_contact               # recorded on every WorkflowRun
+
 study:
   slug: knee_contact_demo         # stable id is derived from this - don't rename later
   title: "Femoral compression of a hex8 knee (Open Knee(s) geometry)"

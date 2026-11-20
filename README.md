@@ -38,6 +38,13 @@ docker compose up -d   # PostgreSQL for when PostgresCatalog is implemented
 
 Try the end-to-end demo workflow: see [`workflows/knee_fe/README.md`](workflows/knee_fe/README.md).
 
+Start a study as its own git repo (ADR-0011):
+
+```bash
+uvx copier copy gh:CompOrthoBiomech/biomech_sim_core my_study   # asks for slug, title, regions
+cd my_study && git init && uv sync
+```
+
 ## Layout
 
 ```
@@ -50,9 +57,13 @@ src/biomech_sim_core/
   io/          SimpleITK / VTK readers -> artifact metadata
   adapters/    solver adapters: FEBio, in-house fast knee sim, Newton (stubs)
   gc.py        safe two-phase garbage collection
+  steps/       shared workflow steps: ingest, kneemesh, FEBio build/run/convert, QoIs
   workflow.py  Snakemake glue: handle files, stable ids, WorkflowContext
-workflows/
-  knee_fe/     starter Snakemake workflow: segmentation -> kneemesh -> FEBio -> QoIs
+  fetch.py     export artifacts from the blob store to named files
+template/      copier template for a study repo (copier.yml at the root)
+workflows/     reference workflows, run against this checkout
+  knee_fe/       demo: synthetic segmentation -> kneemesh -> FEBio -> QoIs
+  knee_contact/  hex8 knee with menisci under femoral compression (template's example)
 docs/
   architecture.md  requirements.md  open-questions.md  adr/
 ```

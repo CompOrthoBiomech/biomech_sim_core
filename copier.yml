@@ -1,0 +1,64 @@
+# Study-repo template (ADR-0011). Create a study:
+#   uvx copier copy gh:CompOrthoBiomech/biomech_sim_core my_study
+# Pull later template changes into it:
+#   cd my_study && uvx copier update
+# The generated repo is a worked knee-contact example (workflows/knee_contact);
+# replace its config and steps/model_definition.py with the study's own.
+
+_subdirectory: template
+_templates_suffix: .jinja
+_min_copier_version: "9.0"
+_answers_file: .copier-answers.yml
+
+project_name:
+  type: str
+  help: Repo / directory name (also the workflow name on every WorkflowRun)
+  validator: "{% if not (project_name | regex_search('^[a-z][a-z0-9_]*$')) %}lowercase letters, digits and _ only{% endif %}"
+
+study_slug:
+  type: str
+  help: Study slug. Stable ids derive from it - never rename it once data exists
+  default: "{{ project_name }}"
+  validator: "{% if not (study_slug | regex_search('^[a-z][a-z0-9_]*$')) %}lowercase letters, digits and _ only{% endif %}"
+
+study_title:
+  type: str
+  help: One-line study title
+
+irb_protocol:
+  type: str
+  help: IRB protocol number (leave empty for cadaver / public data)
+  default: ""
+
+anatomical_regions:
+  type: yaml
+  help: Anatomical regions as a YAML list, e.g. [knee] (head/neck regions trigger the facial re-identification check)
+  default: "[knee]"
+
+head_neck:
+  type: bool
+  default: "{{ anatomical_regions | select('in', ['head', 'face', 'skull', 'jaw', 'tmj', 'neck', 'cervical_spine', 'shoulder_with_neck']) | list | length > 0 }}"
+  when: false
+
+core_source:
+  type: str
+  help: Git URL of biomech_sim_core (use the ssh form if the repo is private and you have keys)
+  default: https://github.com/CompOrthoBiomech/biomech_sim_core
+
+core_rev:
+  type: str
+  help: biomech_sim_core tag/branch/commit to track (uv.lock pins the exact commit either way)
+  default: main
+
+_message_after_copy: |
+  Created {{ project_name }}. Next:
+    cd {{ _copier_conf.dst_path }}
+    git init && uv sync && git add -A && git commit -m "From biomech_sim_core template"
+  Then edit config/config.yaml (subjects, labels, settings) and steps/model_definition.py.
+  {%- if head_neck %}
+
+  REMINDER (ADR-0006): {{ anatomical_regions }} includes head/neck regions. Surfaces and
+  meshes from these can allow facial re-identification. Plan defacing / access
+  restrictions with your IRB before setting facial_reidentification_reviewed: true;
+  until then the workflow refuses to register the study.
+  {%- endif %}

@@ -20,14 +20,24 @@ Studies, subjects and agents get *stable* UUIDs derived from their names
 without a database lookup. One WorkflowRun id per `snakemake` invocation is
 created in `onstart` and passed to jobs through the BIOMECH_SIM_WORKFLOW_RUN_ID
 environment variable.
+
+Production runs
+---------------
+With `provenance: {require_clean_tree: true}` in the config (the Kamiak profile
+sets it), `register_run` refuses to start unless the workflow repo is a git
+checkout with no uncommitted changes to tracked files *and* biomech_sim_core is
+installed from a pinned source (not an editable/local-path override). Every
+production run then traces back to exact commits of both.
 """
 
 from __future__ import annotations
 
 import getpass
+import json
 import os
 from collections.abc import Iterable, Mapping, Sequence
 from functools import cached_property
+from importlib import metadata
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4, uuid5
@@ -93,6 +103,27 @@ class StorageConfig(BioSimModel):
     scratch_root: Path | None = None
 
 
+class ProvenanceConfig(BioSimModel):
+    require_clean_tree: bool = False
+
+
+class UnpinnedCodeError(RuntimeError):
+    """A production run was started from code that no commit pins down."""
+
+
+def _local_core_install() -> str | None:
+    """Where biomech_sim_core comes from, if it is a local directory (editable or a
+    path source) rather than a git/index source that uv.lock pins."""
+    try:
+        text = metadata.distribution("biomech-sim-core").read_text("direct_url.json")
+    except metadata.PackageNotFoundError:
+        return None
+    if not text:
+        return None
+    info = json.loads(text)
+    return info.get("url") if "dir_info" in info else None
+
+
 class StudyConfig(BioSimModel):
     slug: str
     title: str
@@ -110,9 +141,17 @@ class WorkflowContext:
     """Everything a step needs to open tracked activities, built from the
     workflow config's `study` and `storage` sections."""
 
-    def __init__(self, study: StudyConfig, storage: StorageConfig, workflow_name: str, repo: Path) -> None:
+    def __init__(
+        self,
+        study: StudyConfig,
+        storage: StorageConfig,
+        workflow_name: str,
+        repo: Path,
+        provenance: ProvenanceConfig | None = None,
+    ) -> None:
         self.study_cfg = study
         self.storage = storage
+        self.provenance = provenance or ProvenanceConfig()
         self.workflow_name = workflow_name
         self.repo = repo
         self.study_id = stable_uuid("study", study.slug)
@@ -131,14 +170,29 @@ class WorkflowContext:
     @classmethod
     def from_config(cls, config: Mapping[str, Any], workflow_name: str, repo: Path | str = ".") -> WorkflowContext:
         storage = StorageConfig.model_validate({k: _expand(v) for k, v in config["storage"].items()})
-        return cls(StudyConfig.model_validate(config["study"]), storage, workflow_name, Path(repo))
+        provenance = ProvenanceConfig.model_validate(config.get("provenance") or {})
+        return cls(StudyConfig.model_validate(config["study"]), storage, workflow_name, Path(repo), provenance)
 
     def subject_id(self, pseudonym: str) -> UUID:
         return stable_uuid("subject", self.study_cfg.slug, pseudonym)
 
     def register_run(self, subjects: Mapping[str, Mapping[str, Any]]) -> UUID:
         """Spool the study, subjects, agent and WorkflowRun. Call once per invocation
-        (Snakemake `onstart`). Idempotent on ingest: ids are stable."""
+        (Snakemake `onstart`). Idempotent on ingest: ids are stable.
+
+        Raises UnpinnedCodeError before recording anything if
+        `provenance.require_clean_tree` is set and the code isn't pinned."""
+        git = capture_git(self.repo)
+        if self.provenance.require_clean_tree:
+            if git is None:
+                raise UnpinnedCodeError(f"{self.repo} is not a git checkout; production runs must come from a commit")
+            if git.dirty:
+                raise UnpinnedCodeError(f"{self.repo} has uncommitted changes (git status); commit them before a production run")
+            if local := _local_core_install():
+                raise UnpinnedCodeError(
+                    f"biomech_sim_core is installed from a local directory ({local}); "
+                    "remove the path override in [tool.uv.sources] and `uv sync` before a production run"
+                )
         study = Study(id=self.study_id, **self.study_cfg.model_dump())
         self.catalog.add_study(study)  # validates head/neck policy before any work
         for pseudonym, info in subjects.items():
@@ -152,7 +206,6 @@ class WorkflowContext:
                 )
             )
         self.catalog.upsert_agent(Agent(id=self.agent_id, kind=AgentKind.PERSON, name=self.username, username=self.username))
-        git = capture_git(self.repo)
         run_id = uuid4()
         os.environ[RUN_ID_ENV] = str(run_id)  # inherited by every job started after this
         run = WorkflowRun(

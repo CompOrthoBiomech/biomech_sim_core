@@ -1,0 +1,46 @@
+# {{ project_name }}: {{ study_title }}
+
+A study workflow generated from the
+[biomech_sim_core]({{ core_source }}) template (ADR-0011):
+segmentation -> kneemesh (B-rep, mesh) -> FEBio (model, run, xplt -> HDF5) -> QoIs
+(Parquet per run, then one Delta table), with provenance recorded at every step.
+
+**What lives where**
+- `steps/model_definition.py` - the FE model: this study's science. `build_model(mesh_paths, params)`
+  returns a pyfebio `Model`; `params` is `febio.model` from the config.
+- `config/config.yaml` - study identity, subjects, labels, kneemesh and FEBio settings.
+- `Snakefile`, `profiles/` - from the template; the steps themselves are
+  `biomech_sim_core.steps` (ingest, kneemesh, FEBio, QoIs), versioned with the core.
+- Data never goes in git: inputs under `data/`, outputs in the blob store, provenance in
+  the spool/catalog. `handles/` are Snakemake bookkeeping (ignored).
+
+## Quick start
+
+```bash
+uv sync                                         # resolves and pins biomech_sim_core in uv.lock
+# put each subject's segmentation where config/config.yaml says, e.g.
+#   cp ~/gitrepos/kneemesh/examples/knee.nrrd data/knee001/knee.nrrd
+uv run snakemake --profile profiles/local -n    # dry run: the plan
+uv run snakemake --profile profiles/local       # run
+uv run python -m biomech_sim_core.fetch handles/knee001/run.json xplt -o results/   # open in FEBio Studio
+```
+
+FEBio must be on `PATH` (or set `febio.executable`). Snakemake re-runs a step when its
+input handles or config section change, but not when Python code changes: after editing
+`model_definition.py`, add `--forcerun build_febio_model`.
+
+## Kamiak (production)
+
+```bash
+uv run snakemake --profile profiles/kamiak      # inside tmux/screen on a login node
+```
+
+The profile adds `config/kamiak.yaml` (lab storage + scratch paths: edit `<lab>`) and
+`provenance.require_clean_tree: true`: the run refuses to start with uncommitted changes
+or a local-path `biomech_sim_core`, so every result traces back to exact commits.
+
+## Keeping up with the template and core
+
+- `uvx copier update` - pull template changes (Snakefile, profiles, ...) as a reviewable merge.
+- `uv lock --upgrade-package biomech-sim-core` - move to a newer core (shared steps);
+  commit the new `uv.lock`.

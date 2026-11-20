@@ -108,3 +108,55 @@ def test_ingest_defers_out_of_order_records(ctx, tmp_path):
     assert n == len(list((spool / "done").glob("*.json")))
     assert not list(spool.glob("*.json"))  # everything ingested after retry
     assert producer.name in {p.name for p in (spool / "done").iterdir()}
+
+
+def _git(repo: Path, *args: str) -> None:
+    import subprocess
+
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+
+@pytest.fixture
+def prod_ctx(ctx, tmp_path, monkeypatch) -> WorkflowContext:
+    """ctx with require_clean_tree, in a committed git repo, core installed from git."""
+    from biomech_sim_core import workflow
+
+    monkeypatch.setattr(workflow, "_local_core_install", lambda: None)
+    _git(tmp_path, "init", "-q")
+    (tmp_path / "Snakefile").write_text("# rules\n")
+    _git(tmp_path, "add", "Snakefile")
+    _git(tmp_path, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init")
+    ctx.provenance = workflow.ProvenanceConfig(require_clean_tree=True)
+    return ctx
+
+
+def test_clean_tree_guard_allows_committed_code(prod_ctx):
+    assert prod_ctx.register_run({}) is not None
+
+
+def test_clean_tree_guard_refuses_unpinned_code(prod_ctx, tmp_path, monkeypatch):
+    from biomech_sim_core import workflow
+
+    (tmp_path / "Snakefile").write_text("# edited\n")
+    with pytest.raises(workflow.UnpinnedCodeError, match="uncommitted"):
+        prod_ctx.register_run({})
+    assert not (tmp_path / "spool").exists()  # refused before recording anything
+
+    _git(tmp_path, "checkout", "--", "Snakefile")
+    monkeypatch.setattr(workflow, "_local_core_install", lambda: "file:///src/biomech_sim_core")
+    with pytest.raises(workflow.UnpinnedCodeError, match="local directory"):
+        prod_ctx.register_run({})
+
+    prod_ctx.repo = tmp_path.parent / f"{tmp_path.name}_not_a_repo"  # outside the test's git repo
+    prod_ctx.repo.mkdir()
+    monkeypatch.setattr(workflow, "_local_core_install", lambda: None)
+    with pytest.raises(workflow.UnpinnedCodeError, match="not a git checkout"):
+        prod_ctx.register_run({})
+
+
+def test_guard_off_by_default_and_from_config(tmp_path, ctx):
+    assert ctx.provenance.require_clean_tree is False
+    assert ctx.register_run({}) is not None  # tmp_path isn't even a git repo
+    storage = {k: str(tmp_path / k) for k in ("blob_root", "spool_dir", "delta_root")}
+    cfg = {"study": {"slug": "x", "title": "x"}, "storage": storage, "provenance": {"require_clean_tree": True}}
+    assert WorkflowContext.from_config(cfg, workflow_name="t").provenance.require_clean_tree

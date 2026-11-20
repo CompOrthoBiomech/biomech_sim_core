@@ -10,9 +10,9 @@ import h5py
 import numpy as np
 import polars as pl
 
-from biomech_sim_core.models import FileFormat, TableMeta
-from biomech_sim_core.tables.delta import snapshot
-from biomech_sim_core.workflow import ArtifactHandle, WorkflowContext, read_handles
+from ..models import FileFormat, TableMeta
+from ..tables.delta import snapshot
+from ..workflow import ArtifactHandle, WorkflowContext, read_handles
 
 
 def _summaries(h5: h5py.File, variables: set[str] | None) -> list[dict[str, Any]]:

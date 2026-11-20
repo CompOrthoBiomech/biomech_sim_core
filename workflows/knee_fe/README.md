@@ -25,7 +25,8 @@ FEBio must be on `PATH` (or set `febio.executable` in `config/config.yaml`).
 
 ## How it fits together
 
-- **Each step is plain Python** in `steps/` (`ingest`, `geometry`, `febio`, `qoi`).
+- **Each step is plain Python** in `biomech_sim_core.steps` (`ingest`, `geometry`, `febio`, `qoi`);
+  only the FE model (`steps/model_definition.py`) is this workflow's own code.
   A step opens one tracked activity, reads its inputs from *handle files*, and
   writes one handle file. Steps can be called directly from a notebook or test.
 - **Snakemake only wires steps together**: what to re-run, parallelism over
@@ -43,15 +44,14 @@ FEBio must be on `PATH` (or set `febio.executable` in `config/config.yaml`).
 
 ## Making it a real study
 
-1. Copy this directory; set `study.slug` (stable ids derive from it - don't rename later).
-2. Put segmentations somewhere outside git (`data/` is ignored) and list subjects
-   in `config/config.yaml` with their `source` (e.g. SimTK project URL/version).
-3. Set the kneemesh `labels` and `kneemesh.brep` / `kneemesh.mesh` settings.
-4. **Replace `steps/model_definition.py:build_model`** with the study's FE model
-   (materials, contact, BCs, loading). The included one is a demo that fixes a
-   meniscus's posterior horn and displaces its anterior horn. Note it only maps
-   tet4/hex8; higher-order elements need VTK→FEBio node reordering.
-5. Choose `qoi.variables` (empty = everything in the plot file).
+Don't copy this directory: generate a study repo from the template (ADR-0011),
+
+```bash
+uvx copier copy gh:CompOrthoBiomech/biomech_sim_core my_study
+```
+
+then set subjects, labels and settings in `config/config.yaml`, and write the study's
+FE model in `steps/model_definition.py:build_model`.
 
 ## Kamiak
 

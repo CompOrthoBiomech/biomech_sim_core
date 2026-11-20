@@ -1,0 +1,15 @@
+# Overrides for Kamiak. Use with: --configfile config/config.yaml config/kamiak.yaml
+# (the kamiak profile does this for you). Replace <lab> with your lab folder.
+storage:
+  blob_root: /data/lab/<lab>/biomech_sim/blobs
+  spool_dir: /data/lab/<lab>/biomech_sim/spool
+  delta_root: /data/lab/<lab>/biomech_sim/tables
+  scratch_root: $SCRATCH/biomech_sim     # TODO: confirm Kamiak's scratch workspace path
+
+febio:
+  executable: febio4   # TODO: module load / Apptainer image path on Kamiak
+
+# Production runs: refuse to start from uncommitted code or a local-path
+# biomech_sim_core install, so every run traces back to exact commits.
+provenance:
+  require_clean_tree: true

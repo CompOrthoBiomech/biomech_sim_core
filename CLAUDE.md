@@ -52,9 +52,14 @@ Read before designing anything: `docs/requirements.md`, `docs/architecture.md`,
   `models/artifact.py`, the enum value in `schema.sql`, and a test.
 - Heavy optional deps (SimpleITK, VTK, polars, deltalake, psycopg) are imported inside
   submodules behind extras; core `biomech_sim_core.models` must import with pydantic only.
-- Workflow steps live in `workflows/<name>/steps/` as plain functions taking a
-  `WorkflowContext`; Snakemake rules only call them. `steps/model_definition.py` is
-  study-specific science - don't "improve" it without the owner.
+- Generic workflow steps live in `biomech_sim_core.steps` (ingest, kneemesh, FEBio, QoIs)
+  as plain functions taking a `WorkflowContext`; Snakemake rules only call them. Each
+  study's `steps/model_definition.py` is study-specific science - don't "improve" it
+  without the owner.
+- Studies are their own git repos generated from `template/` with copier (ADR-0011).
+  `workflows/knee_fe` and `workflows/knee_contact` are reference workflows; files they
+  share with `template/` must stay identical (`tests/test_template.py`). Changing a
+  step's signature is a library API change for every study.
 - Record significant design decisions as a new ADR (`docs/adr/NNNN-title.md`, use 0000 template).
 
 ## Commands
@@ -65,4 +70,6 @@ Read before designing anything: `docs/requirements.md`, `docs/architecture.md`,
 - Workflow (own uv env): `cd workflows/knee_fe && uv sync &&
   uv run snakemake --profile profiles/local` (FEBio on PATH; demo input via
   `scripts/make_synthetic_segmentation.py`)
+- New study repo: `uvx copier copy gh:CompOrthoBiomech/biomech_sim_core <name>`
+  (local: `uvx copier copy . /tmp/<name>`; then `uv sync`)
 - Inspect provenance: `uv run python -m biomech_sim_core.catalog.spool show <spool_dir>`
