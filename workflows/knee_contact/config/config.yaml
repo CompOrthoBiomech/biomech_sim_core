@@ -55,8 +55,13 @@ kneemesh:
   mesh:
     element_type: hex8
     meniscus: {transverse_size: 1.0, circumferential_size: 1.0, optimize: true}
-    cartilage: {element_size: 1.0, elements_through: 2, optimize: true}
-    femoral_cartilage: {element_size: 1.0, elements_through: 2, optimize: true}
+    # quad_algorithm: frontal_delaunay is deterministic (bit-identical meshes on re-runs).
+    # quasi_structured aligns quads with the knee's typical motion directions but is
+    # NOT reproducible: gmsh's algorithm moves nodes run to run (along the surface by up
+    # to ~0.6 of an edge after optimization; off-surface < 0.06 of an edge). Opt in only
+    # deliberately, and note it in the study's methods.
+    cartilage: {element_size: 1.0, elements_through: 2, optimize: true, quad_algorithm: frontal_delaunay}
+    femoral_cartilage: {element_size: 1.0, elements_through: 2, optimize: true, quad_algorithm: frontal_delaunay}
     femur: {element_type: tri3}
     tibia: {element_type: tri3}
 
