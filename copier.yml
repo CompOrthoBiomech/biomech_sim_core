@@ -40,6 +40,61 @@ head_neck:
   default: "{{ anatomical_regions | select('in', ['head', 'face', 'skull', 'jaw', 'tmj', 'neck', 'cervical_spine', 'shoulder_with_neck']) | list | length > 0 }}"
   when: false
 
+# kneemesh element types (config/config.yaml: kneemesh.mesh). steps/model_definition.py
+# builds the FEBio model for any of them.
+soft_tissue_element_type:
+  type: str
+  help: kneemesh element type of the cartilages and menisci (deformable solids)
+  choices: [hex8, hex20, hex27, tet4, tet10]
+  default: hex8
+
+bone_element_type:
+  type: str
+  help: >-
+    kneemesh element type of the femur and tibia (rigid bodies): tri3/tri6/quad4/quad8 shells
+    or tet4/tet10 solids (quad9 is not offered: FEBio has no quad9 shells)
+  choices: [tri3, tri6, quad4, quad8, tet4, tet10]
+  default: tri3
+
+per_structure_element_types:
+  type: bool
+  help: Choose the element type of each structure separately (otherwise the two answers above apply)?
+  default: false
+
+femoral_cartilage_element_type: &soft_tissue
+  type: str
+  help: Element type of the femoral cartilage
+  choices: [hex8, hex20, hex27, tet4, tet10]
+  default: "{{ soft_tissue_element_type }}"
+  when: "{{ per_structure_element_types }}"
+
+lateral_tibial_cartilage_element_type:
+  <<: *soft_tissue
+  help: Element type of the lateral tibial cartilage
+
+medial_tibial_cartilage_element_type:
+  <<: *soft_tissue
+  help: Element type of the medial tibial cartilage
+
+lateral_meniscus_element_type:
+  <<: *soft_tissue
+  help: Element type of the lateral meniscus
+
+medial_meniscus_element_type:
+  <<: *soft_tissue
+  help: Element type of the medial meniscus
+
+femur_element_type: &bone
+  type: str
+  help: Element type of the femur
+  choices: [tri3, tri6, quad4, quad8, tet4, tet10]
+  default: "{{ bone_element_type }}"
+  when: "{{ per_structure_element_types }}"
+
+tibia_element_type:
+  <<: *bone
+  help: Element type of the tibia
+
 core_source:
   type: str
   help: >-

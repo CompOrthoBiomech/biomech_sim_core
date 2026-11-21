@@ -49,29 +49,68 @@ subjects:
     attributes: {}
 
 # kneemesh settings WITHOUT paths (paths are supplied by the workflow).
-# From kneemesh examples/knee_brep_hex.json and knee_mesh_hex8.json; bones are left
-# at kneemesh's default surface mesh (tri3) instead of the example's tet4 volumes.
+# From kneemesh examples/knee_brep_hex.json and knee_mesh_hex8.json, with the element
+# types chosen when the study was generated (steps/model_definition.py handles all of
+# them). Hexahedral structures need hex_blocks B-reps; tetrahedral ones are built
+# without them.
+{%- set et = {
+  "femoral_cartilage": femoral_cartilage_element_type,
+  "lateral_tibial_cartilage": lateral_tibial_cartilage_element_type,
+  "medial_tibial_cartilage": medial_tibial_cartilage_element_type,
+  "lateral_meniscus": lateral_meniscus_element_type,
+  "medial_meniscus": medial_meniscus_element_type,
+} %}
+{%- macro meniscus_brep(s) -%}
+{%- if (et[s][:3] == "hex") %}{hex_blocks: true, hex_design: butterfly, level: -0.05}{% else %}{level: -0.05}{% endif -%}
+{%- endmacro %}
+{%- macro cartilage_brep(s) -%}
+{%- if (et[s][:3] == "hex") %}{hex_blocks: true, level: -0.05}{% else %}{level: -0.05}{% endif -%}
+{%- endmacro %}
+{%- set any_tet = et.values() | select("in", ["tet4", "tet10"]) | list | length > 0 %}
+{%- set differ = et | dictsort | selectattr(1, "ne", soft_tissue_element_type) | list %}
 kneemesh:
   brep:
     # level < 0 shrinks each soft-tissue surface inside its label boundary (mm), to
     # reduce overclosure between neighbouring segmentations at the contact surfaces.
-    meniscus: {hex_blocks: true, hex_design: butterfly, level: -0.05}   # -0.2 breaks the lateral meniscus hex blocks
-    cartilage: {hex_blocks: true, level: -0.05}
-    femoral_cartilage: {hex_blocks: true, level: -0.05}
+{%- if (et.lateral_meniscus[:3] == "hex") == (et.medial_meniscus[:3] == "hex") %}
+    meniscus: {{ meniscus_brep("lateral_meniscus") }}{% if (et.lateral_meniscus[:3] == "hex") %}   # -0.2 breaks the lateral meniscus hex blocks{% endif %}
+{%- else %}
+    lateral_meniscus: {{ meniscus_brep("lateral_meniscus") }}
+    medial_meniscus: {{ meniscus_brep("medial_meniscus") }}
+{%- endif %}
+{%- if (et.lateral_tibial_cartilage[:3] == "hex") == (et.medial_tibial_cartilage[:3] == "hex") %}
+    cartilage: {{ cartilage_brep("lateral_tibial_cartilage") }}
+{%- else %}
+    lateral_tibial_cartilage: {{ cartilage_brep("lateral_tibial_cartilage") }}
+    medial_tibial_cartilage: {{ cartilage_brep("medial_tibial_cartilage") }}
+{%- endif %}
+    femoral_cartilage: {{ cartilage_brep("femoral_cartilage") }}
     femur: {shaft_cut_fraction: 0.4}
     tibia: {shaft_cut_fraction: 0.3}
   mesh:
-    element_type: hex8
-    meniscus: {transverse_size: 1.0, circumferential_size: 1.0, optimize: true}
+    element_type: {{ soft_tissue_element_type }}
+{%- if differ %}
+    element_types: {{ '{' }}{% for s, t in differ %}{{ s }}: {{ t }}{{ ", " if not loop.last }}{% endfor %}{{ '}' }}
+{%- endif %}
+    # Each section holds hexahedral settings (sizes, elements_through, optimize,
+    # quad_algorithm) and tetrahedral ones (max_size); kneemesh uses those of the
+    # structure's element type and ignores the rest.
+{%- if any_tet %}
+    # max_size: 1.0 mm tetrahedra, about the hexahedral sizes (kneemesh's default
+    # scales with each structure's bounding box: coarse for the menisci).
+{%- endif %}
+    meniscus: {transverse_size: 1.0, circumferential_size: 1.0, optimize: true{{ ", max_size: 1.0" if any_tet }}}
     # quad_algorithm: frontal_delaunay is deterministic (bit-identical meshes on re-runs).
     # quasi_structured aligns quads with the knee's typical motion directions but is
     # NOT reproducible: gmsh's algorithm moves nodes run to run (along the surface by up
     # to ~0.6 of an edge after optimization; off-surface < 0.06 of an edge). Opt in only
     # deliberately, and note it in the study's methods.
-    cartilage: {element_size: 1.0, elements_through: 2, optimize: true, quad_algorithm: frontal_delaunay}
+    cartilage: {element_size: 1.0, elements_through: 2, optimize: true, quad_algorithm: frontal_delaunay{{ ", max_size: 1.0" if any_tet }}}
     femoral_cartilage: {element_size: 1.0, elements_through: 2, optimize: true, quad_algorithm: frontal_delaunay}
-    femur: {element_type: tri3}
-    tibia: {element_type: tri3}
+    # Bones (rigid in the FE model): tri3/tri6/quad4/quad8 shells, or tet4/tet10 solids
+    # (a tetrahedral bone is ~10^5 elements, and rigid either way).
+    femur: {element_type: {{ femur_element_type }}}
+    tibia: {element_type: {{ tibia_element_type }}}
 
 febio:
   executable: febio4              # on PATH, or an absolute path
@@ -79,11 +118,11 @@ febio:
   extra_args: []
   units: {length: mm, force: N, time: s, mass: tonne, pressure: MPa}
   model:                          # passed to steps/model_definition.py:build_model
-    # Rigid bones (tri3 shells). Cartilage bone_side nodes are rigidly attached.
+    # Rigid bones (femur {{ femur_element_type }}, tibia {{ tibia_element_type }}). Cartilage bone_side nodes are rigidly attached.
     bones:
       femur: {attached: [femoral_cartilage]}
       tibia: {attached: [lateral_tibial_cartilage, medial_tibial_cartilage]}
-    shell_thickness_mm: 1.0       # only gives the rigid shells mass; no mechanical effect
+    shell_thickness_mm: 1.0       # only gives rigid shells (shell bones, horn anchors) mass; no mechanical effect
     # Soft tissues from E and v (MPa), placeholders. material_model:
     #   neo-Hookean              - coupled neo-Hookean
     #   uncoupled-Mooney-Rivlin  - c2 = 0, c1 = G/2 with G = E/(2(1+v)), k = E/(3(1-2v))
@@ -137,7 +176,7 @@ febio:
     # Sliding-elastic contact, augmented Lagrangian (settings from pyfebio's Open Knee
     # example). Primary is listed first. `pairs` are active in compress and load. Meniscus "superior"/"inferior" are its non-horn
     # faces split by normal direction relative to e3 (kneemesh gives one "body" set).
-    # Bone "surface" is the whole rigid tri3 shell (wound outward).
+    # Bone "surface" is the whole rigid shell, or the boundary of a tet bone (wound outward).
     contact:
       settings: {laugon: AUGLAG, penalty: 10.0, gaptol: 0.1, tolerance: 0, two_pass: 1, search_radius: 2.0, symmetric_stiffness: 0, fric_coeff: 0.0}
       pairs:

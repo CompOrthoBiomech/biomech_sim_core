@@ -1,9 +1,12 @@
 """STUDY-SPECIFIC: femoral compression of a knee with menisci (pyfebio model).
 
 Model (all parameters come from `febio.model` in config/config.yaml):
-  * Femur and tibia: rigid bodies meshed as tri3 shells. Each cartilage's
+  * Femur and tibia: rigid bodies, as kneemesh meshed them (`<bone>.element_type`):
+    tri3/tri6/quad4/quad8 shells, or tet4/tet10 solids. Each cartilage's
     `bone_side` nodes are attached to its bone with a rigid boundary condition.
-  * Femoral cartilage, tibial cartilages, menisci: hex8, from E and v with
+  * Femoral cartilage, tibial cartilages, menisci: solids of any kneemesh element
+    type (hex8, hex20, hex27, tet4, tet10; contact faces are the matching quad4,
+    quad8, quad9, tri3, tri6), from E and v with
     `material_model`: coupled neo-Hookean, or uncoupled Mooney-Rivlin with c2 = 0
     (uncoupled neo-Hookean), c1 = G/2 and bulk modulus k.
   * Meniscal horns: each horn's nodes are attached with a rigid BC to their own
@@ -13,9 +16,10 @@ Model (all parameters come from `febio.model` in config/config.yaml):
     menisci (primary) against the femoral and tibial cartilage and against the
     femur and tibia bone surfaces; femoral cartilage (primary) against each tibial
     cartilage. kneemesh gives one meniscus `body` set; it is split here into
-    superior/inferior by the face normal relative to e3. A bone's surface is its
-    whole tri3 shell, rewound outward. `pairs` are defined in the compress and load
-    steps; `global_pairs` at model level (all steps; must not overlap initially).
+    superior/inferior by the face normal relative to e3. A bone's `surface` is its
+    whole shell, or the boundary of its solid mesh, wound outward. `pairs` are
+    defined in the compress and load steps; `global_pairs` at model level (all
+    steps; must not overlap initially).
   * Grood & Suntay joint coordinate system (as in pyfebio's openknee_elastic
     example): tibia -e3- tibiaGhost -e2- femurGhost -e1- femur, cylindrical joints.
     The femur's e3 translation is driven with ordinary rigid-body BCs/loads (FEBio
@@ -42,8 +46,10 @@ Model (all parameters come from `febio.model` in config/config.yaml):
          `compression.force_N`.
 
 Contract: `build_model(mesh_paths, params) -> pyfebio.model.Model`
-  * mesh_paths: {structure: path to kneemesh .vtu}; node sets are point arrays and
-    face sets are cell arrays on the quad cells, with 1 for members.
+  * mesh_paths: {structure: path to kneemesh .vtu}: one solid cell block and its
+    boundary faces, or (shell bones) one face block. Node sets are point arrays and
+    face sets are cell arrays on the face cells, with 1 for members. Node order is
+    VTK's; hex27 is permuted to FEBio's order here.
   * params: the `febio.model` section of the config (recorded as provenance).
 """
 
@@ -61,81 +67,136 @@ from scipy.spatial import KDTree
 
 _NOT_SETS = {"node_id", "element_id", "structure", "scaled_jacobian", "frobenius_aspect", "warp"}
 
-#: Faces of a VTK hexahedron as local node indices (orientation is fixed separately).
-_HEX_FACES = np.array([[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]])
+#: meshio (VTK) cell types -> FEBio element types.
+_SOLIDS = {"tetra": "tet4", "tetra10": "tet10", "hexahedron": "hex8", "hexahedron20": "hex20", "hexahedron27": "hex27"}
+_FACES = {"triangle": "tri3", "triangle6": "tri6", "quad": "quad4", "quad8": "quad8", "quad9": "quad9"}
+#: FEBio shell element types (no quad9 shells in FEBio).
+_SHELLS = {"tri3", "tri6", "quad4", "quad8"}
+#: VTK -> FEBio node order where they differ: hex27 face-centre nodes (VTK: -x +x -y +y
+#: -z +z; FEBio: -y +x +y -x -z +z). Checked with single-element FEBio runs; every
+#: other type here, faces included, has the same order in both.
+_TO_FEBIO = {"hex27": [*range(20), 22, 21, 23, 20, 24, 25, 26]}
+#: Faces of each solid shape as local corner indices (orientation is fixed separately).
+_CORNER_FACES = {
+    "tet": np.array([[0, 1, 2], [0, 1, 3], [1, 2, 3], [0, 2, 3]]),
+    "hex": np.array([[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]),
+}
+#: Node order of each face type (by node count) with its winding reversed. Linear
+#: faces are simply reversed; quadratic ones keep corner 0 first so the mid-edge
+#: nodes follow their edges (centre node last).
+_FLIP = {
+    3: [2, 1, 0],
+    6: [0, 2, 1, 5, 4, 3],
+    4: [3, 2, 1, 0],
+    8: [0, 3, 2, 1, 7, 6, 5, 4],
+    9: [0, 3, 2, 1, 7, 6, 5, 4, 8],
+}
+#: Face node count -> (FEBio facet type, pyfebio Surface field).
+_FACET = {3: ("tri3", "all_tri3"), 6: ("tri6", "all_tri6"), 4: ("quad4", "all_quad4"), 8: ("quad8", "all_quad8"), 9: ("quad9", "all_quad9")}
 
 
 @dataclass
 class Part:
-    """One kneemesh structure, with node indices local to the part (0-based)."""
+    """One kneemesh structure, with node indices local to the part (0-based, VTK order)."""
 
     name: str
     points: NDArray[np.float64]
     node_offset: int
-    hexes: NDArray[np.int64] | None = None
-    tris: NDArray[np.int64] | None = None
+    solid: NDArray[np.int64] | None = None  # volume elements
+    solid_type: str | None = None  # FEBio type, e.g. "hex20"
+    shell: NDArray[np.int64] | None = None  # surface elements of a shell-meshed bone
+    shell_type: str | None = None  # FEBio type, e.g. "tri3"
     node_sets: dict[str, NDArray[np.int64]] = field(default_factory=dict)
-    face_sets: dict[str, NDArray[np.int64]] = field(default_factory=dict)  # outward quads (tri3 for bones)
+    face_sets: dict[str, NDArray[np.int64]] = field(default_factory=dict)  # outward faces, any facet type
 
     def ids(self, local: NDArray[np.int64]) -> NDArray[np.int64]:
         """FEBio (global, 1-based) node ids."""
         return local + 1 + self.node_offset
 
+    def febio_solid(self) -> NDArray[np.int64]:
+        """Solid connectivity as FEBio ids in FEBio node order."""
+        assert self.solid is not None and self.solid_type is not None
+        perm = _TO_FEBIO.get(self.solid_type)
+        return self.ids(self.solid if perm is None else self.solid[:, perm])
 
-def _outward(quads: NDArray[np.int64], hexes: NDArray[np.int64], points: NDArray[np.float64]) -> NDArray[np.int64]:
-    """Order each boundary quad so its normal points out of the hex it bounds."""
+
+def _corners(faces: NDArray[np.int64]) -> NDArray[np.int64]:
+    """Corner nodes of tri (3, 6 nodes) or quad (4, 8, 9 nodes) faces."""
+    return faces[:, :3] if faces.shape[1] in (3, 6) else faces[:, :4]
+
+
+def _outward(faces: NDArray[np.int64], solid: NDArray[np.int64], solid_type: str, points: NDArray[np.float64]) -> NDArray[np.int64]:
+    """Order each boundary face so its normal points out of the element it bounds."""
+    shape = solid_type[:3]
+    corners = solid[:, : 4 if shape == "tet" else 8]
     owner = {}
-    for h, hexa in enumerate(hexes):
-        for face in hexa[_HEX_FACES]:
-            owner[tuple(sorted(face))] = h
-    out = quads.copy()
-    for i, q in enumerate(quads):
-        h = owner.get(tuple(sorted(q)))
-        if h is None:
-            raise ValueError(f"face {q.tolist()} is not a face of any hexahedron")
-        p = points[q]
-        normal = np.cross(p[2] - p[0], p[3] - p[1])
-        if normal @ (p.mean(0) - points[hexes[h]].mean(0)) < 0:
-            out[i] = q[::-1]
+    for e, element in enumerate(corners):
+        for face in element[_CORNER_FACES[shape]]:
+            owner[tuple(sorted(face))] = e
+    normals = _normals(faces, points)
+    centroids = points[_corners(faces)].mean(1)
+    out = faces.copy()
+    flip = _FLIP[faces.shape[1]]
+    for i, face in enumerate(_corners(faces)):
+        e = owner.get(tuple(sorted(face)))
+        if e is None:
+            raise ValueError(f"face {faces[i].tolist()} is not a face of any {solid_type} element")
+        if normals[i] @ (centroids[i] - points[corners[e]].mean(0)) < 0:
+            out[i] = faces[i, flip]
     return out
 
 
 def _normals(faces: NDArray[np.int64], points: NDArray[np.float64]) -> NDArray[np.float64]:
-    """Unit normals of quad (diagonal cross product) or tri faces."""
-    p = points[faces]
-    n = np.cross(p[:, 2] - p[:, 0], p[:, 3] - p[:, 1]) if faces.shape[1] == 4 else np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+    """Unit normals of tri or quad faces, from their corners (quads: diagonal cross product)."""
+    p = points[_corners(faces)]
+    n = np.cross(p[:, 2] - p[:, 0], p[:, 3] - p[:, 1]) if p.shape[1] == 4 else np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
     return n / np.linalg.norm(n, axis=1, keepdims=True)
+
+
+def _enclosed_volume(faces: NDArray[np.int64], points: NDArray[np.float64]) -> float:
+    """Signed volume enclosed by a closed surface (positive when wound outward), from its corners."""
+    c = _corners(faces)
+    tris = c if c.shape[1] == 3 else np.concatenate([c[:, [0, 1, 2]], c[:, [0, 2, 3]]])
+    p = points[tris]
+    return float(np.einsum("ij,ij->i", p[:, 0], np.cross(p[:, 1], p[:, 2])).sum() / 6)
 
 
 def read_part(name: str, path: Path, node_offset: int) -> Part:
     m = meshio.read(path)
     part = Part(name=name, points=np.asarray(m.points, dtype=float), node_offset=node_offset)
-    quads: dict[str, list[NDArray[np.int64]]] = {}
+    face_blocks: list[NDArray[np.int64]] = []
+    face_types: set[str] = set()
+    sets: dict[str, list[NDArray[np.int64]]] = {}
     for b, block in enumerate(m.cells):
-        if block.type == "hexahedron":
-            part.hexes = np.asarray(block.data, dtype=np.int64)
-        elif block.type == "triangle":
-            part.tris = np.asarray(block.data, dtype=np.int64)
-        elif block.type == "quad":
+        data = np.asarray(block.data, dtype=np.int64)
+        if block.type in _SOLIDS:
+            if part.solid is not None:
+                raise NotImplementedError(f"{name}: more than one solid cell block")
+            part.solid, part.solid_type = data, _SOLIDS[block.type]
+        elif block.type in _FACES:
+            face_blocks.append(data)
+            face_types.add(_FACES[block.type])
             for set_name, arrays in m.cell_data.items():
                 if set_name not in _NOT_SETS:
-                    quads.setdefault(set_name, []).append(block.data[np.asarray(arrays[b]).ravel() == 1])
+                    sets.setdefault(set_name, []).append(data[np.asarray(arrays[b]).ravel() == 1])
         else:
             raise NotImplementedError(f"{name}: cell type {block.type!r} not handled")
     for set_name, values in m.point_data.items():
         if set_name not in _NOT_SETS:
             part.node_sets[set_name] = np.flatnonzero(np.asarray(values).ravel() == 1)
-    if part.tris is not None:
-        # Whole closed shell as face set "surface", wound outward (kneemesh bone
-        # surfaces come wound inward: negative enclosed volume).
-        p = part.points[part.tris]
-        volume = np.einsum("ij,ij->i", p[:, 0], np.cross(p[:, 1], p[:, 2])).sum() / 6
-        part.face_sets["surface"] = part.tris if volume > 0 else part.tris[:, ::-1].copy()
-    if part.hexes is not None:
-        for set_name, blocks in quads.items():
-            faces = np.concatenate(blocks).astype(np.int64)
+    if part.solid is None:
+        # Shell mesh (bones): the whole closed shell is face set "surface", wound
+        # outward (kneemesh bone surfaces come wound inward: negative enclosed volume).
+        if len(face_types) != 1:
+            raise ValueError(f"{name}: a shell mesh needs one face type, got {sorted(face_types)}")
+        part.shell, (part.shell_type,) = np.concatenate(face_blocks), face_types
+        outward = _enclosed_volume(part.shell, part.points) > 0
+        part.face_sets["surface"] = part.shell if outward else part.shell[:, _FLIP[part.shell.shape[1]]]
+    else:
+        for set_name, blocks in sets.items():
+            faces = np.concatenate(blocks)
             if len(faces):
-                part.face_sets[set_name] = _outward(faces, part.hexes, part.points)
+                part.face_sets[set_name] = _outward(faces, part.solid, part.solid_type or "", part.points)
     return part
 
 
@@ -218,13 +279,8 @@ def _vec(v: NDArray[np.float64]) -> str:
 
 def _surface(name: str, part: Part, set_name: str) -> feb.mesh.Surface:
     faces = part.face_sets[set_name]
-    if faces.shape[1] == 3:
-        return feb.mesh.Surface(
-            name=name, all_tri3=[f for f in feb.mesh.numpy_to_surface_list(part.ids(faces), "tri3") if isinstance(f, feb.mesh.Tri3Element)]
-        )
-    return feb.mesh.Surface(
-        name=name, all_quad4=[f for f in feb.mesh.numpy_to_surface_list(part.ids(faces), "quad4") if isinstance(f, feb.mesh.Quad4Element)]
-    )
+    facet, field_name = _FACET[faces.shape[1]]
+    return feb.mesh.Surface(name=name, **{field_name: feb.mesh.numpy_to_surface_list(part.ids(faces), facet)})
 
 
 def build_model(mesh_paths: dict[str, Path], params: dict[str, Any]) -> feb.model.Model:
@@ -255,19 +311,25 @@ def build_model(mesh_paths: dict[str, Path], params: dict[str, Any]) -> feb.mode
     for name, part in parts.items():
         model.mesh_.add_node_domain(feb.mesh.numpy_to_nodes(part.points, name=name, offset=part.node_offset))
         if name in bones:
-            if part.tris is None:
-                raise ValueError(f"{name}: bones must be tri3 shells (kneemesh {name}.element_type: tri3)")
-            model.mesh_.add_element_domain(feb.mesh.numpy_to_elements(part.ids(part.tris), "tri3", name=name, offset=elem_offset))
-            elem_offset += len(part.tris)
+            # Rigid body: a shell (tri3/tri6/quad4/quad8) or a tet4/tet10 solid.
             model.material_.add_material(feb.material.RigidBody(name=name, center_of_mass=",".join(f"{c:.6g}" for c in part.points.mean(0))))
-            model.meshdomains_.add_shell_domain(feb.meshdomains.ShellDomain(name=name, mat=name, shell_thickness=params["shell_thickness_mm"]))
+            if part.shell is not None and part.shell_type in _SHELLS:
+                elements, etype = part.ids(part.shell), part.shell_type
+                model.meshdomains_.add_shell_domain(feb.meshdomains.ShellDomain(name=name, mat=name, shell_thickness=params["shell_thickness_mm"]))
+            elif part.solid is not None and part.solid_type in ("tet4", "tet10"):
+                elements, etype = part.febio_solid(), part.solid_type
+                model.meshdomains_.add_solid_domain(feb.meshdomains.SolidDomain(name=name, mat=name))
+            else:
+                got = part.shell_type or part.solid_type
+                raise ValueError(f"{name}: a rigid bone must be a {'/'.join(sorted(_SHELLS))} shell or a tet4/tet10 solid, got {got}")
         else:
-            if part.hexes is None:
-                raise ValueError(f"{name}: expected a hex8 mesh")
-            model.mesh_.add_element_domain(feb.mesh.numpy_to_elements(part.ids(part.hexes), "hex8", name=name, offset=elem_offset))
-            elem_offset += len(part.hexes)
+            if part.solid is None or part.solid_type is None:
+                raise ValueError(f"{name}: expected a solid mesh (hex8, hex20, hex27, tet4 or tet10), got {part.shell_type} shells")
+            elements, etype = part.febio_solid(), part.solid_type
             model.material_.add_material(_material(name, params["material_model"], params["materials"][name]))
             model.meshdomains_.add_solid_domain(feb.meshdomains.SolidDomain(name=name, mat=name))
+        model.mesh_.add_element_domain(feb.mesh.numpy_to_elements(elements, etype, name=name, offset=elem_offset))  # type: ignore[arg-type]
+        elem_offset += len(elements)
         mat_ids[name] = len(model.material_.all_materials)
         for set_name, local in part.node_sets.items():
             if local.size:
