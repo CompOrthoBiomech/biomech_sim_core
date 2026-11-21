@@ -42,8 +42,16 @@ head_neck:
 
 core_source:
   type: str
-  help: Git URL of biomech_sim_core (use the ssh form if the repo is private and you have keys)
+  help: >-
+    Git URL of biomech_sim_core. Must be a real URL for uv: https://github.com/... or, with SSH keys,
+    ssh://git@github.com/CompOrthoBiomech/biomech_sim_core.git (NOT the scp form git@github.com:...)
   default: https://github.com/CompOrthoBiomech/biomech_sim_core
+  validator: >-
+    {% if not (core_source.startswith('https://') or core_source.startswith('ssh://')
+       or core_source.startswith('file://')) %}
+    uv needs a URL starting with https://, ssh:// or file://. For SSH use
+    ssh://git@github.com/CompOrthoBiomech/biomech_sim_core.git instead of git@github.com:...
+    {% endif %}
 
 core_rev:
   type: str
