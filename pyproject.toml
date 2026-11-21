@@ -1,6 +1,6 @@
 [project]
 name = "biomech-sim-core"
-version = "0.0.1"
+version = "0.1.1"
 description = "Core suite for provenance-tracked data management in computational biomechanics."
 readme = "README.md"
 requires-python = ">=3.13"
