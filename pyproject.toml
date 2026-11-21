@@ -17,7 +17,7 @@ mesh = ["vtk>=9.3", "h5py>=3.11"]
 s3 = ["obstore>=0.4"]
 cli = ["typer>=0.12"]
 # Tool adapters for the shared workflow steps (biomech_sim_core.steps).
-kneemesh = ["biomech-sim-core[imaging,mesh]", "kneemesh @ git+https://github.com/CompOrthoBiomech/kneemesh"]
+kneemesh = ["biomech-sim-core[imaging,mesh]", "kneemesh>=0.2.3"]
 febio = ["pyfebio>=0.3", "meshio>=5.3", "h5py>=3.11"]
 # Everything a study repo generated from template/ needs (it adds its own science deps).
 workflow = ["biomech-sim-core[tables,imaging,mesh,kneemesh,febio]", "snakemake>=9", "snakemake-executor-plugin-slurm>=1"]
