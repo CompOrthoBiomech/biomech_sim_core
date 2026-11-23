@@ -141,8 +141,11 @@ febio:
         # cartilage - cartilage
         - [femoral_cartilage_articular_side, lateral_tibial_cartilage_articular_side]
         - [femoral_cartilage_articular_side, medial_tibial_cartilage_articular_side]
-        # meniscus - bone (overlaps 0.495 mm at the start, so it can't be global)
+        # meniscus - bone: these overlap at the start, so they can't be global (lateral
+        # 0.495 mm at the production mesh; medial 0.160 mm at 0.5 mm cartilage/meniscus
+        # elements, where the finer meniscus dips into the rigid tibia shell)
         - [lateral_meniscus_inferior, tibia_surface]
+        - [medial_meniscus_inferior, tibia_surface]
       # Defined once at model level and active in every step, including distract, so
       # they must not overlap at the start (checked). FEBio plots contact data for a
       # step-level interface only in the first step defining it; these are plotted in
@@ -150,7 +153,6 @@ febio:
       global_pairs:
         - [lateral_meniscus_superior, femur_surface]
         - [medial_meniscus_superior, femur_surface]
-        - [medial_meniscus_inferior, tibia_surface]
     # Step 1 ("distract", contact off): along e3 the tibia is lowered and the femur
     # raised by the overclosure of the contact pairs measured on the mesh + clearance_mm
     # (femur-side/meniscus pairs set the femur lift, meniscus/tibia-side pairs the tibia
@@ -158,16 +160,19 @@ febio:
     # fixed. enabled: false skips the step.
     distraction: {enabled: true, clearance_mm: 0.0}
     # Each step spans 1.0 of analysis time with `time_steps` evenly spaced must points
-    # (dtmax = the spacing); see solver.plot_level for what is written to the plot file.
+    # (dtmax = the spacing). A step's plot_level overrides solver.plot_level. Only the
+    # load step is of interest: PLOT_NEVER before it, then its must points, so the plot
+    # file holds t = 2.0 (FEBio writes the load step's start state), 2.1, ..., 3.0.
     steps:
-      distract: {time_steps: 5}
-      compress: {time_steps: 10}
-      load: {time_steps: 10}
+      distract: {time_steps: 5, plot_level: PLOT_NEVER}
+      compress: {time_steps: 10, plot_level: PLOT_NEVER}
+      load: {time_steps: 10, plot_level: PLOT_MUST_POINTS}
     # qn_method: full-Newton | Broyden | BFGS (the stiffness is non-symmetric, so not BFGS).
-    # plot_level: PLOT_MUST_POINTS writes only the must points; PLOT_MAJOR_ITRS writes
-    # every converged step (use when debugging a failed run).
+    # plot_level (steps without their own): PLOT_MUST_POINTS writes only the must points;
+    # PLOT_MAJOR_ITRS writes every converged step. To debug a run that fails before the
+    # load step, remove the PLOT_NEVERs above and use PLOT_MAJOR_ITRS.
     solver: {qn_method: full-Newton, plot_level: PLOT_MAJOR_ITRS, max_retries: 10}
-    plot_variables: [displacement, stress, contact pressure, contact gap, rigid force]
+    plot_variables: [displacement, stress, Lagrange strain, contact pressure, contact gap, rigid force]
 
 qoi:
   table: knee_contact_qois        # Delta table under storage.delta_root

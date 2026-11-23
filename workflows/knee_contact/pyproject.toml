@@ -6,6 +6,9 @@ requires-python = ">=3.13"
 dependencies = [
     "biomech-sim-core[workflow]",
     "scipy>=1.11",
+    # TEMPORARY: only so the local pyfebio checkout below takes effect (it has the
+    # xplt -> HDF5 fixes for FEBio 4.13 plot files). Remove both with the pyfebio release.
+    "pyfebio",
 ]
 
 [tool.uv]
@@ -13,6 +16,7 @@ package = false
 
 [tool.uv.sources]
 biomech-sim-core = { path = "../..", editable = true }
+pyfebio = { path = "../../../pyfebio", editable = true }  # TEMPORARY, see dependencies
 
 [tool.basedpyright]
 # Used when the editor opens this workflow directory as its own project.

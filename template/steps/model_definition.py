@@ -44,6 +44,10 @@ Model (all parameters come from `febio.model` in config/config.yaml):
       3. "load", load control: the femur's e3 displacement is released and a
          compressive rigid force along -e3 is ramped from 0 to
          `compression.force_N`.
+    Each step has `time_steps` evenly spaced must points. They set dtmax and, with
+    PLOT_MUST_POINTS, the plot output times. A step's `plot_level` overrides
+    `solver.plot_level`, e.g. PLOT_NEVER in distract and compress to write only the
+    load step (FEBio still writes the load step's start state, t = 2.0).
 
 Contract: `build_model(mesh_paths, params) -> pyfebio.model.Model`
   * mesh_paths: {structure: path to kneemesh .vtu}: one solid cell block and its
@@ -258,16 +262,16 @@ _QN_METHODS = {
 }
 
 
-def _control(time_steps: int, step_size: float, solver: dict[str, Any]) -> feb.control.Control:
+def _control(time_steps: int, step_size: float, solver: dict[str, Any], plot_level: str) -> feb.control.Control:
     """Static step with line search; dtmax follows the must-point curve (load curve 4).
-    `solver`: qn_method (full-Newton | Broyden | BFGS), plot_level, max_retries."""
+    `solver`: qn_method (full-Newton | Broyden | BFGS), max_retries."""
     method = solver["qn_method"]
     if method not in _QN_METHODS:
         raise ValueError(f"solver.qn_method must be one of {sorted(_QN_METHODS)}, got {method!r}")
     return feb.control.Control(
         time_steps=time_steps,
         step_size=step_size,
-        plot_level=solver["plot_level"],
+        plot_level=plot_level,  # type: ignore[arg-type]  # validated by pyfebio
         solver=feb.control.SolidSolver(qn_method=_QN_METHODS[method](), lsiter=10),
         time_stepper=feb.control.TimeStepper(dtmax=feb.control.TimeStepValue(lc=4), max_retries=int(solver["max_retries"])),
     )
@@ -564,11 +568,12 @@ def build_model(mesh_paths: dict[str, Path], params: dict[str, Any]) -> feb.mode
     model.control_ = None  # each step carries its own Control
     for i, name in enumerate(names):
         n = params["steps"][name]["time_steps"]
+        plot_level = params["steps"][name].get("plot_level", params["solver"]["plot_level"])
         model.step_.add_step(
             feb.step.StepEntry(
                 id=i + 1,
                 name=name,
-                control=_control(n, 1.0 / n, params["solver"]),
+                control=_control(n, 1.0 / n, params["solver"], plot_level),
                 contact=None if name == "distract" else contact,
                 rigid=step_rigid(name),
             )

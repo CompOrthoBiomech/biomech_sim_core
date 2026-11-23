@@ -70,6 +70,8 @@ Read before designing anything: `docs/requirements.md`, `docs/architecture.md`,
 - Workflow (own uv env): `cd workflows/knee_fe && uv sync &&
   uv run snakemake --profile profiles/local` (FEBio on PATH; demo input via
   `scripts/make_synthetic_segmentation.py`)
+- Sub-study (e.g. mesh convergence; ADR-0012), from the study root:
+  `uv run snakemake -s workflows/mesh_convergence.smk --profile profiles/local`
 - New study repo: `uvx copier copy gh:CompOrthoBiomech/biomech_sim_core <name>`
   (local: `uvx copier copy . /tmp/<name>`; then `uv sync`)
 - Inspect provenance: `uv run python -m biomech_sim_core.catalog.spool show <spool_dir>`

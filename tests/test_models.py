@@ -6,6 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from biomech_sim_core.models import (
+    Activity,
     Artifact,
     FileFormat,
     ImageGeometry,
@@ -71,3 +72,10 @@ def test_environment_is_content_addressed():
     c = SoftwareEnvironment(python_version="3.12", platform="p", packages={"vtk": "9.5"})
     assert a.id == b.id != c.id
     assert SoftwareEnvironment.model_validate_json(a.model_dump_json()) == a
+
+
+@pytest.mark.parametrize("activity_type", ["verification", "validation", "calibration"])
+def test_vv_and_calibration_activity_types(activity_type):
+    assert Activity(study_id=uuid4(), name="x", activity_type=activity_type).activity_type == activity_type
+    with pytest.raises(ValidationError):
+        Activity(study_id=uuid4(), name="x", activity_type="fitting")

@@ -91,7 +91,7 @@ wheels = [
 
 [[package]]
 name = "biomech-sim-core"
-version = "0.0.1"
+version = "0.1.1"
 source = { editable = "../../" }
 dependencies = [
     { name = "pydantic" },
@@ -841,12 +841,14 @@ version = "0.0.1"
 source = { virtual = "." }
 dependencies = [
     { name = "biomech-sim-core", extra = ["workflow"] },
+    { name = "pyfebio" },
     { name = "scipy" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "biomech-sim-core", extras = ["workflow"], editable = "../../" },
+    { name = "pyfebio", editable = "../../../pyfebio" },
     { name = "scipy", specifier = ">=1.11" },
 ]
 
@@ -1612,16 +1614,32 @@ wheels = [
 [[package]]
 name = "pyfebio"
 version = "0.3.0"
-source = { registry = "https://pypi.org/simple" }
+source = { editable = "../../../pyfebio" }
 dependencies = [
     { name = "h5py" },
     { name = "lxml" },
     { name = "meshio", extra = ["all"] },
     { name = "pydantic-xml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/46/0c/9542c8fe52bbc636a3071144050c2a70e64d2522f5f9f6fc1a8b9066419d/pyfebio-0.3.0.tar.gz", hash = "sha256:71facd9d9d7bbd820cdfcadfbf6dfe0e15708a22df2b966a9173b79cdf008f64", size = 37458, upload-time = "2026-08-25T01:38:20.207Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/f0/8f/64590c84db97d7e1f77691b3d07250885029775a369ef64a76f4c17c7ea7/pyfebio-0.3.0-py3-none-any.whl", hash = "sha256:d45c5227c4f63e6b95b77c6a82b11657de946629f97462036ce521fa97457689", size = 44774, upload-time = "2026-08-25T01:38:19.109Z" },
+
+[package.metadata]
+requires-dist = [
+    { name = "h5py", specifier = ">=3.15.1" },
+    { name = "lxml", specifier = ">=6.0.1" },
+    { name = "meshio", extras = ["all"], specifier = ">=5.3.5" },
+    { name = "pydantic-xml", specifier = ">=2.17.3" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "autodoc-pydantic", specifier = ">=2.2.0" },
+    { name = "pytest", specifier = ">=8.4.2" },
+    { name = "pytest-cov", specifier = ">=7.0.0" },
+    { name = "sphinx", specifier = ">=8.2.3" },
+    { name = "sphinx-autodoc-typehints", specifier = ">=3.2.0" },
+    { name = "sphinx-copybutton", specifier = ">=0.5.2" },
+    { name = "sphinx-rtd-theme", specifier = ">=3.0.2" },
+    { name = "sphinxcontrib-youtube", specifier = ">=1.4.1" },
 ]
 
 [[package]]

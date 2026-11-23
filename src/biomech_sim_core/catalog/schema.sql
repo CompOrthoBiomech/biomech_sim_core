@@ -82,7 +82,7 @@ CREATE TABLE activity (
     id                uuid PRIMARY KEY,
     study_id          uuid NOT NULL REFERENCES study(id),
     name              text NOT NULL,
-    activity_type     text NOT NULL,
+    activity_type     text NOT NULL,  -- values: Activity.activity_type (models/provenance.py)
     workflow_run_id   uuid REFERENCES workflow_run(id),
     agent_id          uuid REFERENCES agent(id),
     environment_id    text REFERENCES software_environment(id),

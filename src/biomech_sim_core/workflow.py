@@ -61,6 +61,19 @@ def stable_uuid(*parts: str) -> UUID:
     return uuid5(NAMESPACE, "/".join(parts))
 
 
+def deep_merge(base: Mapping[str, Any], overrides: Mapping[str, Any]) -> dict[str, Any]:
+    """`base` with `overrides` applied recursively: nested mappings merge key by key,
+    anything else (scalars, lists) replaces the base value. Neither input is modified.
+    E.g. one mesh-refinement level = deep_merge(config kneemesh.mesh, level overrides)."""
+    out = dict(base)
+    for key, value in overrides.items():
+        if isinstance(value, Mapping) and isinstance(out.get(key), Mapping):
+            out[key] = deep_merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
 def workflow_run_id() -> UUID | None:
     """The current run's id, or None if this process isn't part of a registered run.
 

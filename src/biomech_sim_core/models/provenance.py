@@ -108,6 +108,7 @@ class Activity(BioSimModel):
         "qc",
         "verification",  # V&V40: code/calculation verification (e.g. mesh convergence)
         "validation",  # V&V40: comparison against a physical comparator
+        "calibration",  # parameter identification against experimental data (not validation evidence)
         "other",
     ]
     workflow_run_id: UUID | None = None

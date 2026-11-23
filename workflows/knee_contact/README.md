@@ -48,6 +48,29 @@ FEBio must be on `PATH` (or set `febio.executable` in `config/config.yaml`).
   `_artifact_id`, `_subject_id`. Filter to the latest run per subject in analyses,
   or pin a specific table version via the `knee_qois_snapshot` artifact.
 
+## Mesh convergence (sub-workflow)
+
+`workflows/mesh_convergence.smk` with `config/mesh_convergence.yaml` (ADR-0012): the
+knee is meshed at four refinement levels (`h1_4` coarse, `h1_0` = production, `h0_7`,
+`h0_5`), each is built and solved like production, and
+`biomech_sim_core.steps.verification.mesh_convergence` compares the 1st principal
+(upper tail) and 3rd principal (lower tail) Cauchy stress and Green-Lagrange strain of
+each deformable domain, at the 99th and 95th percentiles over elements, at the end of
+the load step. The bone shells are refined along with the soft tissue. Single-element peaks are reported but not judged. The criterion is a relative change to the next finer level <= 5%.
+Run from this directory:
+
+```bash
+uv run snakemake -s workflows/mesh_convergence.smk --profile profiles/local -n
+uv run snakemake -s workflows/mesh_convergence.smk --profile profiles/local
+```
+
+It reuses the production segmentation/B-rep handles and records its runs as
+`knee_contact_mesh_convergence`. Outputs: `handles/mesh_convergence/<subject>/`
+(`mesh_convergence.json` holds the table and summary artifacts; the verdict is also in
+the summary artifact's metadata). The finest level is the costly one (~8x production
+elements). Known blocker: pyfebio 0.3.0 cannot convert FEBio 4.13 plot files to HDF5
+(see ADR-0012), so `xplt_to_hdf5` fails until a pyfebio release has the fix.
+
 ## Making it a real study
 
 Don't copy this directory: generate a study repo from the template (ADR-0011),
