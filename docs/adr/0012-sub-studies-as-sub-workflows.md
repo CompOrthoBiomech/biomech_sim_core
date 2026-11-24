@@ -125,6 +125,17 @@ validation evidence. A V&V40 matrix would also have to span studies.
   after contact starts, where most of a domain is barely loaded. Choose comparison times
   under load. In knee_contact, t = 2.0 (end of compress, femur back at its original
   pose) gave 50-200% changes even for percentiles, so the comparison is at t = 3.0 only.
+- Steps that only initialize the model need not converge, and shouldn't be judged.
+  `baseline_time` subtracts each element's tensor at the load step's start, so the
+  QoIs measure only the load step. In knee_contact, compress resolves the
+  segmentations' overclosure (up to ~0.8 mm) by contact, and that squeeze depends on
+  how the overlapping surfaces are faceted. The lateral meniscus's preload at t = 2.0
+  fell 74 -> 26 N over the four levels, while the load step added 48-50 N at every
+  level. With the baseline, both menisci are within 5% at the production mesh.
+  Limitation: where the load step relaxes part of that preload, the increment
+  carries the (unconverged) relaxed part. In knee_contact, the cartilage
+  1st-principal stress increments (up to ~2 MPa, against absolute tension of
+  0.05-0.3 MPa) are mostly that.
 - Every surface that is part of the solution should be refined with the levels,
   including rigid contact surfaces, so the levels scale the bone shells too. In
   knee_contact this was not what limited convergence: refining the shells changed the

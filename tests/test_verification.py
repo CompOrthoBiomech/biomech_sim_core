@@ -143,6 +143,7 @@ def test_converged_production_level(ctx, tmp_path):
 
     cat = InMemoryCatalog()
     ingest_spool(ctx.storage.spool_dir, cat, move=False)
+    assert handle.activity_id is not None
     act = cat.get_activity(handle.activity_id)
     assert act.activity_type == "verification"
     roles = {u.role for u in act.inputs}
@@ -150,7 +151,7 @@ def test_converged_production_level(ctx, tmp_path):
 
 
 def test_not_converged_and_not_assessed(ctx, tmp_path):
-    levels = {
+    levels: dict[str, tuple] = {
         "coarse": (100, (10.0, -20.0), (0.10, -0.20)),
         "medium": (300, (12.0, -24.0), (0.12, -0.24)),
         "fine": (900, (13.0, -26.0), (0.13, -0.26)),
@@ -261,3 +262,29 @@ def test_horn_exclusion_drops_elements_near_the_horns(tmp_path):
 
     with pytest.raises(ValidationError):
         MeshConvergenceParams.model_validate({**base, "horn_exclusion": {"regions": ["lateral_meniscus"], "fraction": 0.5}})
+
+
+def test_baseline_time_judges_only_the_load_step(tmp_path):
+    """Two 'levels' with different initialization preloads but the same load-step
+    increment: absolute QoIs differ, increments since the baseline agree."""
+    load = tensors(4.0, -6.0, n=50)
+    p_abs = MeshConvergenceParams.model_validate({"levels": LEVELS, "regions": ["femoral_cartilage"], "times": [3.0]})
+    p_inc = p_abs.model_copy(update={"baseline_time": 2.0})
+    out = {}
+    for name, preload in (("coarse", 3.0), ("fine", 1.0)):
+        with h5py.File(tmp_path / f"{name}.hdf5", "w") as f:
+            for state, t, data in (("0", 2.0, tensors(preload, -preload, n=50)), ("1", 3.0, tensors(preload, -preload, n=50) + load)):
+                g = f.create_group(f"states/{state}")
+                g.attrs["time"] = [t]
+                g["element_data/stress/femoral_cartilage"] = data
+                g["element_data/Lagrange strain/femoral_cartilage"] = data / 100
+            out[name] = {p: {r["metric"]: r["value"] for r in principal_extremes(f, params)} for p, params in (("abs", p_abs), ("inc", p_inc))}
+    metric = "max_p99_principal_1_stress"
+    assert out["coarse"]["abs"][metric] != pytest.approx(out["fine"]["abs"][metric], rel=0.05)
+    assert out["coarse"]["inc"][metric] == pytest.approx(out["fine"]["inc"][metric])
+    assert all(r == pytest.approx(out["fine"]["inc"][m]) for m, r in out["coarse"]["inc"].items())
+
+
+def test_baseline_time_must_precede_the_compared_times():
+    with pytest.raises(ValidationError, match="baseline_time"):
+        MeshConvergenceParams.model_validate({"levels": LEVELS, "times": [2.0, 3.0], "baseline_time": 2.0})

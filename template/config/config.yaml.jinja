@@ -61,17 +61,18 @@ subjects:
   "medial_meniscus": medial_meniscus_element_type,
 } %}
 {%- macro meniscus_brep(s) -%}
-{%- if (et[s][:3] == "hex") %}{hex_blocks: true, hex_design: butterfly, level: -0.05}{% else %}{level: -0.05}{% endif -%}
+{%- if (et[s][:3] == "hex") %}{hex_blocks: true, hex_design: butterfly, level: 0.0}{% else %}{level: 0.0}{% endif -%}
 {%- endmacro %}
 {%- macro cartilage_brep(s) -%}
-{%- if (et[s][:3] == "hex") %}{hex_blocks: true, level: -0.05}{% else %}{level: -0.05}{% endif -%}
+{%- if (et[s][:3] == "hex") %}{hex_blocks: true, level: 0.0}{% else %}{level: 0.0}{% endif -%}
 {%- endmacro %}
 {%- set any_tet = et.values() | select("in", ["tet4", "tet10"]) | list | length > 0 %}
 {%- set differ = et | dictsort | selectattr(1, "ne", soft_tissue_element_type) | list %}
 kneemesh:
   brep:
-    # level < 0 shrinks each soft-tissue surface inside its label boundary (mm), to
-    # reduce overclosure between neighbouring segmentations at the contact surfaces.
+    # level: surface offset from the label boundary (mm; < 0 shrinks it inside). 0.0
+    # takes the boundary itself: the FE model's distraction step resolves the
+    # overclosure between neighbouring segmentations, so the surfaces aren't shrunk.
 {%- if (et.lateral_meniscus[:3] == "hex") == (et.medial_meniscus[:3] == "hex") %}
     meniscus: {{ meniscus_brep("lateral_meniscus") }}{% if (et.lateral_meniscus[:3] == "hex") %}   # -0.2 breaks the lateral meniscus hex blocks{% endif %}
 {%- else %}
@@ -174,8 +175,9 @@ febio:
       displacement_mm: 0.0
       force_N: 1000.0
     # Meniscal horn attachments: each horn's nodes are rigidly attached to a dummy
-    # rigid body per horn (centred at the horn-node centroid), whose translations are
-    # fixed and rotations free in all steps.
+    # rigid body per horn (centred at the horn-node centroid), with rotations free.
+    # Translations are fixed, except that compress lowers the bodies with the tibia's
+    # distraction, back to their original pose relative to the tibia.
     horn_attachment:
       horns: [anterior_horn, posterior_horn]
     # Sliding-elastic contact, augmented Lagrangian (settings from pyfebio's Open Knee

@@ -26,6 +26,16 @@ element's own circumferential chord of the structured hex mesh
 and the posterior horn's kink concentrate stress there; those values depend on the
 attachment idealisation, not on the discretization of the rest of the meniscus.
 
+Initialization steps: when earlier steps only set the model up (distraction,
+displacement-controlled positioning that resolves segmentation overclosure), their
+stresses depend on how the overlapping surfaces are faceted and need not converge,
+while the response to the actual load does. `baseline_time` (e.g. the load step's
+start) subtracts each element's tensor at that time before principal values are
+taken, so the QoIs measure only the load step. The increments are tensor
+differences: for Green-Lagrange strain both lie in the reference frame; for Cauchy
+stress both are spatial, which is fine while the rotations between the two times
+stay small (a load step on an already-seated joint).
+
 Element counts (`n_elements`) are the domain sizes in the result file; `n_items` is
 how many of them a QoI was computed over (after horn exclusion).
 
@@ -97,10 +107,11 @@ class PrincipalMetric(BioSimModel):
         return units.pressure if unit == "pressure" else unit
 
 
+_TAILS: tuple[tuple[Literal[1, 2, 3], Literal["max", "min"]], ...] = ((1, "max"), (3, "min"))
 DEFAULT_METRICS = [
     PrincipalMetric(variable=variable, principal=principal, statistic=statistic, percentile=q, assess=q is not None)
     for variable in ("stress", "Lagrange strain")
-    for principal, statistic in ((1, "max"), (3, "min"))
+    for principal, statistic in _TAILS
     for q in (None, 99.0, 95.0)
 ]
 
@@ -128,6 +139,11 @@ class MeshConvergenceParams(BioSimModel):
     regions: list[str] | None = None
     #: Analysis times to compare at (must points); None = each run's final state.
     times: list[float] | None = None
+    #: Measure only what happens after this analysis time, e.g. the start of the load
+    #: step when earlier steps only initialize the model (distraction, positioning):
+    #: each element's tensor at this time is subtracted before principal values are
+    #: taken. None = absolute values.
+    baseline_time: float | None = None
     time_tolerance: float = 1e-6
     #: Max relative change to the next finer level.
     tolerance: float = Field(default=0.05, gt=0)
@@ -139,6 +155,8 @@ class MeshConvergenceParams(BioSimModel):
     def _production_is_a_level(self) -> MeshConvergenceParams:
         if self.production_level is not None and self.production_level not in self.levels:
             raise ValueError(f"production_level {self.production_level!r} is not one of the levels {list(self.levels)}")
+        if self.baseline_time is not None and self.times is not None and min(self.times) <= self.baseline_time:
+            raise ValueError(f"times {self.times} must all be after baseline_time {self.baseline_time}")
         return self
 
 
@@ -155,7 +173,7 @@ def principal_values(tensors: np.ndarray) -> np.ndarray:
 
 def _select_states(states: h5py.Group, times: list[float] | None, tol: float) -> list[tuple[str, str, float]]:
     """-> [(time_point label, state key, actual time)]"""
-    keys = sorted(states, key=int)
+    keys = sorted((str(k) for k in states), key=int)
     if not keys:
         raise ValueError("the result has no states")
     actual = {k: float(np.ravel(states[k].attrs.get("time", [np.nan]))[0]) for k in keys}
@@ -197,17 +215,32 @@ def principal_extremes(h5: h5py.File, p: MeshConvergenceParams) -> list[dict[str
     if not isinstance(states, h5py.Group):
         raise TypeError("the result has no `states` group (not a pyfebio HDF5 result?)")
     included = _included(h5, p)
+    base_key = None
+    if p.baseline_time is not None:
+        [(_, base_key, _)] = _select_states(states, [p.baseline_time], p.time_tolerance)
+
+    def tensors(key: str, variable: str, region: str) -> np.ndarray:
+        group = states.get(f"{key}/element_data/{variable}")
+        if not isinstance(group, h5py.Group):
+            raise KeyError(f"plot variable {variable!r} is not in the result at state {key}: add it to febio.model.plot_variables")
+        ds = group.get(region)
+        if not isinstance(ds, h5py.Dataset):
+            raise KeyError(f"{variable!r} has no data for domain {region!r} at state {key} (has {sorted(group)})")
+        return np.asarray(ds)
+
     rows = []
     for time_point, key, time in _select_states(states, p.times, p.time_tolerance):
+        if key == base_key:
+            raise ValueError(f"time point {time_point} is the baseline state itself")
         for metric in p.metrics:
-            group = states[key].get(f"element_data/{metric.variable}")
+            group = states.get(f"{key}/element_data/{metric.variable}")
             if not isinstance(group, h5py.Group):
                 raise KeyError(f"plot variable {metric.variable!r} is not in the result: add it to febio.model.plot_variables")
             for region in p.regions or sorted(group):
-                ds = group.get(region)
-                if not isinstance(ds, h5py.Dataset):
-                    raise KeyError(f"{metric.variable!r} has no data for domain {region!r} (has {sorted(group)})")
-                values = principal_values(np.asarray(ds))[:, metric.principal - 1]
+                t = tensors(key, metric.variable, region)
+                if base_key is not None:
+                    t = t - tensors(base_key, metric.variable, region)
+                values = principal_values(t)[:, metric.principal - 1]
                 n_elements = len(values)
                 if region in included:
                     if len(included[region]) != n_elements:
@@ -218,6 +251,7 @@ def principal_extremes(h5: h5py.File, p: MeshConvergenceParams) -> list[dict[str
                         "time_point": time_point,
                         "state": int(key),
                         "time": time,
+                        "baseline_time": p.baseline_time,
                         "metric": metric.name,
                         "variable": metric.variable,
                         "principal": metric.principal,

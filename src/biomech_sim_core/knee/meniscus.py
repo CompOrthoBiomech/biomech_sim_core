@@ -21,7 +21,7 @@ For hex20/hex27 pass the first 8 (corner) nodes.
 from __future__ import annotations
 
 import numpy as np
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 
 #: Faces 2k and 2k+1 are opposite and bound local axis k.
 FACES = np.array([[0, 3, 7, 4], [1, 2, 6, 5], [0, 1, 5, 4], [3, 2, 6, 7], [0, 1, 2, 3], [4, 5, 6, 7]])
@@ -74,17 +74,17 @@ def _chords(corners: NDArray[np.int64]) -> tuple[NDArray[np.int64], list[NDArray
     return cid, walks
 
 
-def circumferential_axis(corners: NDArray[np.int64]) -> NDArray[np.int64]:
+def circumferential_axis(corners: ArrayLike) -> NDArray[np.int64]:
     """Local axis (0: edge 1-2, 1: edge 1-4, 2: edge 1-5) of each element's longest chord."""
     cid, walks = _chords(np.asarray(corners, dtype=np.int64))
     length = np.array([len(w) for w in walks])[cid]
     return np.argmax(length, axis=1)
 
 
-def arc_fraction(points: NDArray[np.float64], corners: NDArray[np.int64]) -> NDArray[np.float64]:
+def arc_fraction(points: ArrayLike, corners: ArrayLike) -> NDArray[np.float64]:
     """Position of each element's centre along its circumferential chord, 0 at one end and
     1 at the other (which horn is 0 is arbitrary)."""
-    corners = np.asarray(corners, dtype=np.int64)
+    points, corners = np.asarray(points, dtype=np.float64), np.asarray(corners, dtype=np.int64)
     cid, walks = _chords(corners)
     length = np.array([len(w) for w in walks])
     circ = np.argmax(length[cid], axis=1)
@@ -99,7 +99,7 @@ def arc_fraction(points: NDArray[np.float64], corners: NDArray[np.int64]) -> NDA
     return out
 
 
-def near_horns(points: NDArray[np.float64], corners: NDArray[np.int64], fraction: float) -> NDArray[np.bool_]:
+def near_horns(points: ArrayLike, corners: ArrayLike, fraction: float) -> NDArray[np.bool_]:
     """Elements within `fraction` of the horn-to-horn arc length of either horn end."""
     if not 0 <= fraction < 0.5:
         raise ValueError(f"fraction must be in [0, 0.5), got {fraction}")

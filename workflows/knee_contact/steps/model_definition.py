@@ -18,7 +18,9 @@ Model (all parameters come from `febio.model` in config/config.yaml):
     (`biomech_sim_core.knee.meniscus.circumferential_axis`).
   * Meniscal horns: each horn's nodes are attached with a rigid BC to their own
     dummy rigid body, centred at the horn-node centroid. Dummy bodies have their
-    translations fixed and rotations free (a pin at the centroid) in all steps.
+    rotations free (a pin at the centroid). Their translations are fixed, except
+    that in "compress" they move down along e3 with the tibia's distraction, so the
+    horns end up where they started relative to the tibia.
   * Contact: sliding-elastic, one interface per configured pair (primary first):
     menisci (primary) against the femoral and tibial cartilage and against the
     femur and tibia bone surfaces; femoral cartilage (primary) against each tibial
@@ -45,9 +47,13 @@ Model (all parameters come from `febio.model` in config/config.yaml):
          pair (cartilage-cartilage) overlaps by more than their sum, the remainder
          is split between the two. The dummy horn bodies are fixed, so
          the menisci stay in place.
-      2. "compress", contact on, displacement control: the femur is driven along e3
-         to `-compression.displacement_mm` relative to the original femur-tibia
-         pose, so the result does not depend on how far step 1 had to distract.
+      2. "compress", contact on, displacement control: the dummy horn bodies move
+         down along e3 by the tibia's distraction, back to their original pose
+         relative to the tibia, and the femur is driven along e3 to
+         `-compression.displacement_mm` relative to the original femur-tibia pose.
+         So at the end of compress tibia, horns and femur are back in their
+         segmented relative poses (whatever step 1 had to distract), and contact
+         resolves the segmentations' overclosure.
       3. "load", load control: the femur's e3 displacement is released and a
          compressive rigid force along -e3 is ramped from 0 to
          `compression.force_N`.
@@ -105,7 +111,13 @@ _FLIP = {
     9: [0, 3, 2, 1, 7, 6, 5, 4, 8],
 }
 #: Face node count -> (FEBio facet type, pyfebio Surface field).
-_FACET = {3: ("tri3", "all_tri3"), 6: ("tri6", "all_tri6"), 4: ("quad4", "all_quad4"), 8: ("quad8", "all_quad8"), 9: ("quad9", "all_quad9")}
+_FACET: dict[int, tuple[feb.mesh.ShellFEBioElementType, str]] = {
+    3: ("tri3", "all_tri3"),
+    6: ("tri6", "all_tri6"),
+    4: ("quad4", "all_quad4"),
+    8: ("quad8", "all_quad8"),
+    9: ("quad9", "all_quad9"),
+}
 
 
 @dataclass
@@ -259,15 +271,19 @@ def _material(name: str, kind: str, mat: dict[str, Any]) -> feb.material.NeoHook
         return feb.material.NeoHookean(name=name, E=feb.material.MaterialParameter(text=E), v=feb.material.MaterialParameter(text=v))
     if kind == "uncoupled-Mooney-Rivlin":
         G, K = E / (2 * (1 + v)), E / (3 * (1 - 2 * v))
-        ground = {
-            "c1": feb.material.MaterialParameter(text=G / 2),
-            "c2": feb.material.MaterialParameter(text=0.0),
-            "k": feb.material.MaterialParameter(text=K),
-        }
+
+        def ground(name: str | None = None) -> feb.material.MooneyRivlinUC:
+            return feb.material.MooneyRivlinUC(
+                name=name,
+                c1=feb.material.MaterialParameter(text=G / 2),
+                c2=feb.material.MaterialParameter(text=0.0),
+                k=feb.material.MaterialParameter(text=K),
+            )
+
         if not fibers:
-            return feb.material.MooneyRivlinUC(name=name, **ground)
+            return ground(name)
         mixture = feb.material.SolidMixtureUC(name=name, k=feb.material.MaterialParameter(text=K))
-        mixture.add_solid(feb.material.MooneyRivlinUC(**ground))
+        mixture.add_solid(ground())
         mixture.add_solid(
             feb.material.FiberToeLinearUC(
                 E=feb.material.MaterialParameter(text=float(fibers["E"])),
@@ -318,7 +334,9 @@ def _vec(v: NDArray[np.float64]) -> str:
 def _surface(name: str, part: Part, set_name: str) -> feb.mesh.Surface:
     faces = part.face_sets[set_name]
     facet, field_name = _FACET[faces.shape[1]]
-    return feb.mesh.Surface(name=name, **{field_name: feb.mesh.numpy_to_surface_list(part.ids(faces), facet)})
+    # model_validate: the field is chosen at run time, and numpy_to_surface_list is typed
+    # as a list of any facet type, not the one that field takes.
+    return feb.mesh.Surface.model_validate({"name": name, field_name: feb.mesh.numpy_to_surface_list(part.ids(faces), facet)})
 
 
 def build_model(mesh_paths: dict[str, Path], params: dict[str, Any]) -> feb.model.Model:
@@ -476,21 +494,26 @@ def build_model(mesh_paths: dict[str, Path], params: dict[str, Any]) -> feb.mode
     #      compress (so relative to the original femur-tibia pose)
     #   3: load-step force scale 0 -> 1
     #   4: must points (plot output times) and dtmax for every step
+    #   5: dummy horn bodies: held during distraction, then lowered with the tibia
+    #      during compress (back to their original pose relative to it)
     curves = {
         1: [(0.0, 0.0), (t_compress, -lower_tibia)],
         2: [(0.0, 0.0), (t_compress, lift_femur), (t_load, -d - lower_tibia)],
         3: [(t_load, 0.0), (t_load + 1.0, 1.0)],
+        5: [(t_compress, 0.0), (t_load, -lower_tibia)],
     }
     must = [
         (start_of[n] + (j + 1) / params["steps"][n]["time_steps"], 1.0 / params["steps"][n]["time_steps"])
         for n in names
         for j in range(params["steps"][n]["time_steps"])
     ]
-    for lc, pts in curves.items():
-        model.loaddata_.add_load_curve(feb.loaddata.LoadCurve(id=lc, points=feb.loaddata.CurvePoints(points=[f"{t:.6g},{v:.6g}" for t, v in pts])))
-    model.loaddata_.add_load_curve(
-        feb.loaddata.LoadCurve(id=4, interpolate="STEP", points=feb.loaddata.CurvePoints(points=[f"{t:.6g},{v:.6g}" for t, v in must]))
-    )
+    curves[4] = must
+    for lc in sorted(curves):  # FEBio wants the ids in order
+        points = feb.loaddata.CurvePoints(points=[f"{t:.6g},{v:.6g}" for t, v in curves[lc]])
+        if lc == 4:
+            model.loaddata_.add_load_curve(feb.loaddata.LoadCurve(id=lc, interpolate="STEP", points=points))
+        else:
+            model.loaddata_.add_load_curve(feb.loaddata.LoadCurve(id=lc, points=points))
 
     # Tibia: rotations fixed, translation prescribed along e3 (curve 1).
     tib, fem = str(mat_ids["tibia"]), str(mat_ids["femur"])
@@ -498,9 +521,11 @@ def build_model(mesh_paths: dict[str, Path], params: dict[str, Any]) -> feb.mode
     for dof, component in zip(("x", "y", "z"), up, strict=True):
         model.rigid_.add_rigid_bc(feb.rigid.RigidPrescribed(rb=tib, dof=dof, value=feb.rigid.Value(lc=1, text=float(component))))
 
-    # Dummy horn bodies: translations fixed in every step, rotations free (pin).
+    # Dummy horn bodies: rotations free (pin); translation prescribed along e3
+    # (curve 5), so fixed except while compress lowers them with the tibia.
     for body in dummies:
-        model.rigid_.add_rigid_bc(feb.rigid.RigidFixed(rb=str(mat_ids[body]), Rx_dof=1, Ry_dof=1, Rz_dof=1))
+        for dof, component in zip(("x", "y", "z"), up, strict=True):
+            model.rigid_.add_rigid_bc(feb.rigid.RigidPrescribed(rb=str(mat_ids[body]), dof=dof, value=feb.rigid.Value(lc=5, text=float(component))))
 
     # Femur along e3 with ordinary rigid-body BCs/loads (global x/y/z dofs), so e3
     # must lie along one image axis for a displacement that constrains e3 alone.
