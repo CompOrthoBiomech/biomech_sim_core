@@ -8,7 +8,14 @@ Model (all parameters come from `febio.model` in config/config.yaml):
     type (hex8, hex20, hex27, tet4, tet10; contact faces are the matching quad4,
     quad8, quad9, tri3, tri6), from E and v with
     `material_model`: coupled neo-Hookean, or uncoupled Mooney-Rivlin with c2 = 0
-    (uncoupled neo-Hookean), c1 = G/2 and bulk modulus k.
+    (uncoupled neo-Hookean), c1 = G/2 and bulk modulus k. A structure with `fibers`
+    (uncoupled only; the menisci) is transversely isotropic: an uncoupled solid
+    mixture of that Mooney-Rivlin ground substance and tension-only
+    `fiber-pow-linear-uncoupled` fibers (modulus E, toe power beta, toe end stretch
+    lam0) along the circumferential direction. The fibers use FEBio's
+    `<fiber type="local">1,2</fiber>`, so every element's local edge 1->2 must run
+    circumferentially; kneemesh's swept hex menisci do, and this is checked
+    (`biomech_sim_core.knee.meniscus.circumferential_axis`).
   * Meniscal horns: each horn's nodes are attached with a rigid BC to their own
     dummy rigid body, centred at the horn-node centroid. Dummy bodies have their
     translations fixed and rotations free (a pin at the centroid) in all steps.
@@ -68,6 +75,8 @@ import numpy as np
 import pyfebio as feb
 from numpy.typing import NDArray
 from scipy.spatial import KDTree
+
+from biomech_sim_core.knee.meniscus import circumferential_axis
 
 _NOT_SETS = {"node_id", "element_id", "structure", "scaled_jacobian", "frobenius_aspect", "warp"}
 
@@ -238,21 +247,46 @@ def _overclosure(upper: Part, upper_set: str, lower: Part, lower_set: str, up: N
     return max(_penetration_lift(upper_nodes, lower, lower_set, up), _penetration_lift(lower_nodes, upper, upper_set, -up))
 
 
-def _material(name: str, kind: str, mat: dict[str, Any]) -> feb.material.NeoHookean | feb.material.MooneyRivlinUC:
+def _material(name: str, kind: str, mat: dict[str, Any]) -> feb.material.NeoHookean | feb.material.MooneyRivlinUC | feb.material.SolidMixtureUC:
     """Soft-tissue material from E and v (MPa): coupled neo-Hookean, or uncoupled
-    Mooney-Rivlin with c2 = 0, c1 = G/2 and bulk modulus k."""
+    Mooney-Rivlin with c2 = 0, c1 = G/2 and bulk modulus k; with `fibers`, that
+    Mooney-Rivlin plus circumferential tension-only fibers (uncoupled solid mixture)."""
     E, v = float(mat["E"]), float(mat["v"])
+    fibers = mat.get("fibers")
     if kind == "neo-Hookean":
+        if fibers:
+            raise ValueError(f"{name}: fibers need material_model uncoupled-Mooney-Rivlin")
         return feb.material.NeoHookean(name=name, E=feb.material.MaterialParameter(text=E), v=feb.material.MaterialParameter(text=v))
     if kind == "uncoupled-Mooney-Rivlin":
         G, K = E / (2 * (1 + v)), E / (3 * (1 - 2 * v))
-        return feb.material.MooneyRivlinUC(
-            name=name,
-            c1=feb.material.MaterialParameter(text=G / 2),
-            c2=feb.material.MaterialParameter(text=0.0),
-            k=feb.material.MaterialParameter(text=K),
+        ground = {
+            "c1": feb.material.MaterialParameter(text=G / 2),
+            "c2": feb.material.MaterialParameter(text=0.0),
+            "k": feb.material.MaterialParameter(text=K),
+        }
+        if not fibers:
+            return feb.material.MooneyRivlinUC(name=name, **ground)
+        mixture = feb.material.SolidMixtureUC(name=name, k=feb.material.MaterialParameter(text=K))
+        mixture.add_solid(feb.material.MooneyRivlinUC(**ground))
+        mixture.add_solid(
+            feb.material.FiberToeLinearUC(
+                E=feb.material.MaterialParameter(text=float(fibers["E"])),
+                beta=feb.material.MaterialParameter(text=float(fibers["beta"])),
+                lam0=feb.material.MaterialParameter(text=float(fibers["lam0"])),
+                fiber=feb.material.FiberLocal(text="1,2"),  # local edge 1->2: circumferential (checked)
+            )
         )
+        return mixture
     raise ValueError(f"material_model must be 'neo-Hookean' or 'uncoupled-Mooney-Rivlin', got {kind!r}")
+
+
+def _check_circumferential_edge(part: Part) -> None:
+    """Fibers along local edge 1->2 need that edge to run circumferentially in every element."""
+    if part.solid is None or part.solid_type not in ("hex8", "hex20", "hex27"):
+        raise ValueError(f"{part.name}: circumferential fibers need a hex mesh, got {part.solid_type}")
+    axis = circumferential_axis(part.solid[:, :8])  # corners: same order in VTK and FEBio
+    if (bad := int((axis != 0).sum())) > 0:
+        raise ValueError(f"{part.name}: local edge 1->2 is not circumferential in {bad} of {len(axis)} elements")
 
 
 _QN_METHODS = {
@@ -330,6 +364,8 @@ def build_model(mesh_paths: dict[str, Path], params: dict[str, Any]) -> feb.mode
             if part.solid is None or part.solid_type is None:
                 raise ValueError(f"{name}: expected a solid mesh (hex8, hex20, hex27, tet4 or tet10), got {part.shell_type} shells")
             elements, etype = part.febio_solid(), part.solid_type
+            if params["materials"][name].get("fibers"):
+                _check_circumferential_edge(part)
             model.material_.add_material(_material(name, params["material_model"], params["materials"][name]))
             model.meshdomains_.add_solid_domain(feb.meshdomains.SolidDomain(name=name, mat=name))
         model.mesh_.add_element_domain(feb.mesh.numpy_to_elements(elements, etype, name=name, offset=elem_offset))  # type: ignore[arg-type]

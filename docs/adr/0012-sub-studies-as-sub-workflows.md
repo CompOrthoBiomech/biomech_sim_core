@@ -63,6 +63,18 @@ validation evidence. A V&V40 matrix would also have to span studies.
      growing with refinement (e.g. femoral cartilage peak 1st principal strain went
      0.061 -> 0.158 over the four levels), so including them would make every verdict
      `not_converged`. Any metric's `assess` can be changed in the config.
+   - **Meniscal horns are excluded (`horn_exclusion`):** elements within a fraction of
+     the horn-to-horn arc length of either horn end are left out of every QoI for the
+     listed menisci. The horns are tied rigidly to fixed points, and the lateral
+     posterior horn's kink concentrates compression at its base; those values reflect
+     the attachment idealisation, not the discretization of the rest of the meniscus.
+     Arc length is measured along each element's circumferential chord of the
+     structured hex mesh (`biomech_sim_core.knee.meniscus`). Hex mesh topology gives
+     this exactly; graph geodesics over mesh edges were tried first and are too
+     distorted (zig-zag paths) to use. The table records `n_elements` (domain size)
+     and `n_items` (elements used).
+   - **Element counts** come from the result's domains. `MeshMeta.n_cells` also counts
+     a mesh's boundary face cells, so it overstated hex counts by ~15-20%.
    - **Criterion:** the relative change to the next finer level,
      `|q_finer - q| / |q_finer|`, must be <= `tolerance` (5% by default) for every QoI.
      The relative difference to the finest level is also reported.
@@ -103,6 +115,8 @@ validation evidence. A V&V40 matrix would also have to span studies.
   levels with a roughly constant refinement ratio, and it isn't meaningful when
   convergence oscillates, which contact problems often do. It can be added to the summary
   later, alongside the current test.
+- Production QoI extraction (`steps.qoi`) does not apply the horn exclusion yet; if
+  study QoIs should leave out the horns too, reuse `knee.meniscus.near_horns` there.
 - Percentiles are taken over elements, not weighted by volume. That assumes element
   sizes are roughly uniform within a domain, which is true of kneemesh's hex meshes. If
   meshes get local refinement, add volume weighting (it needs element volumes from the
@@ -111,18 +125,21 @@ validation evidence. A V&V40 matrix would also have to span studies.
   after contact starts, where most of a domain is barely loaded. Choose comparison times
   under load. In knee_contact, t = 2.0 (end of compress, femur back at its original
   pose) gave 50-200% changes even for percentiles, so the comparison is at t = 3.0 only.
-- Every surface that is part of the solution must be refined with the levels, including
-  rigid contact surfaces. In knee_contact, with the bone shells fixed at the production
-  mesh, the lateral meniscus (which bears directly on the tibia shell) kept changing by
-  15-25% between the two finest levels. The levels now scale the bone shells too.
-- **Blocker found while implementing (pyfebio 0.3.0, not this repo):** `xplt.to_hdf5`
-  fails on FEBio 4.13 plot files:
-  - domain headers have no `PLT_DOM_NAME` (`KeyError: 'name'` in `parse_mesh`);
-  - surface attributes are written with `if key != "surfaces"` where `"faces"` is meant,
-    which overflows the HDF5 attribute header on large surfaces.
-
-  Until pyfebio is fixed, `xplt_to_hdf5`, and so QoI extraction and mesh convergence,
-  fails for knee_contact results.
+- Every surface that is part of the solution should be refined with the levels,
+  including rigid contact surfaces, so the levels scale the bone shells too. In
+  knee_contact this was not what limited convergence: refining the shells changed the
+  QoIs by at most 4% (0.2% median).
+- Refinement should change one thing at a time. The first knee_contact levels coupled
+  cartilage elements_through to the in-plane size (2, 2, 3, 4), and the production level
+  changed the most at exactly the step where through-thickness refinement started. Now
+  elements_through is fixed (4, production too) and only the in-plane size varies.
+- **pyfebio >= 0.3.1 is required** (the `[febio]` extra pins it). In 0.3.0,
+  `xplt.to_hdf5` failed on FEBio 4.13 plot files:
+  - shell, beam and discrete domains have no name (`KeyError: 'name'` in `parse_mesh`);
+  - state data was mapped to domains by part id instead of position, so element data
+    could land on the wrong domain;
+  - surface face lists were also written as HDF5 attributes, which overflow on large
+    surfaces.
 
 ## Alternatives considered
 - **A copier study per sub-study:** splits lineage and subjects across study ids (see

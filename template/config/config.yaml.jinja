@@ -105,8 +105,8 @@ kneemesh:
     # NOT reproducible: gmsh's algorithm moves nodes run to run (along the surface by up
     # to ~0.6 of an edge after optimization; off-surface < 0.06 of an edge). Opt in only
     # deliberately, and note it in the study's methods.
-    cartilage: {element_size: 1.0, elements_through: 2, optimize: true, quad_algorithm: frontal_delaunay{{ ", max_size: 1.0" if any_tet }}}
-    femoral_cartilage: {element_size: 1.0, elements_through: 2, optimize: true, quad_algorithm: frontal_delaunay}
+    cartilage: {element_size: 1.0, elements_through: 4, optimize: true, quad_algorithm: frontal_delaunay{{ ", max_size: 1.0" if any_tet }}}
+    femoral_cartilage: {element_size: 1.0, elements_through: 4, optimize: true, quad_algorithm: frontal_delaunay}
     # Bones (rigid in the FE model): tri3/tri6/quad4/quad8 shells, or tet4/tet10 solids
     # (a tetrahedral bone is ~10^5 elements, and rigid either way).
     femur: {element_type: {{ femur_element_type }}}
@@ -126,14 +126,19 @@ febio:
     # Soft tissues from E and v (MPa), placeholders. material_model:
     #   neo-Hookean              - coupled neo-Hookean
     #   uncoupled-Mooney-Rivlin  - c2 = 0, c1 = G/2 with G = E/(2(1+v)), k = E/(3(1-2v))
-    #                              (failed at first contact with these meshes)
-    material_model: neo-Hookean
+    #                              (failed at first contact with v = 0.45 and the 2026-11-20
+    #                              meshes and contact pairs). The deviatoric/volumetric split
+    #                              is less prone to hex8 volumetric locking near v = 0.5.
+    material_model: uncoupled-Mooney-Rivlin
     materials:
-      femoral_cartilage: {E: 15.0, v: 0.45}
-      lateral_tibial_cartilage: {E: 15.0, v: 0.45}
-      medial_tibial_cartilage: {E: 15.0, v: 0.45}
-      lateral_meniscus: {E: 60.0, v: 0.45}
-      medial_meniscus: {E: 60.0, v: 0.45}
+      femoral_cartilage: {E: 15.0, v: 0.49}
+      lateral_tibial_cartilage: {E: 15.0, v: 0.49}
+      medial_tibial_cartilage: {E: 15.0, v: 0.49}
+      # Menisci: transversely isotropic. E, v of the ground substance; `fibers` adds
+      # tension-only circumferential fibers (fiber-pow-linear-uncoupled: linear modulus
+      # E (MPa) beyond the toe region, which ends at stretch lam0 with power beta >= 2).
+      lateral_meniscus: {E: 40.0, v: 0.49, fibers: {E: 100.0, beta: 2.0, lam0: 1.01}}
+      medial_meniscus: {E: 40.0, v: 0.49, fibers: {E: 100.0, beta: 2.0, lam0: 1.01}}
     # Grood & Suntay joint coordinate system in the image (LPS) frame, from pyfebio's
     # examples/openknee_elastic.py (Open Knee(s) model 003, same geometry; e1/e2 for a
     # left knee). Chain of cylindrical joints: tibia -e3- tibiaGhost -e2- femurGhost
@@ -167,7 +172,7 @@ febio:
     #     along -e3 ramped 0 -> `force_N`.
     compression:
       displacement_mm: 0.0
-      force_N: 500.0
+      force_N: 1000.0
     # Meniscal horn attachments: each horn's nodes are rigidly attached to a dummy
     # rigid body per horn (centred at the horn-node centroid), whose translations are
     # fixed and rotations free in all steps.
@@ -178,7 +183,9 @@ febio:
     # faces split by normal direction relative to e3 (kneemesh gives one "body" set).
     # Bone "surface" is the whole rigid shell, or the boundary of a tet bone (wound outward).
     contact:
-      settings: {laugon: AUGLAG, penalty: 10.0, gaptol: 0.1, tolerance: 0, two_pass: 1, search_radius: 2.0, symmetric_stiffness: 0, fric_coeff: 0.0}
+      # Augmented Lagrangian on the gap only: augment until the largest gap is <= gaptol
+      # (mm); tolerance: 0 disables the relative (Lagrange multiplier norm) test.
+      settings: {laugon: AUGLAG, penalty: 10.0, gaptol: 0.05, tolerance: 0, two_pass: 1, search_radius: 2.0, symmetric_stiffness: 0, fric_coeff: 0.0}
       pairs:
         # meniscus - cartilage
         - [lateral_meniscus_superior, femoral_cartilage_articular_side]

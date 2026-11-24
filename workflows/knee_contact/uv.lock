@@ -129,7 +129,7 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.2" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pydantic-settings", specifier = ">=2.5" },
-    { name = "pyfebio", marker = "extra == 'febio'", specifier = ">=0.3" },
+    { name = "pyfebio", marker = "extra == 'febio'", specifier = ">=0.3.1" },
     { name = "pynrrd", marker = "extra == 'imaging'", specifier = ">=1.0" },
     { name = "simpleitk", marker = "extra == 'imaging'", specifier = ">=2.4" },
     { name = "snakemake", marker = "extra == 'workflow'", specifier = ">=9" },
@@ -841,14 +841,12 @@ version = "0.0.1"
 source = { virtual = "." }
 dependencies = [
     { name = "biomech-sim-core", extra = ["workflow"] },
-    { name = "pyfebio" },
     { name = "scipy" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "biomech-sim-core", extras = ["workflow"], editable = "../../" },
-    { name = "pyfebio", editable = "../../../pyfebio" },
     { name = "scipy", specifier = ">=1.11" },
 ]
 
@@ -1613,33 +1611,17 @@ wheels = [
 
 [[package]]
 name = "pyfebio"
-version = "0.3.0"
-source = { editable = "../../../pyfebio" }
+version = "0.3.1"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "h5py" },
     { name = "lxml" },
     { name = "meshio", extra = ["all"] },
     { name = "pydantic-xml" },
 ]
-
-[package.metadata]
-requires-dist = [
-    { name = "h5py", specifier = ">=3.15.1" },
-    { name = "lxml", specifier = ">=6.0.1" },
-    { name = "meshio", extras = ["all"], specifier = ">=5.3.5" },
-    { name = "pydantic-xml", specifier = ">=2.17.3" },
-]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "autodoc-pydantic", specifier = ">=2.2.0" },
-    { name = "pytest", specifier = ">=8.4.2" },
-    { name = "pytest-cov", specifier = ">=7.0.0" },
-    { name = "sphinx", specifier = ">=8.2.3" },
-    { name = "sphinx-autodoc-typehints", specifier = ">=3.2.0" },
-    { name = "sphinx-copybutton", specifier = ">=0.5.2" },
-    { name = "sphinx-rtd-theme", specifier = ">=3.0.2" },
-    { name = "sphinxcontrib-youtube", specifier = ">=1.4.1" },
+sdist = { url = "https://files.pythonhosted.org/packages/5b/86/4d1121d8ee2b80e943b4eb3b2bfcb7ea5343758500b1243a709ff933d92e/pyfebio-0.3.1.tar.gz", hash = "sha256:57abdb5ed8ea84f53f3eeaca63e2785509a129196089f7827100dcd760b4d24c", size = 37677, upload-time = "2026-11-23T20:41:23.195Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/35/1d/e38c1f1f9728251b18ce1617a0b8592347225c9bcf43f9c91b910735d743/pyfebio-0.3.1-py3-none-any.whl", hash = "sha256:6cfa736d4d615d2ebebcf806b0395eafe47cb2ee2922d5fe8982339f016bc3a1", size = 44991, upload-time = "2026-11-23T20:41:22.01Z" },
 ]
 
 [[package]]

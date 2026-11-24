@@ -19,6 +19,16 @@ and other stress concentrations they grow with refinement and need not converge 
 when the model does. Percentiles are over elements, not volume-weighted, so they
 assume roughly uniform element sizes within a domain.
 
+Meniscal horns: `horn_exclusion` leaves out each listed meniscus's elements within
+`fraction` of the horn-to-horn arc length of either horn end, measured along each
+element's own circumferential chord of the structured hex mesh
+(`biomech_sim_core.knee.meniscus`). The horn attachments (rigid ties to fixed points)
+and the posterior horn's kink concentrate stress there; those values depend on the
+attachment idealisation, not on the discretization of the rest of the meniscus.
+
+Element counts (`n_elements`) are the domain sizes in the result file; `n_items` is
+how many of them a QoI was computed over (after horn exclusion).
+
 FEBio writes symmetric tensors (`mat3fs`) as six components in the order
 xx, yy, zz, xy, yz, xz; pyfebio's HDF5 keeps that order (shape (n_items, 6)).
 
@@ -43,7 +53,8 @@ import numpy as np
 import polars as pl
 from pydantic import Field, JsonValue, model_validator
 
-from ..models import FileFormat, GenericMeta, MeshMeta, SimulationResultMeta, TableMeta, UnitSystem
+from ..knee.meniscus import near_horns
+from ..models import FileFormat, GenericMeta, SimulationResultMeta, TableMeta, UnitSystem
 from ..models.common import BioSimModel
 from ..workflow import ArtifactHandle, WorkflowContext, read_handles
 
@@ -94,6 +105,15 @@ DEFAULT_METRICS = [
 ]
 
 
+class HornExclusion(BioSimModel):
+    """Leave out meniscus elements near the horn attachments."""
+
+    #: Meniscus domains (structured hex meshes with horn-to-horn sweeps).
+    regions: list[str] = Field(min_length=1)
+    #: Fraction of the horn-to-horn arc length excluded at each end.
+    fraction: float = Field(ge=0, lt=0.5)
+
+
 class MeshConvergenceParams(BioSimModel):
     """The study's `mesh_convergence` config section."""
 
@@ -113,6 +133,7 @@ class MeshConvergenceParams(BioSimModel):
     tolerance: float = Field(default=0.05, gt=0)
     #: |q_finer| at or below this is treated as zero: the change is not assessed.
     abs_floor: float = Field(default=1e-12, ge=0)
+    horn_exclusion: HornExclusion | None = None
 
     @model_validator(mode="after")
     def _production_is_a_level(self) -> MeshConvergenceParams:
@@ -149,11 +170,33 @@ def _select_states(states: h5py.Group, times: list[float] | None, tol: float) ->
     return picked
 
 
+def _included(h5: h5py.File, p: MeshConvergenceParams) -> dict[str, np.ndarray]:
+    """Element masks (True = use) of the horn-exclusion regions, from the result's mesh."""
+    if p.horn_exclusion is None:
+        return {}
+    mesh = h5.get("meshes/0")
+    if not isinstance(mesh, h5py.Group):
+        raise TypeError("horn_exclusion needs the result's mesh (meshes/0)")
+    nodes = np.asarray(mesh["nodes"])
+    points = np.column_stack([nodes["x"], nodes["y"], nodes["z"]]).astype(float)
+    masks = {}
+    for region in p.horn_exclusion.regions:
+        domain = mesh.get(f"domains/{region}")
+        if not isinstance(domain, h5py.Dataset):
+            raise KeyError(f"horn_exclusion: no domain {region!r} in the result")
+        if domain.shape[1] - 1 not in (8, 20, 27):  # columns: element id + nodes
+            raise ValueError(f"horn_exclusion: {region!r} is not a hex mesh ({domain.shape[1] - 1} nodes per element)")
+        corners = np.asarray(domain[:, 1:9], dtype=np.int64)  # [element id, 0-based node indices...]
+        masks[region] = ~near_horns(points, corners, p.horn_exclusion.fraction)
+    return masks
+
+
 def principal_extremes(h5: h5py.File, p: MeshConvergenceParams) -> list[dict[str, Any]]:
     """One row per (time point, metric, region) of one result file."""
     states = h5.get("states")
     if not isinstance(states, h5py.Group):
         raise TypeError("the result has no `states` group (not a pyfebio HDF5 result?)")
+    included = _included(h5, p)
     rows = []
     for time_point, key, time in _select_states(states, p.times, p.time_tolerance):
         for metric in p.metrics:
@@ -165,6 +208,11 @@ def principal_extremes(h5: h5py.File, p: MeshConvergenceParams) -> list[dict[str
                 if not isinstance(ds, h5py.Dataset):
                     raise KeyError(f"{metric.variable!r} has no data for domain {region!r} (has {sorted(group)})")
                 values = principal_values(np.asarray(ds))[:, metric.principal - 1]
+                n_elements = len(values)
+                if region in included:
+                    if len(included[region]) != n_elements:
+                        raise ValueError(f"{region}: {n_elements} {metric.variable!r} values for {len(included[region])} elements")
+                    values = values[included[region]]
                 rows.append(
                     {
                         "time_point": time_point,
@@ -177,6 +225,8 @@ def principal_extremes(h5: h5py.File, p: MeshConvergenceParams) -> list[dict[str
                         "percentile": metric.percentile,
                         "assessed": metric.assess,
                         "region": region,
+                        "n_elements": n_elements,
+                        "n_items": len(values),
                         "value": metric.reduce(values),
                     }
                 )
@@ -258,11 +308,8 @@ def mesh_convergence(
     ) as act:
         frames, levels = [], []
         for i, (level, mesh_h, result_h) in enumerate(zip(p.levels, read_handles(mesh_handles), read_handles(hdf5_handles), strict=True)):
-            n_cells = {}
             for structure, art in mesh_h.artifacts.items():
                 act.use(art, role=f"mesh:{level}:{structure}", materialize=False)
-                if structure != "assembled" and isinstance(art.metadata, MeshMeta):
-                    n_cells[structure] = art.metadata.n_cells
             result = result_h.one("hdf5")
             meta = result.metadata
             if not isinstance(meta, SimulationResultMeta):
@@ -271,16 +318,16 @@ def mesh_convergence(
                 rows = principal_extremes(f, p)
             units = {m.name: m.unit_for(meta.units) for m in p.metrics}
             for r in rows:
-                r.update(level=level, level_index=i, n_elements=n_cells.get(r["region"]), unit=units[r["metric"]], solver_converged=meta.converged)
+                r.update(level=level, level_index=i, unit=units[r["metric"]], solver_converged=meta.converged)
             frames.append(pl.DataFrame(rows, infer_schema_length=None))
-            regions = {r["region"] for r in rows}
+            n_elements = {r["region"]: r["n_elements"] for r in rows}
             levels.append(
                 {
                     "level": level,
                     "level_index": i,
                     "solver_converged": meta.converged,
                     # elements in the compared domains (`regions`), not the whole model
-                    "n_elements": sum(n_cells.get(r, 0) for r in regions),
+                    "n_elements": sum(n_elements.values()),
                 }
             )
         df = _relative_changes(pl.concat(frames, how="vertical_relaxed"), p.abs_floor)

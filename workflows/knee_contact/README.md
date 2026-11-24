@@ -1,9 +1,10 @@
 # knee_contact: femoral compression of a hex8 knee with menisci
 
 Open Knee(s) geometry (kneemesh `examples/knee.nrrd`, patella excluded): rigid tri3 femur
-and tibia, hex8 cartilage and menisci, horns rigidly attached to pinned dummy bodies,
-sliding-elastic contact, and Grood & Suntay axes. Three steps: distract (contact off),
-compress (displacement), load (500 N, femur ML/AP free). The model and its
+and tibia, hex8 cartilage and menisci (uncoupled Mooney-Rivlin, v = 0.49; menisci
+transversely isotropic with tension-only circumferential fibers), horns rigidly attached
+to pinned dummy bodies, sliding-elastic contact, and Grood & Suntay axes. Three steps: distract (contact off),
+compress (displacement), load (1000 N, femur ML/AP free). The model and its
 known FEBio limitations are described in `steps/model_definition.py` and `config/config.yaml`.
 
 Segmentation → kneemesh (B-rep, mesh) → pyfebio/FEBio (model, run, xplt→HDF5) →
@@ -56,7 +57,10 @@ knee is meshed at four refinement levels (`h1_4` coarse, `h1_0` = production, `h
 `biomech_sim_core.steps.verification.mesh_convergence` compares the 1st principal
 (upper tail) and 3rd principal (lower tail) Cauchy stress and Green-Lagrange strain of
 each deformable domain, at the 99th and 95th percentiles over elements, at the end of
-the load step. The bone shells are refined along with the soft tissue. Single-element peaks are reported but not judged. The criterion is a relative change to the next finer level <= 5%.
+the load step. The bone shells are refined along with the soft tissue. Single-element
+peaks are reported but not judged, and meniscus elements within 10% of the horn-to-horn
+arc of either horn are left out (horn attachments concentrate stress). The criterion is
+a relative change to the next finer level <= 5%.
 Run from this directory:
 
 ```bash
@@ -67,9 +71,8 @@ uv run snakemake -s workflows/mesh_convergence.smk --profile profiles/local
 It reuses the production segmentation/B-rep handles and records its runs as
 `knee_contact_mesh_convergence`. Outputs: `handles/mesh_convergence/<subject>/`
 (`mesh_convergence.json` holds the table and summary artifacts; the verdict is also in
-the summary artifact's metadata). The finest level is the costly one (~8x production
-elements). Known blocker: pyfebio 0.3.0 cannot convert FEBio 4.13 plot files to HDF5
-(see ADR-0012), so `xplt_to_hdf5` fails until a pyfebio release has the fix.
+the summary artifact's metadata). The finest level is the costly one (~6x production
+elements). Needs pyfebio >= 0.3.1 (earlier versions can't convert FEBio 4.13 plot files).
 
 ## Making it a real study
 

@@ -13,9 +13,12 @@ from pydantic import ValidationError
 
 from biomech_sim_core.catalog import InMemoryCatalog
 from biomech_sim_core.catalog.spool import ingest_spool
+from biomech_sim_core.knee.meniscus import near_horns
 from biomech_sim_core.models import FileFormat, GenericMeta, MeshMeta, SimulationResultMeta, SolverRef
-from biomech_sim_core.steps.verification import MeshConvergenceParams, PrincipalMetric, mesh_convergence, principal_values
+from biomech_sim_core.steps.verification import MeshConvergenceParams, PrincipalMetric, mesh_convergence, principal_extremes, principal_values
 from biomech_sim_core.workflow import RUN_ID_ENV, ArtifactHandle, WorkflowContext, deep_merge
+
+from .test_knee_meniscus import swept_arc
 
 LEVELS = {"coarse": {"cartilage": {"element_size": 1.4}}, "medium": {}, "fine": {"cartilage": {"element_size": 0.7}}}
 
@@ -45,7 +48,8 @@ def ctx(tmp_path, monkeypatch) -> WorkflowContext:
 
 
 def make_level(ctx, tmp_path: Path, level: str, n_cells: int, stress: tuple[float, float], strain: tuple[float, float], converged: bool = True):
-    """Mesh + HDF5-result handles for one level: femoral_cartilage (deformable) and femur (rigid, zero)."""
+    """Mesh + HDF5-result handles for one level: femoral_cartilage (deformable, `n_cells`
+    elements in the result) and femur (rigid, 7 elements, zero)."""
     sid = ctx.subject_id("s1")
     with ctx.tracker().activity("mesh", "meshing", subject_id=sid) as act:
         arts = {}
@@ -62,8 +66,8 @@ def make_level(ctx, tmp_path: Path, level: str, n_cells: int, stress: tuple[floa
             g = f.create_group(f"states/{state}")
             g.attrs["time"] = [t]
             for var, (p1, p3) in (("stress", stress), ("Lagrange strain", strain)):
-                g[f"element_data/{var}/femoral_cartilage"] = tensors(frac * p1, frac * p3)
-                g[f"element_data/{var}/femur"] = np.zeros((3, 6))
+                g[f"element_data/{var}/femoral_cartilage"] = tensors(frac * p1, frac * p3, n=n_cells)
+                g[f"element_data/{var}/femur"] = np.zeros((7, 6))
     with ctx.tracker().activity("convert", "conversion", subject_id=sid) as act:
         meta = SimulationResultMeta(solver=SolverRef(name="febio", version="4.13.0"), converged=converged)
         art = act.produce(h5, name="febio_result_hdf5", format=FileFormat.HDF5, metadata=meta)
@@ -225,3 +229,35 @@ def test_unassessed_metrics_do_not_decide_the_verdict(ctx, tmp_path):
     metrics[0]["assess"] = True
     _, summary, _ = run(ctx, tmp_path / "b", levels, params)
     assert summary["verdict"] == "not_converged"
+
+
+def test_horn_exclusion_drops_elements_near_the_horns(tmp_path):
+    """A swept meniscus with 10x the stress in the first and last 10% of its arc."""
+    points, corners, frac, _ = swept_arc()
+    n = len(corners)
+    sigma = np.where((frac < 0.1) | (frac > 0.9), 10.0, 1.0)
+    stress = np.zeros((n, 6))
+    stress[:, 0] = sigma  # uniaxial xx: 1st principal = sigma
+    h5 = tmp_path / "meniscus.hdf5"
+    with h5py.File(h5, "w") as f:
+        nodes = np.zeros(len(points), dtype=[("id", "<i4"), ("x", "<f4"), ("y", "<f4"), ("z", "<f4")])
+        nodes["id"] = np.arange(1, len(points) + 1)
+        nodes["x"], nodes["y"], nodes["z"] = points.T
+        f["meshes/0/nodes"] = nodes
+        f["meshes/0/domains/lateral_meniscus"] = np.column_stack([np.arange(1, n + 1), corners]).astype(np.int32)
+        g = f.create_group("states/0")
+        g.attrs["time"] = [1.0]
+        g["element_data/stress/lateral_meniscus"] = stress
+    metric = [{"variable": "stress", "principal": 1, "statistic": "max"}]
+    base = {"levels": {"a": {}, "b": {}}, "metrics": metric, "regions": ["lateral_meniscus"]}
+    with h5py.File(h5) as f:
+        (full,) = principal_extremes(f, MeshConvergenceParams.model_validate(base))
+        (cut,) = principal_extremes(
+            f, MeshConvergenceParams.model_validate({**base, "horn_exclusion": {"regions": ["lateral_meniscus"], "fraction": 0.1}})
+        )
+    assert full["value"] == 10.0 and full["n_items"] == full["n_elements"] == n
+    assert cut["value"] == 1.0 and cut["n_elements"] == n
+    assert cut["n_items"] == n - near_horns(points, corners, 0.1).sum() == n - 2 * 4 * 4 * 3
+
+    with pytest.raises(ValidationError):
+        MeshConvergenceParams.model_validate({**base, "horn_exclusion": {"regions": ["lateral_meniscus"], "fraction": 0.5}})
