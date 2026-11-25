@@ -14,8 +14,15 @@ from pydantic import ValidationError
 from biomech_sim_core.catalog import InMemoryCatalog
 from biomech_sim_core.catalog.spool import ingest_spool
 from biomech_sim_core.knee.meniscus import near_horns
-from biomech_sim_core.models import FileFormat, GenericMeta, MeshMeta, SimulationResultMeta, SolverRef
-from biomech_sim_core.steps.verification import MeshConvergenceParams, PrincipalMetric, mesh_convergence, principal_extremes, principal_values
+from biomech_sim_core.models import FileFormat, GenericMeta, MeshMeta, SimulationResultMeta, SolverRef, UnitSystem
+from biomech_sim_core.steps.verification import (
+    FieldMetric,
+    MeshConvergenceParams,
+    effective_values,
+    field_extremes,
+    mesh_convergence,
+    principal_values,
+)
 from biomech_sim_core.workflow import RUN_ID_ENV, ArtifactHandle, WorkflowContext, deep_merge
 
 from .test_knee_meniscus import swept_arc
@@ -108,7 +115,7 @@ def test_default_metrics_are_principal_stress_and_strain_tails():
     with pytest.raises(ValidationError, match="production_level"):
         MeshConvergenceParams.model_validate({"levels": LEVELS, "production_level": "nope"})
     with pytest.raises(ValidationError, match="unit"):
-        PrincipalMetric(variable="fluid pressure", principal=1, statistic="max")
+        FieldMetric(variable="fluid flux", measure="principal_1", statistic="max")
 
 
 def test_converged_production_level(ctx, tmp_path):
@@ -184,7 +191,7 @@ def test_compare_at_must_points(ctx, tmp_path):
 
 def test_missing_plot_variable_is_explained(ctx, tmp_path):
     levels = {"coarse": (100, (1.0, -1.0), (0.1, -0.1)), "fine": (300, (1.0, -1.0), (0.1, -0.1))}
-    params = {"levels": {"coarse": {}, "fine": {}}, "metrics": [{"variable": "effective stress", "principal": 1, "statistic": "max"}]}
+    params = {"levels": {"coarse": {}, "fine": {}}, "metrics": [{"variable": "effective stress", "measure": "principal_1", "statistic": "max"}]}
     with pytest.raises(KeyError, match="plot_variables"):
         run(ctx, tmp_path, levels, params)
 
@@ -198,15 +205,15 @@ def test_deep_merge_overrides_nested_settings_only():
 
 def test_percentiles_take_the_matching_tail():
     values = np.arange(1.0, 101.0)  # 1 .. 100
-    peak_max = PrincipalMetric(variable="stress", principal=1, statistic="max")
-    p99_max = PrincipalMetric(variable="stress", principal=1, statistic="max", percentile=99)
-    p95_min = PrincipalMetric(variable="stress", principal=3, statistic="min", percentile=95)
+    peak_max = FieldMetric(variable="stress", measure="principal_1", statistic="max")
+    p99_max = FieldMetric(variable="stress", measure="principal_1", statistic="max", percentile=99)
+    p95_min = FieldMetric(variable="stress", measure="principal_3", statistic="min", percentile=95)
     assert peak_max.reduce(values) == 100.0
     assert p99_max.reduce(values) == pytest.approx(np.percentile(values, 99))  # upper tail
     assert p95_min.reduce(values) == pytest.approx(np.percentile(values, 5))  # lower tail
     assert p99_max.name == "max_p99_principal_1_stress" and p95_min.name == "min_p95_principal_3_stress"
     with pytest.raises(ValidationError):
-        PrincipalMetric(variable="stress", principal=1, statistic="max", percentile=100)
+        FieldMetric(variable="stress", measure="principal_1", statistic="max", percentile=100)
 
 
 def test_unassessed_metrics_do_not_decide_the_verdict(ctx, tmp_path):
@@ -217,8 +224,8 @@ def test_unassessed_metrics_do_not_decide_the_verdict(ctx, tmp_path):
         "fine": (900, (22.0, -44.0), (0.105, -0.210)),
     }
     metrics = [
-        {"variable": "stress", "principal": 1, "statistic": "max", "assess": False},
-        {"variable": "Lagrange strain", "principal": 1, "statistic": "max", "percentile": 95},
+        {"variable": "stress", "measure": "principal_1", "statistic": "max", "assess": False},
+        {"variable": "Lagrange strain", "measure": "principal_1", "statistic": "max", "percentile": 95},
     ]
     params = {"levels": LEVELS, "production_level": "medium", "regions": ["femoral_cartilage"], "metrics": metrics}
     df, summary, _ = run(ctx, tmp_path, levels, params)
@@ -249,11 +256,11 @@ def test_horn_exclusion_drops_elements_near_the_horns(tmp_path):
         g = f.create_group("states/0")
         g.attrs["time"] = [1.0]
         g["element_data/stress/lateral_meniscus"] = stress
-    metric = [{"variable": "stress", "principal": 1, "statistic": "max"}]
+    metric = [{"variable": "stress", "measure": "principal_1", "statistic": "max"}]
     base = {"levels": {"a": {}, "b": {}}, "metrics": metric, "regions": ["lateral_meniscus"]}
     with h5py.File(h5) as f:
-        (full,) = principal_extremes(f, MeshConvergenceParams.model_validate(base))
-        (cut,) = principal_extremes(
+        (full,) = field_extremes(f, MeshConvergenceParams.model_validate(base))
+        (cut,) = field_extremes(
             f, MeshConvergenceParams.model_validate({**base, "horn_exclusion": {"regions": ["lateral_meniscus"], "fraction": 0.1}})
         )
     assert full["value"] == 10.0 and full["n_items"] == full["n_elements"] == n
@@ -278,7 +285,7 @@ def test_baseline_time_judges_only_the_load_step(tmp_path):
                 g.attrs["time"] = [t]
                 g["element_data/stress/femoral_cartilage"] = data
                 g["element_data/Lagrange strain/femoral_cartilage"] = data / 100
-            out[name] = {p: {r["metric"]: r["value"] for r in principal_extremes(f, params)} for p, params in (("abs", p_abs), ("inc", p_inc))}
+            out[name] = {p: {r["metric"]: r["value"] for r in field_extremes(f, params)} for p, params in (("abs", p_abs), ("inc", p_inc))}
     metric = "max_p99_principal_1_stress"
     assert out["coarse"]["abs"][metric] != pytest.approx(out["fine"]["abs"][metric], rel=0.05)
     assert out["coarse"]["inc"][metric] == pytest.approx(out["fine"]["inc"][metric])
@@ -288,3 +295,129 @@ def test_baseline_time_judges_only_the_load_step(tmp_path):
 def test_baseline_time_must_precede_the_compared_times():
     with pytest.raises(ValidationError, match="baseline_time"):
         MeshConvergenceParams.model_validate({"levels": LEVELS, "times": [2.0, 3.0], "baseline_time": 2.0})
+
+
+def test_effective_values_are_von_mises_equivalents():
+    rng = np.random.default_rng(2)
+    q, _ = np.linalg.qr(rng.normal(size=(3, 3)))
+    uniaxial = febio_order(q @ np.diag([5.0, 0.0, 0.0]) @ q.T)
+    hydrostatic = febio_order(np.eye(3) * 7.0)
+    np.testing.assert_allclose(effective_values(np.array([uniaxial, hydrostatic]), "stress"), [5.0, 0.0], atol=1e-12)
+    isochoric = febio_order(q @ np.diag([0.02, -0.01, -0.01]) @ q.T)  # uniaxial, incompressible
+    np.testing.assert_allclose(effective_values(isochoric[None], "strain"), [0.02], atol=1e-12)
+
+    m = FieldMetric(variable="Lagrange strain", measure="effective", statistic="max", percentile=95)
+    assert m.name == "max_p95_effective_Lagrange_strain" and m.unit_for(UnitSystem()) == "1"
+    with pytest.raises(ValidationError, match="upper tail"):
+        FieldMetric(variable="stress", measure="effective", statistic="min")
+    with pytest.raises(ValidationError, match="stress or strain"):
+        FieldMetric(variable="fluid flux", measure="effective", statistic="max", unit="mm/s")
+
+
+def contact_result(path: Path, pressures: dict[float, np.ndarray], stress: np.ndarray) -> None:
+    """A result with one deformable domain (stress) and one contact surface."""
+    with h5py.File(path, "w") as f:
+        for state, (t, p) in enumerate(pressures.items()):
+            g = f.create_group(f"states/{state}")
+            g.attrs["time"] = [t]
+            g["element_data/stress/medial_meniscus"] = stress
+            g["element_data/stress/medial_tibial_cartilage"] = stress
+            g["surface_data/contact pressure/medial_meniscus_inferior"] = p[:, None].astype(np.float32)
+
+
+def test_metrics_with_their_own_regions_and_contact_pressure(tmp_path):
+    """Per-metric regions, and contact pressure over the contact patch only."""
+    stress = tensors(4.0, -6.0, n=20)
+    patch = np.zeros(100)
+    patch[:4] = np.linspace(1.0, 2.0, 4)  # 4% of the surface in contact
+    contact_result(tmp_path / "r.hdf5", {1.0: patch * 0.25, 2.0: patch}, stress)
+    metrics = [
+        {"variable": "stress", "measure": "effective", "statistic": "max", "regions": ["medial_tibial_cartilage"]},
+        {"variable": "stress", "measure": "principal_1", "statistic": "max", "regions": ["medial_meniscus"]},
+        {"variable": "contact pressure", "measure": "value", "statistic": "max", "percentile": 95, "location": "surface", "nonzero_only": True},
+        {"variable": "contact pressure", "measure": "value", "statistic": "max", "percentile": 95, "location": "surface"},
+    ]
+    params = MeshConvergenceParams.model_validate({"levels": LEVELS, "metrics": metrics, "times": [2.0]})
+    with h5py.File(tmp_path / "r.hdf5") as f:
+        rows = field_extremes(f, params)
+        inc = field_extremes(f, params.model_copy(update={"baseline_time": 1.0}))
+    got = {(r["metric"], r["region"]): r for r in rows}
+    assert (
+        set(got)
+        == {
+            ("max_effective_stress", "medial_tibial_cartilage"),
+            ("max_principal_1_stress", "medial_meniscus"),
+            ("max_p95_contact_pressure", "medial_meniscus_inferior"),
+        }
+        and len(rows) == 4
+    )
+    assert got[("max_principal_1_stress", "medial_meniscus")]["value"] == pytest.approx(4.0)
+    patch_row, whole_row = [r for r in rows if r["variable"] == "contact pressure"]
+    assert patch_row["value"] == pytest.approx(np.percentile(patch[:4], 95)) and patch_row["n_items"] == 4
+    assert whole_row["value"] == 0.0 and whole_row["n_items"] == whole_row["n_elements"] == 100  # mostly out of contact
+    assert patch_row["location"] == "surface" and patch_row["measure"] == "value"
+    # since the baseline: the increment over the patch at the compared time
+    assert inc[2]["value"] == pytest.approx(np.percentile(0.75 * patch[:4], 95)) and inc[2]["n_items"] == 4
+
+    no_contact = tmp_path / "none.hdf5"
+    contact_result(no_contact, {2.0: np.zeros(100)}, stress)
+    with h5py.File(no_contact) as f:
+        assert field_extremes(f, params)[2]["value"] is None  # no items: null, not assessed
+
+
+def test_horn_exclusion_drops_the_horn_facets_of_the_meniscus_surfaces(tmp_path):
+    points, corners, frac, _ = swept_arc()
+    n = len(corners)
+    # each element's bottom face (corners 0-3 of the hex) as a quad facet
+    facets = np.column_stack([np.arange(1, n + 1), np.full(n, 4), corners[:, :4]]).astype(np.int32)
+    pressure = np.where((frac < 0.1) | (frac > 0.9), 10.0, 1.0)
+    with h5py.File(tmp_path / "m.hdf5", "w") as f:
+        nodes = np.zeros(len(points), dtype=[("id", "<i4"), ("x", "<f4"), ("y", "<f4"), ("z", "<f4")])
+        nodes["x"], nodes["y"], nodes["z"] = points.T
+        f["meshes/0/nodes"] = nodes
+        f["meshes/0/domains/lateral_meniscus"] = np.column_stack([np.arange(1, n + 1), corners]).astype(np.int32)
+        f["meshes/0/surfaces/lateral_meniscus_inferior"] = facets
+        g = f.create_group("states/0")
+        g.attrs["time"] = [1.0]
+        g["surface_data/contact pressure/lateral_meniscus_inferior"] = pressure[:, None]
+    metric = {"variable": "contact pressure", "measure": "value", "statistic": "max", "location": "surface"}
+    params = MeshConvergenceParams.model_validate(
+        {"levels": LEVELS, "metrics": [metric], "horn_exclusion": {"regions": ["lateral_meniscus"], "fraction": 0.1}}
+    )
+    with h5py.File(tmp_path / "m.hdf5") as f:
+        (row,) = field_extremes(f, params)
+    assert row["value"] == 1.0 and row["n_items"] == n - near_horns(points, corners, 0.1).sum()
+
+
+def test_sum_copies_totals_a_surface_over_its_interfaces(tmp_path):
+    """Femoral cartilage touched by the tibial cartilage on some facets and by the
+    meniscus on others (and both on one): the total is the facet-wise sum."""
+    facets = np.column_stack([np.arange(1, 11), np.full(10, 4), np.arange(40).reshape(10, 4)]).astype(np.int32)
+    by_tibia = np.array([0, 0, 0, 0, 0, 0, 5, 6, 7, 8.0])
+    by_meniscus = np.array([1, 2, 0, 0, 0, 0, 1, 0, 0, 0.0])
+    with h5py.File(tmp_path / "r.hdf5", "w") as f:
+        for other, p in (("tibial", by_tibia), ("meniscus", by_meniscus)):
+            f[f"meshes/0/surfaces/femoral@{other}"] = facets
+        f["meshes/0/surfaces/tibial@femoral"] = facets
+        g = f.create_group("states/0")
+        g.attrs["time"] = [1.0]
+        for other, p in (("tibial", by_tibia), ("meniscus", by_meniscus)):
+            g[f"surface_data/contact pressure/femoral@{other}"] = p[:, None]
+        g["surface_data/contact pressure/tibial@femoral"] = by_tibia[:, None]
+    metric = {"variable": "contact pressure", "measure": "value", "statistic": "max", "location": "surface", "nonzero_only": True}
+    params = MeshConvergenceParams.model_validate({"levels": LEVELS, "metrics": [{**metric, "sum_copies": True}]})
+    with h5py.File(tmp_path / "r.hdf5") as f:
+        rows = {r["region"]: r for r in field_extremes(f, params)}
+    assert set(rows) == {"femoral", "tibial"}  # every surface with copies
+    assert rows["femoral"]["sources"] == ["femoral@meniscus", "femoral@tibial"]
+    assert rows["femoral"]["value"] == 8.0 and rows["femoral"]["n_items"] == 6  # 6.0 + 1.0 on facet 6 < 8.0
+    assert rows["tibial"]["n_items"] == 4
+
+    with pytest.raises(ValidationError, match="surface metrics"):
+        FieldMetric(variable="stress", measure="principal_1", statistic="max", sum_copies=True)
+    with h5py.File(tmp_path / "r.hdf5", "a") as f:
+        ds = f["meshes/0/surfaces/femoral@meniscus"]
+        assert isinstance(ds, h5py.Dataset)
+        ds[0, 2] = 99  # different facets
+    with h5py.File(tmp_path / "r.hdf5") as f, pytest.raises(ValueError, match="same facets"):
+        field_extremes(f, params)

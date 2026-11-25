@@ -1,0 +1,165 @@
+"""Lazy FEBio result reader + in-memory VTK scene (biomech_sim_core.io.febio_result) and
+the dashboard's pipeline, on a synthetic pyfebio-layout HDF5."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import h5py
+import numpy as np
+import pytest
+
+pytest.importorskip("vtk")
+
+from biomech_sim_core.io.febio_result import FebioResult, FebioScene, measure
+
+
+def write_result(path: Path) -> None:
+    """Two hex8 cubes side by side (domain "block"), one unnamed tri3 shell domain
+    ("domain2", named by its element set "plate"), and the top face of the first cube
+    as two per-interface copies plus a plain surface."""
+    xs = np.array([[x, y, z] for z in (0.0, 1.0) for y in (0.0, 1.0) for x in (0.0, 1.0, 2.0)])
+    nodes = np.zeros(len(xs) + 3, dtype=[("id", "<i4"), ("x", "<f4"), ("y", "<f4"), ("z", "<f4")])
+    pts = np.vstack([xs, [[0, 0, -1], [1, 0, -1], [0, 1, -1]]])
+    nodes["id"] = np.arange(1, len(pts) + 1)
+    nodes["x"], nodes["y"], nodes["z"] = pts.T
+    # node index = z*6 + y*3 + x
+    hexes = np.array([[0, 1, 4, 3, 6, 7, 10, 9], [1, 2, 5, 4, 7, 8, 11, 10]])
+    top = np.array([[6, 7, 10, 9]])
+    with h5py.File(path, "w") as f:
+        f["meshes/0/nodes"] = nodes
+        d = f.create_dataset("meshes/0/domains/block", data=np.column_stack([[1, 2], hexes]).astype(np.int32))
+        d.attrs["etype"], d.attrs["id"] = [0], [1]
+        d = f.create_dataset("meshes/0/domains/domain2", data=np.array([[3, 12, 13, 14]], dtype=np.int32))
+        d.attrs["etype"], d.attrs["id"] = [4], [2]
+        es = f.create_dataset("meshes/0/elementsets/plate", data=np.array([3], dtype=np.int32))
+        es.attrs["id"] = [2]
+        facets = np.column_stack([[1], [4], top]).astype(np.int32)
+        for name in ("top@lid", "top@cap", "side"):
+            f[f"meshes/0/surfaces/{name}"] = facets
+        for i, t in enumerate((1.0, 2.0)):
+            g = f.create_group(f"states/{i}")
+            g.attrs["time"] = [t]
+            g["node_data/displacement/block"] = np.tile([0.0, 0.0, -0.1 * t], (len(pts), 1))
+            stress = np.zeros((2, 6))
+            stress[:, 0] = [t, 2 * t]  # uniaxial xx
+            g["element_data/stress/block"] = stress
+            g["element_data/rigid force/domain2"] = np.array([[0.0, 0.0, 5.0 * t]])
+            g["surface_data/contact pressure/top@lid"] = np.array([[3.0 * t]])
+            g["surface_data/contact pressure/top@cap"] = np.array([[0.0]])
+            g["surface_data/contact pressure/side"] = np.array([[1.0]])
+
+
+@pytest.fixture
+def result_path(tmp_path) -> Path:
+    path = tmp_path / "r.hdf5"
+    write_result(path)
+    return path
+
+
+def test_reader_parses_the_mesh_and_reads_fields_lazily(result_path):
+    with FebioResult(result_path) as r:
+        assert r.times == [1.0, 2.0] and r.n_states == 2
+        assert set(r.domains) == {"block", "plate"}  # unnamed shell domain named by its element set
+        assert r.domains["block"].element_type == "hex8" and r.domains["plate"].rigid_or_shell
+        assert r.domains["plate"].dataset == "domain2"
+        assert set(r.surfaces) == {"top", "side"} and r.surfaces["top"].copies == {"top@cap": "cap", "top@lid": "lid"}
+        names = {(v.location, v.name): v for v in r.variables()}
+        assert names[("element", "stress")].measures[0] == "effective"
+        assert names[("node", "displacement")].measures == ("magnitude", "x", "y", "z")
+
+        np.testing.assert_allclose(r.element_data(1, "stress", "effective")["block"], [2.0, 4.0])
+        np.testing.assert_allclose(r.element_data(1, "stress", "xx")["block"], [2.0, 4.0])
+        assert r.element_data(1, "rigid force", "z") == {"plate": pytest.approx([10.0])}
+        p = r.surface_data(1, "contact pressure", "value")
+        assert p["top"][""] == pytest.approx([6.0]) and p["top"]["lid"] == pytest.approx([6.0]) and p["top"]["cap"] == pytest.approx([0.0])
+        assert set(p["side"]) == {""}  # no copies
+        np.testing.assert_allclose(r.displaced_points(1)[:, 2] - r.points[:, 2], -0.2, atol=1e-6)
+    with pytest.raises(ValueError):
+        measure(np.zeros((1, 6)), "fluid flux", "effective")
+
+
+def test_hex27_nodes_are_reordered_for_vtk(tmp_path):
+    path = tmp_path / "h27.hdf5"
+    write_result(path)
+    febio_nodes = np.arange(27)
+    with h5py.File(path, "a") as f:
+        nodes = np.zeros(27, dtype=[("id", "<i4"), ("x", "<f4"), ("y", "<f4"), ("z", "<f4")])
+        del f["meshes/0/nodes"], f["meshes/0/domains/block"], f["meshes/0/domains/domain2"]
+        f["meshes/0/nodes"] = nodes
+        d = f.create_dataset("meshes/0/domains/block", data=np.concatenate([[1], febio_nodes])[None].astype(np.int32))
+        d.attrs["etype"], d.attrs["id"] = [9], [1]
+    with FebioResult(path) as r:
+        conn = r.domains["block"].connectivity[0]
+    # FEBio's face-centre nodes 20..23 are VTK's 23, 22, 20, 21 (VTK -> FEBio: 22, 21, 23, 20)
+    assert conn[:20].tolist() == list(range(20)) and conn[20:24].tolist() == [23, 21, 20, 22]
+    assert conn[[*range(20), 22, 21, 23, 20, 24, 25, 26]].tolist() == list(range(27))
+
+
+def test_scene_shares_points_and_attaches_fields(result_path):
+    from vtkmodules.util import numpy_support as ns
+
+    with FebioResult(result_path) as r:
+        scene = FebioScene(r)
+        grid, poly = scene.domains["block"], scene.surfaces["top"]
+        assert grid.GetNumberOfCells() == 2 and grid.GetCellType(0) == 12 and poly.GetNumberOfCells() == 1
+        assert grid.GetPoints() is poly.GetPoints()
+        scene.set_state(1)
+        assert grid.GetPoint(6)[2] == pytest.approx(1.0 - 0.2)
+        stress = next(v for v in r.variables() if v.name == "stress")
+        scene.color_by(1, stress, "effective")
+        np.testing.assert_allclose(ns.vtk_to_numpy(grid.GetCellData().GetArray("field")), [2.0, 4.0])
+        assert poly.GetCellData().GetArray("field") is None
+        pressure = next(v for v in r.variables() if v.name == "contact pressure")
+        scene.color_by(1, pressure, "value", copy="cap")
+        assert grid.GetCellData().GetArray("field") is None  # previous field removed
+        assert ns.vtk_to_numpy(poly.GetCellData().GetArray("field")).tolist() == [0.0]
+        disp = next(v for v in r.variables() if v.name == "displacement")
+        values = scene.color_by(1, disp, "magnitude")
+        assert values["nodes"] == pytest.approx(np.full(15, 0.2)) and grid.GetPointData().GetArray("field") is not None
+
+
+def test_pipeline_fits_the_visible_blocks_and_ranges_the_field(result_path):
+    import vtk
+
+    from biomech_sim_core.dashboard.pipeline import ResultView
+    from biomech_sim_core.dashboard.results import ResultEntry
+    from biomech_sim_core.models import UnitSystem
+
+    view = ResultView(vtk.vtkRenderer())
+    view.load(ResultEntry("r", result_path, UnitSystem(), True))
+    d = view.default_display()
+    assert d.domains == {"block"} and d.state == 1  # soft tissue; the shell and surfaces hidden
+    d.variable, d.measure, d.robust_range = "element:stress", "effective", False
+    view.update(d)
+    assert view.range == pytest.approx((2.0, 4.0))
+    assert view.scalar_bar.GetTitle() == "stress\neffective [MPa]"
+    b = view.bounds()
+    assert b is not None and b[4] == pytest.approx(-0.2) and b[5] == pytest.approx(0.8)  # block only (not the plate at z = -1)
+    d.variable, d.measure, d.surfaces = "surface:contact pressure", "value", {"top"}
+    view.update(d)
+    assert view.range == pytest.approx((5.5, 6.5))  # one value: widened around it
+    assert view.copies("surface:contact pressure") == ["", "cap", "lid"]
+    view.close()
+
+
+def test_find_results_lists_hdf5_results_in_the_blob_store(tmp_path, result_path, monkeypatch):
+    from biomech_sim_core.dashboard.results import find_results
+    from biomech_sim_core.models import FileFormat, SimulationResultMeta, SolverRef
+    from biomech_sim_core.workflow import RUN_ID_ENV, ArtifactHandle, WorkflowContext
+
+    monkeypatch.delenv(RUN_ID_ENV, raising=False)
+    study = tmp_path / "study"
+    (study / "config").mkdir(parents=True)
+    (study / "config" / "config.yaml").write_text("storage:\n  blob_root: .biomech_sim/blobs\n")
+    storage = {k: str(study / ".biomech_sim" / k.split("_")[0]) for k in ("spool_dir", "delta_root", "scratch_root")}
+    ctx = WorkflowContext.from_config(
+        {"study": {"slug": "s", "title": "t"}, "storage": {**storage, "blob_root": str(study / ".biomech_sim/blobs")}}, "t", repo=study
+    )
+    with ctx.tracker().activity("convert", "conversion") as act:
+        meta = SimulationResultMeta(solver=SolverRef(name="febio", version="4.13.0"), converged=True)
+        art = act.produce(result_path, name="febio_result_hdf5", format=FileFormat.HDF5, metadata=meta)
+    ArtifactHandle(activity_id=act.id, artifacts={"hdf5": art}).write(study / "handles" / "s1" / "hdf5.json")
+    (study / "handles" / "notes.json").write_text("{}")  # not a handle: skipped
+    [entry] = find_results(study)
+    assert entry.label == "s1" and entry.path.read_bytes() == result_path.read_bytes() and entry.converged

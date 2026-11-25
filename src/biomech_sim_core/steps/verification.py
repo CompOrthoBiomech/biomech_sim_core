@@ -6,8 +6,15 @@ built, solved and converted exactly like the production model, and
 `verification` activity whose inputs are every level's meshes and results, so a
 `CredibilityEvidence` record can point straight at it.
 
-Default QoIs are tail statistics of principal values of symmetric tensors in FEBio's
-plot file (per element, per domain), for both Cauchy stress and Green-Lagrange strain:
+QoIs (`FieldMetric`) are tail statistics, over the items of a domain (elements,
+`element_data`) or a surface (facets, `surface_data`), of one measure of an FEBio plot
+variable: a principal value of a symmetric tensor, its effective (von Mises
+equivalent) value, or a scalar's value. Each metric can name its own `regions`, so
+e.g. isotropic tissues can be judged by effective and 3rd principal values,
+fibre-reinforced ones by 1st and 3rd principal values, and contact surfaces by contact
+pressure (`nonzero_only`: over the contact patch, not the whole surface; `sum_copies`:
+the total over every interface acting on a surface). The defaults
+are, for Cauchy stress and Green-Lagrange strain on every domain:
 
   * the 1st (largest) principal value's upper tail - tension
   * the 3rd (smallest) principal value's lower tail - compression
@@ -16,7 +23,7 @@ each as the 99th and 95th percentile ("max_p99" = exceeded by 1% of the domain's
 elements; "min_p99" = the 1st percentile), plus the single-element peak (max / min).
 Peaks are reported but not assessed by default: at contact edges, rigid attachments
 and other stress concentrations they grow with refinement and need not converge even
-when the model does. Percentiles are over elements, not volume-weighted, so they
+when the model does. Percentiles are over items, not volume- or area-weighted, so they
 assume roughly uniform element sizes within a domain.
 
 Meniscal horns: `horn_exclusion` leaves out each listed meniscus's elements within
@@ -24,23 +31,28 @@ Meniscal horns: `horn_exclusion` leaves out each listed meniscus's elements with
 element's own circumferential chord of the structured hex mesh
 (`biomech_sim_core.knee.meniscus`). The horn attachments (rigid ties to fixed points)
 and the posterior horn's kink concentrate stress there; those values depend on the
-attachment idealisation, not on the discretization of the rest of the meniscus.
+attachment idealisation, not on the discretization of the rest of the meniscus. The
+excluded domains' surfaces (named `<domain>_<face set>`) lose the facets of the excluded
+elements as well.
 
 Initialization steps: when earlier steps only set the model up (distraction,
 displacement-controlled positioning that resolves segmentation overclosure), their
 stresses depend on how the overlapping surfaces are faceted and need not converge,
 while the response to the actual load does. `baseline_time` (e.g. the load step's
-start) subtracts each element's tensor at that time before principal values are
+start) subtracts each item's value (tensor or scalar) at that time before the measure is
 taken, so the QoIs measure only the load step. The increments are tensor
 differences: for Green-Lagrange strain both lie in the reference frame; for Cauchy
 stress both are spatial, which is fine while the rotations between the two times
 stay small (a load step on an already-seated joint).
 
-Element counts (`n_elements`) are the domain sizes in the result file; `n_items` is
-how many of them a QoI was computed over (after horn exclusion).
+`n_elements` is the size of the domain (elements) or surface (facets) in the result
+file; `n_items` is how many of them a QoI was computed over (after horn exclusion and
+`nonzero_only`). A QoI with no items (e.g. no contact) is null and not assessed. A
+level's size (`n_elements` in the summary) counts the elements of the compared
+domains only.
 
-FEBio writes symmetric tensors (`mat3fs`) as six components in the order
-xx, yy, zz, xy, yz, xz; pyfebio's HDF5 keeps that order (shape (n_items, 6)).
+Tensor measures are in `biomech_sim_core.fields` (FEBio's component order is
+xx, yy, zz, xy, yz, xz).
 
 Criterion: for each assessed QoI, region and time point, the relative change from a
 level to the next finer one, |q_finer - q| / |q_finer|, must be <= `tolerance`. A level
@@ -63,55 +75,106 @@ import numpy as np
 import polars as pl
 from pydantic import Field, JsonValue, model_validator
 
+from ..fields import effective_values, principal_values, tensor_kind
 from ..knee.meniscus import near_horns
 from ..models import FileFormat, GenericMeta, SimulationResultMeta, TableMeta, UnitSystem
 from ..models.common import BioSimModel
 from ..workflow import ArtifactHandle, WorkflowContext, read_handles
 
+Measure = Literal["principal_1", "principal_2", "principal_3", "effective", "value"]
 
-class PrincipalMetric(BioSimModel):
-    """A tail statistic over all items of a domain of one principal value of a
-    symmetric tensor plot variable."""
 
-    variable: str  # FEBio plot variable, e.g. "stress" (Cauchy), "Lagrange strain" (Green-Lagrange)
-    principal: Literal[1, 2, 3]  # 1 = largest, 3 = smallest
+class FieldMetric(BioSimModel):
+    """A tail statistic, over the items (elements or facets) of a domain or surface, of
+    one measure of a plot variable: a principal value or the effective (von Mises)
+    value of a symmetric tensor, or a scalar's value."""
+
+    variable: str  # FEBio plot variable, e.g. "stress" (Cauchy), "Lagrange strain" (Green-Lagrange), "contact pressure"
+    #: principal_1 = largest, principal_3 = smallest; effective = von Mises equivalent
+    #: (sqrt(3/2 s:s) of the deviator s for stress, sqrt(2/3 e:e) for strain); value = a
+    #: scalar variable.
+    measure: Measure
     statistic: Literal["max", "min"]  # which tail
     #: None = the single-item extreme. q in (50, 100) = the q-th percentile for "max",
     #: the (100 - q)-th for "min": the value only (100 - q)% of items go beyond.
     percentile: float | None = Field(default=None, gt=50, lt=100)
     #: False = reported in the table but not part of the verdict.
     assess: bool = True
+    #: "element" (element_data, per domain) or "surface" (surface_data, per surface,
+    #: e.g. contact pressure).
+    location: Literal["element", "surface"] = "element"
+    #: Domains or surfaces; None = the study's `regions` (element metrics) or every
+    #: surface the variable is plotted on (surface metrics).
+    regions: list[str] | None = None
+    #: Only items whose value is nonzero at the compared time (before any baseline is
+    #: subtracted), e.g. contact pressure over the contact patch: over the whole
+    #: surface most facets are out of contact, so the tails would mostly measure the
+    #: patch's size.
+    nonzero_only: bool = False
+    #: Surface metrics: each region is a surface (e.g. a kneemesh face set) whose
+    #: per-interface copies, <region>@<other surface>, are plotted separately; their
+    #: values are summed facet by facet first (the copies have the same facets). For
+    #: contact pressure this is the total pressure on the surface, as FEBio Studio
+    #: shows it on the original surface. None regions = every such surface plotted.
+    sum_copies: bool = False
     #: "pressure" (the result's pressure unit), "1" (dimensionless), or a literal unit.
-    #: Inferred from the variable name when it contains "stress" or "strain".
+    #: Inferred when the variable name contains "stress", "pressure" or "strain".
     unit: str | None = None
 
     @model_validator(mode="after")
-    def _unit_known(self) -> PrincipalMetric:
-        if self.unit is None and "stress" not in self.variable and "strain" not in self.variable:
+    def _consistent(self) -> FieldMetric:
+        if self.sum_copies and self.location != "surface":
+            raise ValueError("sum_copies is for surface metrics (location: surface)")
+        if self.unit is None and self._kind is None:
             raise ValueError(f"set `unit` for plot variable {self.variable!r} (it can't be inferred)")
+        if self.measure == "effective":
+            if self.statistic != "max":
+                raise ValueError("an effective value is >= 0: only its upper tail (statistic: max) is meaningful")
+            if self._kind not in ("stress", "strain"):
+                raise ValueError(f"effective value of {self.variable!r}: needs a stress or strain variable")
         return self
+
+    @property
+    def _kind(self) -> Literal["stress", "strain"] | None:
+        return tensor_kind(self.variable)
 
     @property
     def name(self) -> str:
         tail = self.statistic if self.percentile is None else f"{self.statistic}_p{self.percentile:g}"
-        return f"{tail}_principal_{self.principal}_{self.variable.replace(' ', '_')}"
+        measure = "" if self.measure == "value" else f"_{self.measure}"
+        return f"{tail}{measure}_{self.variable.replace(' ', '_')}"
 
-    def reduce(self, values: np.ndarray) -> float:
+    def measure_of(self, data: np.ndarray) -> np.ndarray:
+        """(n, 6) symmetric tensors (FEBio order) or (n,) / (n, 1) scalars -> (n,)"""
+        if self.measure == "value":
+            values = np.asarray(data, dtype=float)
+            if values.ndim == 2 and values.shape[1] == 1:
+                values = values[:, 0]
+            if values.ndim != 1:
+                raise ValueError(f"{self.variable!r} is not a scalar (shape {values.shape}): use a tensor measure")
+            return values
+        if self.measure == "effective":
+            return effective_values(data, "stress" if self._kind == "stress" else "strain")
+        return principal_values(data)[:, int(self.measure[-1]) - 1]
+
+    def reduce(self, values: np.ndarray) -> float | None:
+        if len(values) == 0:
+            return None
         if self.percentile is None:
             return float(values.max() if self.statistic == "max" else values.min())
         q = self.percentile if self.statistic == "max" else 100.0 - self.percentile
         return float(np.percentile(values, q))
 
     def unit_for(self, units: UnitSystem) -> str:
-        unit = self.unit or ("pressure" if "stress" in self.variable else "1")
+        unit = self.unit or ("pressure" if self._kind == "stress" else "1")
         return units.pressure if unit == "pressure" else unit
 
 
-_TAILS: tuple[tuple[Literal[1, 2, 3], Literal["max", "min"]], ...] = ((1, "max"), (3, "min"))
+_TAILS: tuple[tuple[Measure, Literal["max", "min"]], ...] = (("principal_1", "max"), ("principal_3", "min"))
 DEFAULT_METRICS = [
-    PrincipalMetric(variable=variable, principal=principal, statistic=statistic, percentile=q, assess=q is not None)
+    FieldMetric(variable=variable, measure=measure, statistic=statistic, percentile=q, assess=q is not None)
     for variable in ("stress", "Lagrange strain")
-    for principal, statistic in _TAILS
+    for measure, statistic in _TAILS
     for q in (None, 99.0, 95.0)
 ]
 
@@ -133,16 +196,16 @@ class MeshConvergenceParams(BioSimModel):
     levels: dict[str, dict[str, JsonValue]] = Field(min_length=2)
     #: The level whose mesh the study uses; judged against the next finer level.
     production_level: str | None = None
-    metrics: list[PrincipalMetric] = Field(default_factory=lambda: list(DEFAULT_METRICS), min_length=1)
-    #: FEBio domains (kneemesh structure names) to assess; None = every domain the
-    #: variable is plotted on.
+    metrics: list[FieldMetric] = Field(default_factory=lambda: list(DEFAULT_METRICS), min_length=1)
+    #: FEBio domains (kneemesh structure names) of element metrics without their own
+    #: `regions`; None = every domain the variable is plotted on.
     regions: list[str] | None = None
     #: Analysis times to compare at (must points); None = each run's final state.
     times: list[float] | None = None
     #: Measure only what happens after this analysis time, e.g. the start of the load
     #: step when earlier steps only initialize the model (distraction, positioning):
-    #: each element's tensor at this time is subtracted before principal values are
-    #: taken. None = absolute values.
+    #: each item's value at this time is subtracted before the measure is taken.
+    #: None = absolute values.
     baseline_time: float | None = None
     time_tolerance: float = 1e-6
     #: Max relative change to the next finer level.
@@ -158,17 +221,6 @@ class MeshConvergenceParams(BioSimModel):
         if self.baseline_time is not None and self.times is not None and min(self.times) <= self.baseline_time:
             raise ValueError(f"times {self.times} must all be after baseline_time {self.baseline_time}")
         return self
-
-
-def principal_values(tensors: np.ndarray) -> np.ndarray:
-    """(n, 6) symmetric tensors in FEBio order xx, yy, zz, xy, yz, xz ->
-    (n, 3) principal values, largest first."""
-    t = np.asarray(tensors, dtype=float)
-    if t.ndim != 2 or t.shape[1] != 6:
-        raise ValueError(f"expected symmetric tensors of shape (n, 6), got {t.shape}")
-    xx, yy, zz, xy, yz, xz = t.T
-    m = np.stack([np.stack([xx, xy, xz], -1), np.stack([xy, yy, yz], -1), np.stack([xz, yz, zz], -1)], -2)
-    return np.linalg.eigvalsh(m)[:, ::-1]
 
 
 def _select_states(states: h5py.Group, times: list[float] | None, tol: float) -> list[tuple[str, str, float]]:
@@ -188,64 +240,119 @@ def _select_states(states: h5py.Group, times: list[float] | None, tol: float) ->
     return picked
 
 
-def _included(h5: h5py.File, p: MeshConvergenceParams) -> dict[str, np.ndarray]:
-    """Element masks (True = use) of the horn-exclusion regions, from the result's mesh."""
+def _included(h5: h5py.File, p: MeshConvergenceParams) -> tuple[dict[str, np.ndarray], dict[str, set[int]]]:
+    """Horn exclusion, from the result's mesh: element masks (True = use) of the
+    horn-exclusion domains, and the nodes of their included elements (a surface facet
+    of such a domain is used when all its nodes are)."""
     if p.horn_exclusion is None:
-        return {}
+        return {}, {}
     mesh = h5.get("meshes/0")
     if not isinstance(mesh, h5py.Group):
         raise TypeError("horn_exclusion needs the result's mesh (meshes/0)")
     nodes = np.asarray(mesh["nodes"])
     points = np.column_stack([nodes["x"], nodes["y"], nodes["z"]]).astype(float)
-    masks = {}
+    masks, kept_nodes = {}, {}
     for region in p.horn_exclusion.regions:
         domain = mesh.get(f"domains/{region}")
         if not isinstance(domain, h5py.Dataset):
             raise KeyError(f"horn_exclusion: no domain {region!r} in the result")
         if domain.shape[1] - 1 not in (8, 20, 27):  # columns: element id + nodes
             raise ValueError(f"horn_exclusion: {region!r} is not a hex mesh ({domain.shape[1] - 1} nodes per element)")
-        corners = np.asarray(domain[:, 1:9], dtype=np.int64)  # [element id, 0-based node indices...]
-        masks[region] = ~near_horns(points, corners, p.horn_exclusion.fraction)
-    return masks
+        connectivity = np.asarray(domain[:, 1:], dtype=np.int64)  # [element id, 0-based node indices...]
+        masks[region] = ~near_horns(points, connectivity[:, :8], p.horn_exclusion.fraction)
+        kept_nodes[region] = set(connectivity[masks[region]].ravel().tolist())
+    return masks, kept_nodes
 
 
-def principal_extremes(h5: h5py.File, p: MeshConvergenceParams) -> list[dict[str, Any]]:
+def _surface_mask(h5: h5py.File, surface: str, nodes: set[int]) -> np.ndarray:
+    """Facets of `surface` (True = use) whose nodes are all in `nodes`."""
+    facets = h5.get(f"meshes/0/surfaces/{surface}")
+    if not isinstance(facets, h5py.Dataset):
+        raise KeyError(f"horn_exclusion: no surface {surface!r} in the result's mesh")
+    rows = np.asarray(facets, dtype=np.int64)  # [facet id, n nodes, 0-based node indices...]
+    return np.array([all(int(n) in nodes for n in row[2 : 2 + row[1]]) for row in rows], dtype=bool)
+
+
+def field_extremes(h5: h5py.File, p: MeshConvergenceParams) -> list[dict[str, Any]]:
     """One row per (time point, metric, region) of one result file."""
     states = h5.get("states")
     if not isinstance(states, h5py.Group):
         raise TypeError("the result has no `states` group (not a pyfebio HDF5 result?)")
-    included = _included(h5, p)
+    element_masks, kept_nodes = _included(h5, p)
+    surface_masks: dict[str, np.ndarray] = {}
+
+    def mask(metric: FieldMetric, region: str, facets_of: str) -> np.ndarray | None:
+        if metric.location == "element":
+            return element_masks.get(region)
+        owner = next((d for d in kept_nodes if region.startswith(f"{d}_")), None)  # surfaces are <structure>_<face set>
+        if owner is None:
+            return None
+        if facets_of not in surface_masks:
+            surface_masks[facets_of] = _surface_mask(h5, facets_of, kept_nodes[owner])
+        return surface_masks[facets_of]
+
     base_key = None
     if p.baseline_time is not None:
         [(_, base_key, _)] = _select_states(states, [p.baseline_time], p.time_tolerance)
 
-    def tensors(key: str, variable: str, region: str) -> np.ndarray:
-        group = states.get(f"{key}/element_data/{variable}")
+    def plotted(key: str, metric: FieldMetric) -> h5py.Group:
+        group = states.get(f"{key}/{metric.location}_data/{metric.variable}")
         if not isinstance(group, h5py.Group):
-            raise KeyError(f"plot variable {variable!r} is not in the result at state {key}: add it to febio.model.plot_variables")
-        ds = group.get(region)
-        if not isinstance(ds, h5py.Dataset):
-            raise KeyError(f"{variable!r} has no data for domain {region!r} at state {key} (has {sorted(group)})")
-        return np.asarray(ds)
+            raise KeyError(
+                f"{metric.location} plot variable {metric.variable!r} is not in the result at state {key}: add it to febio.model.plot_variables"
+            )
+        return group
+
+    def sources(key: str, metric: FieldMetric, region: str) -> list[str]:
+        """The plotted surfaces/domains whose data make up `region`."""
+        if not metric.sum_copies:
+            return [region]
+        names = sorted(n for n in map(str, plotted(key, metric)) if n.startswith(f"{region}@"))
+        if not names:
+            raise KeyError(f"{metric.variable!r}: no per-interface copies {region}@... at state {key} (has {sorted(plotted(key, metric))})")
+        surfaces = h5.get("meshes/0/surfaces")
+        if isinstance(surfaces, h5py.Group) and all(n in surfaces for n in names):
+            first = np.asarray(surfaces[names[0]])[:, 1:]  # [facet id, n nodes, nodes...]
+            if any(not np.array_equal(np.asarray(surfaces[n])[:, 1:], first) for n in names[1:]):
+                raise ValueError(f"sum_copies: the copies of {region!r} do not have the same facets: {names}")
+        return names
+
+    def data(key: str, metric: FieldMetric, names: list[str]) -> np.ndarray:
+        group = plotted(key, metric)
+        out = []
+        for name in names:
+            ds = group.get(name)
+            if not isinstance(ds, h5py.Dataset):
+                raise KeyError(f"{metric.variable!r} has no data for {metric.location} {name!r} at state {key} (has {sorted(group)})")
+            out.append(np.asarray(ds, dtype=float))
+        return np.sum(out, axis=0)
+
+    def default_regions(key: str, metric: FieldMetric) -> list[str]:
+        if metric.location == "element" and p.regions:
+            return p.regions
+        names = sorted(plotted(key, metric))
+        return sorted({n.split("@")[0] for n in names if "@" in n}) if metric.sum_copies else names
 
     rows = []
     for time_point, key, time in _select_states(states, p.times, p.time_tolerance):
         if key == base_key:
             raise ValueError(f"time point {time_point} is the baseline state itself")
         for metric in p.metrics:
-            group = states.get(f"{key}/element_data/{metric.variable}")
-            if not isinstance(group, h5py.Group):
-                raise KeyError(f"plot variable {metric.variable!r} is not in the result: add it to febio.model.plot_variables")
-            for region in p.regions or sorted(group):
-                t = tensors(key, metric.variable, region)
+            for region in metric.regions or default_regions(key, metric):
+                names = sources(key, metric, region)
+                d = data(key, metric, names)
+                use = np.ones(len(d), dtype=bool)
+                if metric.nonzero_only:
+                    use &= np.any(d.reshape(len(d), -1) != 0, axis=1)
                 if base_key is not None:
-                    t = t - tensors(base_key, metric.variable, region)
-                values = principal_values(t)[:, metric.principal - 1]
-                n_elements = len(values)
-                if region in included:
-                    if len(included[region]) != n_elements:
-                        raise ValueError(f"{region}: {n_elements} {metric.variable!r} values for {len(included[region])} elements")
-                    values = values[included[region]]
+                    d = d - data(base_key, metric, names)
+                values = metric.measure_of(d)
+                n_total = len(values)
+                if (m := mask(metric, region, names[0])) is not None:
+                    if len(m) != n_total:
+                        raise ValueError(f"{region}: {n_total} {metric.variable!r} values for {len(m)} items in the mesh")
+                    use &= m
+                values = values[use]
                 rows.append(
                     {
                         "time_point": time_point,
@@ -254,13 +361,15 @@ def principal_extremes(h5: h5py.File, p: MeshConvergenceParams) -> list[dict[str
                         "baseline_time": p.baseline_time,
                         "metric": metric.name,
                         "variable": metric.variable,
-                        "principal": metric.principal,
+                        "measure": metric.measure,
+                        "location": metric.location,
                         "statistic": metric.statistic,
                         "percentile": metric.percentile,
                         "assessed": metric.assess,
                         "region": region,
-                        "n_elements": n_elements,
+                        "n_elements": n_total,
                         "n_items": len(values),
+                        "sources": names,
                         "value": metric.reduce(values),
                     }
                 )
@@ -349,12 +458,12 @@ def mesh_convergence(
             if not isinstance(meta, SimulationResultMeta):
                 raise TypeError(f"level {level}: expected a simulation_result artifact, got kind={meta.kind!r}")
             with h5py.File(act.use(result, role=f"result:{level}")) as f:
-                rows = principal_extremes(f, p)
+                rows = field_extremes(f, p)
             units = {m.name: m.unit_for(meta.units) for m in p.metrics}
             for r in rows:
                 r.update(level=level, level_index=i, unit=units[r["metric"]], solver_converged=meta.converged)
             frames.append(pl.DataFrame(rows, infer_schema_length=None))
-            n_elements = {r["region"]: r["n_elements"] for r in rows}
+            n_elements = {r["region"]: r["n_elements"] for r in rows if r["location"] == "element"}
             levels.append(
                 {
                     "level": level,

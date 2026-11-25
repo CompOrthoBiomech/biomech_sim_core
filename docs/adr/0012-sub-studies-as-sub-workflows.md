@@ -136,6 +136,15 @@ validation evidence. A V&V40 matrix would also have to span studies.
   carries the (unconverged) relaxed part. In knee_contact, the cartilage
   1st-principal stress increments (up to ~2 MPa, against absolute tension of
   0.05-0.3 MPa) are mostly that.
+- Better still, start from geometry without overlap. knee_contact now uses kneemesh
+  >= 0.2.4's B-rep overclosure removal and no distract step. Mesh optimization must
+  then keep boundary nodes on the B-reps: with kneemesh's default `surface_deviation`
+  (0.1 of the local edge) neighbouring meshes overlapped again by up to 0.13 mm; at
+  0.01 they overlap by <= 0.05 mm (0.03 mm at production) with almost the same
+  element quality. The menisci then start the load step unloaded at every level.
+  Meniscal load shares converge (lateral 3.3 / 3.0 / 3.0 %, medial 6.4 / 6.4 / 6.5 %
+  over the three finer levels), and 38 of 40 QoIs change <= 5% between the two finest
+  levels.
 - Every surface that is part of the solution should be refined with the levels,
   including rigid contact surfaces, so the levels scale the bone shells too. In
   knee_contact this was not what limited convergence: refining the shells changed the
@@ -151,6 +160,23 @@ validation evidence. A V&V40 matrix would also have to span studies.
     could land on the wrong domain;
   - surface face lists were also written as HDF5 attributes, which overflow on large
     surfaces.
+- **QoIs follow the tissue model, and contact pressure is one of them** (knee_contact,
+  2026-11-24). For isotropic cartilage the QoIs are effective (von Mises) and 3rd
+  principal stress and strain; for the fibre-reinforced menisci, 1st and 3rd
+  principal. 1st principal tension in isotropic cartilage is small (0.04–0.35 MPa)
+  and was the main reason earlier runs did not converge. Contact pressure is judged on
+  each cartilage surface, measured over the contact patch only (1–13% of a surface's
+  facets are in contact). The per-interface copies (below) are summed facet by facet
+  (`sum_copies`), so it is the total pressure from both the other cartilage and the
+  meniscus, as FEBio Studio shows it. That needs `two_pass`, because tibial cartilage
+  is always the secondary surface. Meniscal surfaces are left out: only 65–80 of their
+  facets are in contact at the production mesh, so p99 is one or two facets. Each
+  metric names its own `regions`.
+- **Each contact interface has its own copy of its surfaces**
+  (`<surface>@<other surface>`). FEBio writes a surface to the plot file once, with
+  the contact pressure of only the first interface that uses it. With shared
+  surfaces, the roughly 900 N of femoral–tibial cartilage contact was missing from
+  the plot file, and the femoral cartilage pressure was its meniscus contact.
 
 ## Alternatives considered
 - **A copier study per sub-study:** splits lineage and subjects across study ids (see

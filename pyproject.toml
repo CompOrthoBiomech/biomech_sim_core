@@ -16,12 +16,17 @@ imaging = ["SimpleITK>=2.4", "pynrrd>=1.0"]
 mesh = ["vtk>=9.3", "h5py>=3.11"]
 s3 = ["obstore>=0.4"]
 cli = ["typer>=0.12"]
+# 3-D result viewer / dashboard (biomech_sim_core.dashboard); trame renders on the server.
+dashboard = ["biomech-sim-core[mesh]", "pyyaml>=6", "trame>=3.6", "trame-vtk>=2.8", "trame-vuetify>=2.7"]
 # Tool adapters for the shared workflow steps (biomech_sim_core.steps).
-kneemesh = ["biomech-sim-core[imaging,mesh]", "kneemesh>=0.2.3"]
+kneemesh = ["biomech-sim-core[imaging,mesh]", "kneemesh>=0.2.4"]
 febio = ["pyfebio>=0.3.1", "meshio>=5.3", "h5py>=3.11"]
 # Everything a study repo generated from template/ needs (it adds its own science deps).
 workflow = ["biomech-sim-core[tables,imaging,mesh,kneemesh,febio]", "snakemake>=9", "snakemake-executor-plugin-slurm>=1"]
-all = ["biomech-sim-core[postgres,tables,imaging,mesh,s3,cli,kneemesh,febio]"]
+all = ["biomech-sim-core[postgres,tables,imaging,mesh,s3,cli,kneemesh,febio,dashboard]"]
+
+[project.scripts]
+biomech-sim-viewer = "biomech_sim_core.dashboard.viewer:main"
 
 [dependency-groups]
 # The core dev env installs every extra so all of src/ type-checks and tests run.

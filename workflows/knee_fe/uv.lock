@@ -117,12 +117,13 @@ workflow = [
 requires-dist = [
     { name = "alembic", marker = "extra == 'postgres'", specifier = ">=1.13" },
     { name = "biomech-sim-core", extras = ["imaging", "mesh"], marker = "extra == 'kneemesh'" },
-    { name = "biomech-sim-core", extras = ["postgres", "tables", "imaging", "mesh", "s3", "cli", "kneemesh", "febio"], marker = "extra == 'all'" },
+    { name = "biomech-sim-core", extras = ["mesh"], marker = "extra == 'dashboard'" },
+    { name = "biomech-sim-core", extras = ["postgres", "tables", "imaging", "mesh", "s3", "cli", "kneemesh", "febio", "dashboard"], marker = "extra == 'all'" },
     { name = "biomech-sim-core", extras = ["tables", "imaging", "mesh", "kneemesh", "febio"], marker = "extra == 'workflow'" },
     { name = "deltalake", marker = "extra == 'tables'", specifier = ">=0.22" },
     { name = "h5py", marker = "extra == 'febio'", specifier = ">=3.11" },
     { name = "h5py", marker = "extra == 'mesh'", specifier = ">=3.11" },
-    { name = "kneemesh", marker = "extra == 'kneemesh'", specifier = ">=0.2.3" },
+    { name = "kneemesh", marker = "extra == 'kneemesh'", specifier = ">=0.2.4" },
     { name = "meshio", marker = "extra == 'febio'", specifier = ">=5.3" },
     { name = "obstore", marker = "extra == 's3'", specifier = ">=0.4" },
     { name = "polars", marker = "extra == 'tables'", specifier = ">=1.10" },
@@ -131,14 +132,18 @@ requires-dist = [
     { name = "pydantic-settings", specifier = ">=2.5" },
     { name = "pyfebio", marker = "extra == 'febio'", specifier = ">=0.3.1" },
     { name = "pynrrd", marker = "extra == 'imaging'", specifier = ">=1.0" },
+    { name = "pyyaml", marker = "extra == 'dashboard'", specifier = ">=6" },
     { name = "simpleitk", marker = "extra == 'imaging'", specifier = ">=2.4" },
     { name = "snakemake", marker = "extra == 'workflow'", specifier = ">=9" },
     { name = "snakemake-executor-plugin-slurm", marker = "extra == 'workflow'", specifier = ">=1" },
     { name = "sqlalchemy", marker = "extra == 'postgres'", specifier = ">=2.0" },
+    { name = "trame", marker = "extra == 'dashboard'", specifier = ">=3.6" },
+    { name = "trame-vtk", marker = "extra == 'dashboard'", specifier = ">=2.8" },
+    { name = "trame-vuetify", marker = "extra == 'dashboard'", specifier = ">=2.7" },
     { name = "typer", marker = "extra == 'cli'", specifier = ">=0.12" },
     { name = "vtk", marker = "extra == 'mesh'", specifier = ">=9.3" },
 ]
-provides-extras = ["postgres", "tables", "imaging", "mesh", "s3", "cli", "kneemesh", "febio", "workflow", "all"]
+provides-extras = ["postgres", "tables", "imaging", "mesh", "s3", "cli", "dashboard", "kneemesh", "febio", "workflow", "all"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -848,7 +853,7 @@ requires-dist = [{ name = "biomech-sim-core", extras = ["workflow"], editable = 
 
 [[package]]
 name = "kneemesh"
-version = "0.2.3"
+version = "0.2.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "gmsh" },
@@ -859,9 +864,9 @@ dependencies = [
     { name = "simpleitk" },
     { name = "vtk" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a1/74/798dc7509a9598d625f64a22b5a56a824ecf97f6db47aff66f07a02de216/kneemesh-0.2.3.tar.gz", hash = "sha256:04cdb00d3838e33190d0c2bbe9b5086a05d880ba7f595b6694a52dac5283c533", size = 147175, upload-time = "2026-11-21T02:04:14.533Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/27/9a/a5341e827ec742d1f75cb641a3ab288b3ead02cdd5e76129784a88923959/kneemesh-0.2.4.tar.gz", hash = "sha256:355fc1ef2fb167ed83eaaa8e82f45913b38f6b2797652c09d2dbc99d8bd65545", size = 159091, upload-time = "2026-11-24T19:33:55.753Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/cd/0b/5af9f29c0fdf1d1d6991e6eb8b292cca8ea5d8e4d0ebd546aecc0268ca8a/kneemesh-0.2.3-py3-none-any.whl", hash = "sha256:9f8a7131e8f74f7405030326900c22379157be42da145bd8fd422510ca908216", size = 163537, upload-time = "2026-11-21T02:04:12.876Z" },
+    { url = "https://files.pythonhosted.org/packages/87/94/01c44cf732ba004e32e5fdf2cae18b113871d9b8eb5365fea4de27a8473d/kneemesh-0.2.4-py3-none-any.whl", hash = "sha256:4d8a856bdaae217d7b4ff740713ec5e0e2a962d776ed6a31336e10351890fa0e", size = 176514, upload-time = "2026-11-24T19:33:54.383Z" },
 ]
 
 [[package]]

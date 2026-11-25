@@ -26,9 +26,12 @@ Model (all parameters come from `febio.model` in config/config.yaml):
     femur and tibia bone surfaces; femoral cartilage (primary) against each tibial
     cartilage. kneemesh gives one meniscus `body` set; it is split here into
     superior/inferior by the face normal relative to e3. A bone's `surface` is its
-    whole shell, or the boundary of its solid mesh, wound outward. `pairs` are
-    defined in the compress and load steps; `global_pairs` at model level (all
-    steps; must not overlap initially).
+    whole shell, or the boundary of its solid mesh, wound outward. Each interface has
+    its own copies of its two surfaces, <surface>@<other surface> (also the names in
+    the plot file's surface data). `pairs` (optional) are defined in the compress
+    and load steps; `global_pairs` at model level (all steps; with distraction they
+    must not overlap initially). Each
+    pair's overclosure on the mesh is printed at build time.
   * Grood & Suntay joint coordinate system (as in pyfebio's openknee_elastic
     example): tibia -e3- tibiaGhost -e2- femurGhost -e1- femur, cylindrical joints.
     The femur's e3 translation is driven with ordinary rigid-body BCs/loads (FEBio
@@ -39,7 +42,8 @@ Model (all parameters come from `febio.model` in config/config.yaml):
       can settle to equilibrium on the contact surfaces;
     joints - the joint chain, in the steps in `connectors_in` (free elsewhere).
   * Steps (each 1.0 of analysis time; "distract" is skipped when
-    `distraction.enabled` is false):
+    `distraction.enabled` is false, e.g. when kneemesh's B-rep overclosure removal
+    has already moved the structures apart, and the other steps start 1.0 earlier):
       1. "distract", contact off: segmentations overlap slightly, so along e3 the
          tibia is lowered by the largest meniscus/tibia-side overclosure and the
          femur raised by the largest femur-side/meniscus overclosure, each measured
@@ -423,45 +427,59 @@ def build_model(mesh_paths: dict[str, Path], params: dict[str, Any]) -> feb.mode
             model.boundary_.add_bc(feb.boundary.BCRigid(name=f"{name}_{horn}_to_{body}", node_set=f"{name}_{horn}", rb=str(mat_ids[body])))
             dummies.append(body)
 
-    # Contact surfaces and sliding-elastic interfaces. `pairs` are defined in the
-    # compress and load steps (off in distract); `global_pairs` once at model level,
+    # Contact surfaces and sliding-elastic interfaces. `pairs` (optional) are defined in
+    # the compress and load steps (off in distract); `global_pairs` once at model level,
     # active in every step. FEBio only writes contact pressure/gap to the plot file
     # for a step-level interface in the first step that defines it, so the load-step
-    # copies of `pairs` are missing from the plot (reproducer: kc_repro).
+    # copies of `pairs` are missing from the plot (reproducer: kc_repro). Without a
+    # distract step, make every pair global.
+    # Each interface gets its own copy of both surfaces, named <surface>@<other surface>
+    # (e.g. femoral_cartilage_articular_side@medial_tibial_cartilage_articular_side):
+    # FEBio writes a surface to the plot file once, with the contact pressure/gap of
+    # only the first interface that uses it, so a surface shared by several interfaces
+    # would hide the others' contact.
     contact = feb.contact.Contact()
-    added: set[str] = set()
+    step_pairs = [tuple(pair) for pair in params["contact"].get("pairs", [])]
     global_pairs = [tuple(pair) for pair in params["contact"].get("global_pairs", [])]
-    all_pairs = [*params["contact"]["pairs"], *global_pairs]
+    all_pairs = [*step_pairs, *global_pairs]
+    if len(set(all_pairs)) != len(all_pairs):
+        raise ValueError(f"contact: duplicate pairs in {all_pairs}")
     for primary, secondary in all_pairs:
-        for surf in (primary, secondary):
-            if surf not in added:
-                part_name, set_name = _split_surface_name(surf, parts)
-                model.mesh_.add_surface(_surface(surf, parts[part_name], set_name))
-                added.add(surf)
+        for surf, other in ((primary, secondary), (secondary, primary)):
+            part_name, set_name = _split_surface_name(surf, parts)
+            model.mesh_.add_surface(_surface(f"{surf}@{other}", parts[part_name], set_name))
         pair = f"{primary}--{secondary}"
-        model.mesh_.add_surface_pair(feb.mesh.SurfacePair(name=pair, primary=primary, secondary=secondary))
+        model.mesh_.add_surface_pair(feb.mesh.SurfacePair(name=pair, primary=f"{primary}@{secondary}", secondary=f"{secondary}@{primary}"))
         interface = feb.contact.SlidingElastic(name=pair, surface_pair=pair, **params["contact"]["settings"])
         (model.contact_ if (primary, secondary) in global_pairs else contact).add_contact(interface)
 
-    # Optional step 1 distraction along e3, from the overclosure on the mesh.
+    # Overclosure of every contact pair on the mesh (along e3), by which side of the
+    # joint each surface moves with: femur side (femur + attached cartilage), tibia
+    # side, menisci. Always reported; it drives the optional distraction (step 1).
     dist, comp = params["distraction"], params["compression"]
     distract = bool(dist.get("enabled", True))
     menisci = [n for n in parts if n.endswith("meniscus")]
+    side = {n: "femur" for n in ["femur", *bones["femur"].get("attached", [])]}
+    side |= {n: "tibia" for n in ["tibia", *bones["tibia"].get("attached", [])]}
+    side |= {m: "meniscus" for m in menisci}
+    overclosure: dict[tuple[str, str], float] = {}
+    for a, b in all_pairs:
+        (pa, sa), (pb, sb) = _split_surface_name(a, parts), _split_surface_name(b, parts)
+        if (side[pa], side[pb]) in (("tibia", "femur"), ("tibia", "meniscus"), ("meniscus", "femur")):
+            (pa, sa), (pb, sb) = (pb, sb), (pa, sa)  # (upper, lower)
+        overclosure[(a, b)] = _overclosure(parts[pa], sa, parts[pb], sb, up)
+    worst = max(overclosure, key=lambda pair: overclosure[pair])
+    print(f"overclosure on the mesh: max {overclosure[worst]:.3f} mm ({worst[0]} / {worst[1]})")
     lower_tibia = lift_femur = 0.0
     if distract:
-        # Overclosure of every contact pair, by which side of the joint each surface
-        # moves with: femur side (femur + attached cartilage) is raised, tibia side
-        # lowered, menisci stay. A femur-side/tibia-side pair needs the sum of both.
+        # Femur side is raised, tibia side lowered, menisci stay. A femur-side/tibia-side
+        # pair needs the sum of both.
         clearance = float(dist["clearance_mm"])
-        side = {n: "femur" for n in ["femur", *bones["femur"].get("attached", [])]}
-        side |= {n: "tibia" for n in ["tibia", *bones["tibia"].get("attached", [])]}
-        side |= {m: "meniscus" for m in menisci}
         femoral_gap = tibial_gap = through_gap = 0.0
-        for a, b in all_pairs:
-            (pa, sa), (pb, sb) = _split_surface_name(a, parts), _split_surface_name(b, parts)
+        for (a, b), gap in overclosure.items():
+            (pa, _), (pb, _) = _split_surface_name(a, parts), _split_surface_name(b, parts)
             if (side[pa], side[pb]) in (("tibia", "femur"), ("tibia", "meniscus"), ("meniscus", "femur")):
-                (pa, sa), (pb, sb) = (pb, sb), (pa, sa)  # (upper, lower)
-            gap = _overclosure(parts[pa], sa, parts[pb], sb, up)
+                pa, pb = pb, pa  # (upper, lower)
             match side[pa], side[pb]:
                 case "femur", "meniscus":
                     femoral_gap = max(femoral_gap, gap)
@@ -509,7 +527,9 @@ def build_model(mesh_paths: dict[str, Path], params: dict[str, Any]) -> feb.mode
     ]
     curves[4] = must
     for lc in sorted(curves):  # FEBio wants the ids in order
-        points = feb.loaddata.CurvePoints(points=[f"{t:.6g},{v:.6g}" for t, v in curves[lc]])
+        # Without distraction t_compress is 0: drop the repeated time 0.
+        pts = [pt for i, pt in enumerate(curves[lc]) if i == 0 or pt[0] > curves[lc][i - 1][0]]
+        points = feb.loaddata.CurvePoints(points=[f"{t:.6g},{v:.6g}" for t, v in pts])
         if lc == 4:
             model.loaddata_.add_load_curve(feb.loaddata.LoadCurve(id=lc, interpolate="STEP", points=points))
         else:
@@ -603,9 +623,10 @@ def build_model(mesh_paths: dict[str, Path], params: dict[str, Any]) -> feb.mode
 
     held = {"prescribed_translation": 1, "translation": feb.rigid.Value(text=0.0)}
     connectors_in = set(gs["connectors_in"]) if hold_with == "joints" else set()
-    unknown = connectors_in - set(names)
+    unknown = connectors_in - {"distract", "compress", "load"}
     if unknown:
         raise ValueError(f"grood_suntay.connectors_in names unknown steps {sorted(unknown)}; steps are {names}")
+    connectors_in &= set(names)  # a skipped distract step may still be listed
 
     def step_rigid(name: str) -> feb.rigid.Rigid:
         rigid = feb.rigid.Rigid()
@@ -635,7 +656,7 @@ def build_model(mesh_paths: dict[str, Path], params: dict[str, Any]) -> feb.mode
                 id=i + 1,
                 name=name,
                 control=_control(n, 1.0 / n, params["solver"], plot_level),
-                contact=None if name == "distract" else contact,
+                contact=None if name == "distract" or not step_pairs else contact,
                 rigid=step_rigid(name),
             )
         )

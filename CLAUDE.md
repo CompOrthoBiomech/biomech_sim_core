@@ -74,4 +74,6 @@ Read before designing anything: `docs/requirements.md`, `docs/architecture.md`,
   `uv run snakemake -s workflows/mesh_convergence.smk --profile profiles/local`
 - New study repo: `uvx copier copy gh:CompOrthoBiomech/biomech_sim_core <name>`
   (local: `uvx copier copy . /tmp/<name>`; then `uv sync`)
+- 3-D result viewer (trame; `dashboard` extra, ADR-0013): `uv run biomech-sim-viewer workflows/knee_contact`
+  (add `--server --port 8080` to skip opening a browser)
 - Inspect provenance: `uv run python -m biomech_sim_core.catalog.spool show <spool_dir>`

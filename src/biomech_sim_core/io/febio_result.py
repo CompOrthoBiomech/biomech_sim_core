@@ -1,0 +1,316 @@
+"""Read a pyfebio HDF5 result (FEBio .xplt converted by `pyfebio.xplt.to_hdf5`) lazily,
+and build VTK objects from it in memory for viewing (ADR-0010). Requires the `mesh`
+extra.
+
+`FebioResult` (numpy, h5py) parses the mesh once and reads field data only when asked,
+one dataset at a time, so a large result opens quickly and only what is shown is read.
+`FebioScene` (VTK) turns it into one block per domain (`vtkUnstructuredGrid`) and per
+surface (`vtkPolyData`); every block shares one `vtkPoints`, so a new state only
+replaces the points (deformed shape) and the shown arrays.
+
+Layout read (pyfebio):
+
+* `meshes/0/nodes` (id, x, y, z); `meshes/0/domains/<name>` (element id + 0-based
+  nodes; attrs `etype`, `id`); unnamed (shell) domains are `domain<id>` and are named
+  here after the element set with the same id (e.g. `femur`);
+* `meshes/0/surfaces/<name>` (facet id, node count, 0-based nodes);
+* `states/<n>` (attr `time`) with `node_data/<var>/<set>` (all nodes),
+  `element_data/<var>/<domain>` and `surface_data/<var>/<surface>`.
+
+Per-interface surface copies (`<surface>@<other surface>`, see the knee_contact model
+definition) are merged into one block per surface: each variable is the facet-wise
+sum over the copies (each facet is in contact with one interface at a time), and each
+copy is also kept as `<variable>@<other surface>`.
+
+Quadratic surfaces are drawn with their corner nodes only.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Literal, Self
+
+import h5py
+import numpy as np
+
+from ..fields import TENSOR_COMPONENTS, effective_values, principal_values, tensor_kind
+
+Location = Literal["node", "element", "surface"]
+
+#: FEBio plot element type (PLT_ELEM_*) -> (name, VTK cell type, nodes per element).
+_ETYPE = {
+    0: ("hex8", 12, 8),
+    2: ("tet4", 10, 4),
+    3: ("quad4", 9, 4),
+    4: ("tri3", 5, 3),
+    6: ("hex20", 25, 20),
+    7: ("tet10", 24, 10),
+    9: ("hex27", 29, 27),
+    10: ("tri6", 22, 6),
+    11: ("quad8", 23, 8),
+    12: ("quad9", 28, 9),
+}
+#: VTK node order from FEBio's, where they differ: vtk = febio[:, perm]. FEBio's hex27
+#: swaps the face-centre nodes 20-23 relative to VTK (inverse of the model
+#: definition's _TO_FEBIO).
+_FROM_FEBIO = {"hex27": np.argsort([*range(20), 22, 21, 23, 20, 24, 25, 26])}
+
+#: Measures offered per data shape (number of components).
+TENSOR_MEASURES = ("effective", "principal_1", "principal_2", "principal_3", *TENSOR_COMPONENTS)
+VECTOR_MEASURES = ("magnitude", "x", "y", "z")
+
+
+@dataclass(frozen=True)
+class Domain:
+    name: str
+    element_type: str
+    vtk_type: int
+    connectivity: np.ndarray  # (n_elements, nodes per element), 0-based, VTK node order
+    dataset: str  # name in the result (element_data keys)
+    rigid_or_shell: bool
+
+
+@dataclass(frozen=True)
+class Surface:
+    name: str  # the surface (copies merged)
+    facets: np.ndarray  # (n_facets, 3 or 4) corner nodes, 0-based
+    copies: dict[str, str] = field(default_factory=dict)  # dataset name -> other surface ("" = not a copy)
+
+
+@dataclass(frozen=True)
+class Variable:
+    name: str
+    location: Location
+    components: int
+
+    @property
+    def measures(self) -> tuple[str, ...]:
+        if self.components == 6:
+            return TENSOR_MEASURES if tensor_kind(self.name) else TENSOR_MEASURES[1:]
+        if self.components == 3:
+            return VECTOR_MEASURES
+        return ("value",) if self.components == 1 else tuple(str(i) for i in range(self.components))
+
+
+def measure(data: np.ndarray, variable: str, how: str) -> np.ndarray:
+    """(n, k) field data -> (n,) by measure `how` (see `Variable.measures`)."""
+    d = np.asarray(data, dtype=float).reshape(len(data), -1)
+    k = d.shape[1]
+    if k == 6:
+        if how == "effective":
+            kind = tensor_kind(variable)
+            if kind is None:
+                raise ValueError(f"effective value of {variable!r}: needs a stress or strain variable")
+            return effective_values(d, kind)
+        if how.startswith("principal_"):
+            return principal_values(d)[:, int(how[-1]) - 1]
+        return d[:, TENSOR_COMPONENTS.index(how)]
+    if k == 3:
+        return np.linalg.norm(d, axis=1) if how == "magnitude" else d[:, "xyz".index(how)]
+    if k == 1 and how == "value":
+        return d[:, 0]
+    return d[:, int(how)]
+
+
+class FebioResult:
+    """A pyfebio HDF5 result, open for reading. Use as a context manager or `close()`."""
+
+    def __init__(self, path: Path | str) -> None:
+        self.path = Path(path)
+        self._h5 = h5py.File(self.path, "r")
+        try:
+            self._parse()
+        except Exception:
+            self._h5.close()
+            raise
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        self._h5.close()
+
+    def _group(self, path: str) -> h5py.Group:
+        g = self._h5.get(path)
+        if not isinstance(g, h5py.Group):
+            raise KeyError(f"{self.path.name}: no group {path!r} (not a pyfebio HDF5 result?)")
+        return g
+
+    def _parse(self) -> None:
+        mesh = self._group("meshes/0")
+        nodes = np.asarray(mesh["nodes"])
+        self.points = np.column_stack([nodes["x"], nodes["y"], nodes["z"]]).astype(float)
+        set_names = {}
+        if isinstance(sets := mesh.get("elementsets"), h5py.Group):
+            set_names = {int(np.ravel(ds.attrs["id"])[0]): str(name) for name, ds in sets.items() if "id" in ds.attrs}
+        self.domains: dict[str, Domain] = {}
+        for key, ds in self._group("meshes/0/domains").items():
+            etype = int(np.ravel(ds.attrs["etype"])[0])
+            if etype not in _ETYPE:
+                raise ValueError(f"domain {key!r}: FEBio element type {etype} is not supported for viewing")
+            name, vtk_type, n = _ETYPE[etype]
+            conn = np.asarray(ds[:, 1 : 1 + n], dtype=np.int64)
+            if (perm := _FROM_FEBIO.get(name)) is not None:
+                conn = conn[:, perm]
+            label = str(key)
+            if re.fullmatch(r"domain\d+", label) and "id" in ds.attrs:
+                label = set_names.get(int(np.ravel(ds.attrs["id"])[0]), label)
+            self.domains[label] = Domain(label, name, vtk_type, conn, str(key), name in ("tri3", "tri6", "quad4", "quad8", "quad9"))
+        self.surfaces: dict[str, Surface] = {}
+        if isinstance(surfaces := mesh.get("surfaces"), h5py.Group):
+            groups: dict[str, dict[str, str]] = {}
+            for key in surfaces:
+                base, _, other = str(key).partition("@")
+                groups.setdefault(base, {})[str(key)] = other
+            for base, copies in sorted(groups.items()):
+                first = np.asarray(surfaces[next(iter(copies))])
+                corners = 4 if int(first[:, 1].max()) in (4, 8, 9) else 3
+                for name in copies:
+                    if not np.array_equal(np.asarray(surfaces[name])[:, 1:], first[:, 1:]):
+                        raise ValueError(f"surface copies of {base!r} do not have the same facets: {sorted(copies)}")
+                self.surfaces[base] = Surface(base, first[:, 2 : 2 + corners].astype(np.int64), copies)
+        states = self._group("states")
+        self._state_keys = sorted((str(k) for k in states), key=int)
+        self.times = [float(np.ravel(states[k].attrs.get("time", [np.nan]))[0]) for k in self._state_keys]
+
+    @property
+    def n_states(self) -> int:
+        return len(self._state_keys)
+
+    def _state(self, index: int) -> h5py.Group:
+        return self._group(f"states/{self._state_keys[index]}")
+
+    def variables(self, index: int = -1) -> list[Variable]:
+        """The plot variables in a state (default: the last), by location."""
+        out = []
+        state = self._state(index)
+        for location in ("node", "element", "surface"):
+            group = state.get(f"{location}_data")
+            if not isinstance(group, h5py.Group):
+                continue
+            for name, sets in group.items():
+                first = next(iter(sets.values()), None) if isinstance(sets, h5py.Group) else None
+                if isinstance(first, h5py.Dataset):
+                    out.append(Variable(str(name), location, int(np.prod(first.shape[1:])) if first.ndim > 1 else 1))
+        return out
+
+    def node_data(self, index: int, variable: str) -> np.ndarray | None:
+        """(n_nodes, k) node data, or None if not plotted. pyfebio stores it under one
+        node set's name, but it covers every node."""
+        group = self._state(index).get(f"node_data/{variable}")
+        if not isinstance(group, h5py.Group):
+            return None
+        for ds in group.values():
+            if isinstance(ds, h5py.Dataset) and ds.shape[0] == len(self.points):
+                return np.asarray(ds, dtype=float)
+        return None
+
+    def displaced_points(self, index: int) -> np.ndarray:
+        u = self.node_data(index, "displacement")
+        return self.points if u is None else self.points + u
+
+    def element_data(self, index: int, variable: str, how: str) -> dict[str, np.ndarray]:
+        """Domain -> (n_elements,) measure of `variable`, for the domains it is plotted on."""
+        group = self._state(index).get(f"element_data/{variable}")
+        if not isinstance(group, h5py.Group):
+            return {}
+        return {
+            name: measure(np.asarray(ds), variable, how) for name, d in self.domains.items() if isinstance(ds := group.get(d.dataset), h5py.Dataset)
+        }
+
+    def surface_data(self, index: int, variable: str, how: str) -> dict[str, dict[str, np.ndarray]]:
+        """Surface -> {"": facet-wise sum over its copies, other surface: that copy}
+        (a surface without copies has only ""), for the surfaces it is plotted on."""
+        group = self._state(index).get(f"surface_data/{variable}")
+        if not isinstance(group, h5py.Group):
+            return {}
+        out = {}
+        for name, s in self.surfaces.items():
+            raw = {other: np.asarray(ds, dtype=float) for key, other in s.copies.items() if isinstance(ds := group.get(key), h5py.Dataset)}
+            if not raw:
+                continue
+            values = {"": measure(np.sum(list(raw.values()), axis=0), variable, how)}
+            if any(other for other in raw):  # copies: also each one on its own
+                values |= {other: measure(v, variable, how) for other, v in raw.items()}
+            out[name] = values
+        return out
+
+
+class FebioScene:
+    """VTK blocks of a `FebioResult`: `domains` (vtkUnstructuredGrid) and `surfaces`
+    (vtkPolyData), sharing one vtkPoints. `set_state` moves the points; `color_by`
+    attaches one measure of one variable as cell data (array name `field`)."""
+
+    ARRAY = "field"
+
+    def __init__(self, result: FebioResult) -> None:
+        import vtk
+        from vtkmodules.util import numpy_support as ns
+
+        self._vtk, self._ns = vtk, ns
+        self.result = result
+        self.points = vtk.vtkPoints()
+        self.points.SetData(ns.numpy_to_vtk(result.points.copy(), deep=True))
+        self.domains: dict[str, vtk.vtkUnstructuredGrid] = {}
+        for name, d in result.domains.items():
+            grid = vtk.vtkUnstructuredGrid()
+            grid.SetPoints(self.points)
+            grid.SetCells(d.vtk_type, self._cells(d.connectivity))
+            self.domains[name] = grid
+        self.surfaces: dict[str, vtk.vtkPolyData] = {}
+        for name, s in result.surfaces.items():
+            poly = vtk.vtkPolyData()
+            poly.SetPoints(self.points)
+            poly.SetPolys(self._cells(s.facets))
+            self.surfaces[name] = poly
+
+    def _cells(self, conn: np.ndarray):
+        n, k = conn.shape
+        offsets = self._ns.numpy_to_vtkIdTypeArray(np.arange(0, (n + 1) * k, k, dtype=np.int64), deep=True)
+        ids = self._ns.numpy_to_vtkIdTypeArray(np.ascontiguousarray(conn.ravel(), dtype=np.int64), deep=True)
+        cells = self._vtk.vtkCellArray()
+        cells.SetData(offsets, ids)
+        return cells
+
+    def set_state(self, index: int, deformed: bool = True) -> None:
+        xyz = self.result.displaced_points(index) if deformed else self.result.points
+        self.points.SetData(self._ns.numpy_to_vtk(np.ascontiguousarray(xyz, dtype=float), deep=True))
+        self.points.Modified()
+
+    def color_by(self, index: int, variable: Variable | None, how: str, copy: str = "") -> dict[str, np.ndarray]:
+        """Attach the field (array `field`) to every block that has it; the others lose
+        theirs. Element and surface variables are cell data; node variables point data
+        (one array shared by every block). `copy` selects one interface's copy of a
+        surface variable ("" = the sum). Returns block name -> values (node variables:
+        {"nodes": values}), e.g. for the colour range."""
+        values: dict[str, np.ndarray] = {}
+        point_array = None
+        if variable is not None and variable.location == "element":
+            values = self.result.element_data(index, variable.name, how)
+        elif variable is not None and variable.location == "surface":
+            values = {name: v[copy] for name, v in self.result.surface_data(index, variable.name, how).items() if copy in v}
+        elif variable is not None and variable.location == "node":
+            data = self.result.node_data(index, variable.name)
+            if data is not None:
+                values = {"nodes": measure(data, variable.name, how)}
+                point_array = self._array(values["nodes"])
+        for blocks in (self.domains, self.surfaces):
+            for name, block in blocks.items():
+                block.GetCellData().RemoveArray(self.ARRAY)
+                block.GetPointData().RemoveArray(self.ARRAY)
+                if point_array is not None:
+                    block.GetPointData().AddArray(point_array)
+                elif name in values:
+                    block.GetCellData().AddArray(self._array(values[name]))
+                block.Modified()
+        return values
+
+    def _array(self, values: np.ndarray):
+        arr = self._ns.numpy_to_vtk(np.ascontiguousarray(values, dtype=float), deep=True)
+        arr.SetName(self.ARRAY)
+        return arr

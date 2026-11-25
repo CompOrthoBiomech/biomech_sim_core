@@ -25,6 +25,14 @@ class LocalBlobStore:
         algo, hexd = digest.split(":", 1)
         return self.root / algo / hexd[:2] / hexd[2:4] / hexd
 
+    def local_path(self, digest: str) -> Path:
+        """The blob's file in the store, for reading in place (read-only; never write
+        to it). Raises FileNotFoundError when the blob is not stored (e.g. evicted)."""
+        path = self._path(digest)
+        if not path.is_file():
+            raise FileNotFoundError(f"blob {digest} is not in {self.root}")
+        return path
+
     def put_file(self, path: Path) -> tuple[str, int]:
         path = Path(path)
         digest, size = hash_file(path)

@@ -26,6 +26,8 @@
   3. `.vtkhdf` - visualisation (ParaView, trame), built **from the HDF5**, with
      surface variables placed on per-surface blocks (matches kneemesh's
      `surfaces` block layout), not from FEBio's VTK export.
+     *Amended by ADR-0013:* not stored per run. The viewer builds the VTK objects
+     from the HDF5 in memory; a `.vtkhdf` is an on-request export.
 - **xplt eviction gate:** an `.xplt` is evictable only when a `qc` activity has
   verified the HDF5 against it: same number of states and times; every dictionary
   variable present for every domain/surface/nodeset; no unsupported sections

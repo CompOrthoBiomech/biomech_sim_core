@@ -71,8 +71,7 @@ subjects:
 kneemesh:
   brep:
     # level: surface offset from the label boundary (mm; < 0 shrinks it inside). 0.0
-    # takes the boundary itself: the FE model's distraction step resolves the
-    # overclosure between neighbouring segmentations, so the surfaces aren't shrunk.
+    # takes the boundary itself; `overclosure` then moves overlapping structures apart.
 {%- if (et.lateral_meniscus[:3] == "hex") == (et.medial_meniscus[:3] == "hex") %}
     meniscus: {{ meniscus_brep("lateral_meniscus") }}{% if (et.lateral_meniscus[:3] == "hex") %}   # -0.2 breaks the lateral meniscus hex blocks{% endif %}
 {%- else %}
@@ -88,6 +87,10 @@ kneemesh:
     femoral_cartilage: {{ cartilage_brep("femoral_cartilage") }}
     femur: {shaft_cut_fraction: 0.4}
     tibia: {shaft_cut_fraction: 0.3}
+    # kneemesh >= 0.2.4: after building every structure, move overlapping ones apart
+    # (cartilage kept in place, then menisci, then bones), leaving `clearance` mm.
+    # The FE model then starts touching, without a distraction step.
+    overclosure: {enabled: true, clearance: 0.0}
   mesh:
     element_type: {{ soft_tissue_element_type }}
 {%- if differ %}
@@ -100,14 +103,18 @@ kneemesh:
     # max_size: 1.0 mm tetrahedra, about the hexahedral sizes (kneemesh's default
     # scales with each structure's bounding box: coarse for the menisci).
 {%- endif %}
-    meniscus: {transverse_size: 1.0, circumferential_size: 1.0, optimize: true{{ ", max_size: 1.0" if any_tet }}}
+    # surface_deviation: how far optimize may move boundary nodes off their tangent
+    # planes (fraction of the local edge; kneemesh default 0.1). 0.01 keeps the meshes
+    # on the overclosure-free B-reps: at 0.1 neighbouring meshes overlapped by up to
+    # 0.13 mm, at 0.01 by 0.02 mm (< contact gaptol), with almost the same quality.
+    meniscus: {transverse_size: 1.0, circumferential_size: 1.0, optimize: true, surface_deviation: 0.01{{ ", max_size: 1.0" if any_tet }}}
     # quad_algorithm: frontal_delaunay is deterministic (bit-identical meshes on re-runs).
     # quasi_structured aligns quads with the knee's typical motion directions but is
     # NOT reproducible: gmsh's algorithm moves nodes run to run (along the surface by up
     # to ~0.6 of an edge after optimization; off-surface < 0.06 of an edge). Opt in only
     # deliberately, and note it in the study's methods.
-    cartilage: {element_size: 1.0, elements_through: 4, optimize: true, quad_algorithm: frontal_delaunay{{ ", max_size: 1.0" if any_tet }}}
-    femoral_cartilage: {element_size: 1.0, elements_through: 4, optimize: true, quad_algorithm: frontal_delaunay}
+    cartilage: {element_size: 1.0, elements_through: 4, optimize: true, surface_deviation: 0.01, quad_algorithm: frontal_delaunay{{ ", max_size: 1.0" if any_tet }}}
+    femoral_cartilage: {element_size: 1.0, elements_through: 4, optimize: true, surface_deviation: 0.01, quad_algorithm: frontal_delaunay}
     # Bones (rigid in the FE model): tri3/tri6/quad4/quad8 shells, or tet4/tet10 solids
     # (a tetrahedral bone is ~10^5 elements, and rigid either way).
     femur: {element_type: {{ femur_element_type }}}
@@ -167,9 +174,11 @@ febio:
       # 0; in other steps those DoFs are free so the knee settles to equilibrium.
       connectors_in: [distract, compress, load]
     # Loading along -e3 (compression):
-    #   step 2 (displacement control): femur moved along e3 to `displacement_mm` past
-    #     its original pose relative to the tibia (0 = original pose);
-    #   step 3 (load control): femur displacement released, compressive rigid force
+    #   compress (displacement control): femur moved along e3 to `displacement_mm` past
+    #     its original pose relative to the tibia (0 = original pose: with overclosure
+    #     removed the surfaces already touch, so compress only holds the femur while
+    #     contact engages);
+    #   load (load control): femur displacement released, compressive rigid force
     #     along -e3 ramped 0 -> `force_N`.
     compression:
       displacement_mm: 0.0
@@ -181,14 +190,18 @@ febio:
     horn_attachment:
       horns: [anterior_horn, posterior_horn]
     # Sliding-elastic contact, augmented Lagrangian (settings from pyfebio's Open Knee
-    # example). Primary is listed first. `pairs` are active in compress and load. Meniscus "superior"/"inferior" are its non-horn
+    # example). Primary is listed first. Meniscus "superior"/"inferior" are its non-horn
     # faces split by normal direction relative to e3 (kneemesh gives one "body" set).
     # Bone "surface" is the whole rigid shell, or the boundary of a tet bone (wound outward).
     contact:
       # Augmented Lagrangian on the gap only: augment until the largest gap is <= gaptol
       # (mm); tolerance: 0 disables the relative (Lagrange multiplier norm) test.
       settings: {laugon: AUGLAG, penalty: 10.0, gaptol: 0.05, tolerance: 0, two_pass: 1, search_radius: 2.0, symmetric_stiffness: 0, fric_coeff: 0.0}
-      pairs:
+      # Defined once at model level, active in every step, and plotted in every step
+      # (FEBio plots a step-level interface's contact data only in the first step
+      # defining it). Step-level `pairs` (compress and load only) are needed only with
+      # a distract step, for pairs that overlap at the start.
+      global_pairs:
         # meniscus - cartilage
         - [lateral_meniscus_superior, femoral_cartilage_articular_side]
         - [medial_meniscus_superior, femoral_cartilage_articular_side]
@@ -197,28 +210,23 @@ febio:
         # cartilage - cartilage
         - [femoral_cartilage_articular_side, lateral_tibial_cartilage_articular_side]
         - [femoral_cartilage_articular_side, medial_tibial_cartilage_articular_side]
-        # meniscus - bone: these overlap at the start, so they can't be global (lateral
-        # 0.495 mm at the production mesh; medial 0.160 mm at 0.5 mm cartilage/meniscus
-        # elements, where the finer meniscus dips into the rigid tibia shell)
+        # meniscus - bone
         - [lateral_meniscus_inferior, tibia_surface]
         - [medial_meniscus_inferior, tibia_surface]
-      # Defined once at model level and active in every step, including distract, so
-      # they must not overlap at the start (checked). FEBio plots contact data for a
-      # step-level interface only in the first step defining it; these are plotted in
-      # every step.
-      global_pairs:
         - [lateral_meniscus_superior, femur_surface]
         - [medial_meniscus_superior, femur_surface]
     # Step 1 ("distract", contact off): along e3 the tibia is lowered and the femur
     # raised by the overclosure of the contact pairs measured on the mesh + clearance_mm
     # (femur-side/meniscus pairs set the femur lift, meniscus/tibia-side pairs the tibia
     # drop; femoral/tibial cartilage pairs need their sum); dummy horn bodies stay
-    # fixed. enabled: false skips the step.
-    distraction: {enabled: true, clearance_mm: 0.0}
+    # fixed. enabled: false skips the step; kneemesh's overclosure removal makes it
+    # unnecessary (with it, global pairs must not overlap at the start: checked).
+    distraction: {enabled: false, clearance_mm: 0.0}
     # Each step spans 1.0 of analysis time with `time_steps` evenly spaced must points
     # (dtmax = the spacing). A step's plot_level overrides solver.plot_level. Only the
     # load step is of interest: PLOT_NEVER before it, then its must points, so the plot
-    # file holds t = 2.0 (FEBio writes the load step's start state), 2.1, ..., 3.0.
+    # file holds the load step's start state and its must points: without distract
+    # t = 1.0, 1.1, ..., 2.0 (with distract, 2.0, ..., 3.0).
     steps:
       distract: {time_steps: 5, plot_level: PLOT_NEVER}
       compress: {time_steps: 10, plot_level: PLOT_NEVER}
