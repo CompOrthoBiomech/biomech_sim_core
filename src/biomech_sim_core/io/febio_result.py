@@ -30,10 +30,13 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal, Self
+from typing import TYPE_CHECKING, Literal, Self
 
 import h5py
 import numpy as np
+
+if TYPE_CHECKING:
+    import vtk
 
 from ..fields import TENSOR_COMPONENTS, effective_values, principal_values, tensor_kind
 
@@ -244,7 +247,8 @@ class FebioResult:
 class FebioScene:
     """VTK blocks of a `FebioResult`: `domains` (vtkUnstructuredGrid) and `surfaces`
     (vtkPolyData), sharing one vtkPoints. `set_state` moves the points; `color_by`
-    attaches one measure of one variable as cell data (array name `field`)."""
+    attaches one measure of one variable (array name `field`), as cell data or averaged
+    to the nodes."""
 
     ARRAY = "field"
 
@@ -268,6 +272,8 @@ class FebioScene:
             poly.SetPoints(self.points)
             poly.SetPolys(self._cells(s.facets))
             self.surfaces[name] = poly
+        #: block -> its nodes (every block holds all points; these are the ones it uses)
+        self.block_nodes = {key: np.unique(self.connectivity(key)) for key in self.blocks()}
 
     def _cells(self, conn: np.ndarray):
         n, k = conn.shape
@@ -282,35 +288,62 @@ class FebioScene:
         self.points.SetData(self._ns.numpy_to_vtk(np.ascontiguousarray(xyz, dtype=float), deep=True))
         self.points.Modified()
 
-    def color_by(self, index: int, variable: Variable | None, how: str, copy: str = "") -> dict[str, np.ndarray]:
+    def color_by(self, index: int, variable: Variable | None, how: str, copy: str = "", smooth: bool = False) -> dict[str, np.ndarray]:
         """Attach the field (array `field`) to every block that has it; the others lose
-        theirs. Element and surface variables are cell data; node variables point data
-        (one array shared by every block). `copy` selects one interface's copy of a
-        surface variable ("" = the sum). Returns block name -> values (node variables:
-        {"nodes": values}), e.g. for the colour range."""
-        values: dict[str, np.ndarray] = {}
-        point_array = None
+        theirs. Element and surface variables are cell data, or with `smooth` point data
+        averaged from each block's own cells (no smearing across domains: a node on the
+        cartilage-bone boundary gets the cartilage average in the cartilage block). Node
+        variables are point data. `copy` selects one interface's copy of a surface
+        variable ("" = the sum). Returns "domain:<name>" / "surface:<name>" -> the values
+        as shown (cell values, or point values at the block's nodes), e.g. for the colour
+        range."""
+        cell: dict[str, np.ndarray] = {}
+        point: np.ndarray | None = None
         if variable is not None and variable.location == "element":
-            values = self.result.element_data(index, variable.name, how)
+            cell = {f"domain:{n}": v for n, v in self.result.element_data(index, variable.name, how).items()}
         elif variable is not None and variable.location == "surface":
-            values = {name: v[copy] for name, v in self.result.surface_data(index, variable.name, how).items() if copy in v}
+            data = self.result.surface_data(index, variable.name, how)
+            cell = {f"surface:{n}": v[copy] for n, v in data.items() if copy in v}
         elif variable is not None and variable.location == "node":
             data = self.result.node_data(index, variable.name)
-            if data is not None:
-                values = {"nodes": measure(data, variable.name, how)}
-                point_array = self._array(values["nodes"])
-        for blocks in (self.domains, self.surfaces):
-            for name, block in blocks.items():
-                block.GetCellData().RemoveArray(self.ARRAY)
-                block.GetPointData().RemoveArray(self.ARRAY)
-                if point_array is not None:
-                    block.GetPointData().AddArray(point_array)
-                elif name in values:
-                    block.GetCellData().AddArray(self._array(values[name]))
-                block.Modified()
-        return values
+            point = None if data is None else measure(data, variable.name, how)
+        shared = None if point is None else self._array(point)
+        shown: dict[str, np.ndarray] = {}
+        for key, block in self.blocks().items():
+            block.GetCellData().RemoveArray(self.ARRAY)
+            block.GetPointData().RemoveArray(self.ARRAY)
+            nodes = self.block_nodes[key]
+            if shared is not None and point is not None:
+                block.GetPointData().AddArray(shared)
+                shown[key] = point[nodes]
+            elif key in cell and smooth:
+                averaged = _nodal_average(self.connectivity(key), cell[key], len(self.result.points))
+                block.GetPointData().AddArray(self._array(averaged))
+                shown[key] = averaged[nodes]
+            elif key in cell:
+                block.GetCellData().AddArray(self._array(cell[key]))
+                shown[key] = cell[key]
+            block.Modified()
+        return shown
+
+    def blocks(self) -> dict[str, vtk.vtkDataSet]:
+        """ "domain:<name>" / "surface:<name>" -> block."""
+        return {**{f"domain:{n}": g for n, g in self.domains.items()}, **{f"surface:{n}": p for n, p in self.surfaces.items()}}
+
+    def connectivity(self, key: str) -> np.ndarray:
+        kind, name = key.split(":", 1)
+        return self.result.domains[name].connectivity if kind == "domain" else self.result.surfaces[name].facets
 
     def _array(self, values: np.ndarray):
         arr = self._ns.numpy_to_vtk(np.ascontiguousarray(values, dtype=float), deep=True)
         arr.SetName(self.ARRAY)
         return arr
+
+
+def _nodal_average(conn: np.ndarray, values: np.ndarray, n_points: int) -> np.ndarray:
+    """Cell values -> (n_points,) unweighted mean over the cells using each node (0 at
+    nodes no cell uses)."""
+    k = conn.shape[1]
+    total = np.bincount(conn.ravel(), weights=np.repeat(np.asarray(values, dtype=float), k), minlength=n_points)
+    count = np.bincount(conn.ravel(), minlength=n_points)
+    return np.divide(total, count, out=np.zeros(n_points), where=count > 0)

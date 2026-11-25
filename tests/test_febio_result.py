@@ -116,7 +116,26 @@ def test_scene_shares_points_and_attaches_fields(result_path):
         assert ns.vtk_to_numpy(poly.GetCellData().GetArray("field")).tolist() == [0.0]
         disp = next(v for v in r.variables() if v.name == "displacement")
         values = scene.color_by(1, disp, "magnitude")
-        assert values["nodes"] == pytest.approx(np.full(15, 0.2)) and grid.GetPointData().GetArray("field") is not None
+        assert values["domain:block"] == pytest.approx(np.full(12, 0.2)) and grid.GetPointData().GetArray("field") is not None
+        assert values["domain:plate"] == pytest.approx(np.full(3, 0.2))  # each block's own nodes
+
+
+def test_smoothing_averages_each_blocks_cells_to_its_nodes(result_path):
+    from vtkmodules.util import numpy_support as ns
+
+    with FebioResult(result_path) as r:
+        scene = FebioScene(r)
+        stress = next(v for v in r.variables() if v.name == "stress")
+        values = scene.color_by(1, stress, "xx", smooth=True)
+        grid = scene.domains["block"]
+        assert grid.GetCellData().GetArray("field") is None
+        point = ns.vtk_to_numpy(grid.GetPointData().GetArray("field"))
+        # x = 0 nodes: cube 1 only (2); x = 1: both cubes (3); x = 2: cube 2 only (4)
+        assert point[[0, 1, 2]].tolist() == [2.0, 3.0, 4.0] and point[12:].tolist() == [0.0, 0.0, 0.0]
+        assert sorted(values["domain:block"]) == [2.0] * 4 + [3.0] * 4 + [4.0] * 4
+        pressure = next(v for v in r.variables() if v.name == "contact pressure")
+        values = scene.color_by(1, pressure, "value", smooth=True)
+        assert values["surface:top"] == pytest.approx([6.0] * 4) and "domain:block" not in values
 
 
 def test_pipeline_fits_the_visible_blocks_and_ranges_the_field(result_path):

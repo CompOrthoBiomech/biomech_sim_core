@@ -29,6 +29,7 @@ class Display:
     copy: str = ""  # surface variables: one interface's copy ("" = the sum)
     domains: set[str] = field(default_factory=set)
     surfaces: set[str] = field(default_factory=set)
+    smooth: bool = False  # element/surface data averaged to the nodes (per block)
     robust_range: bool = True  # 1st-99th percentile (peaks at contact edges, horns) instead of min-max
     fixed_range: tuple[float, float] | None = None
 
@@ -61,7 +62,6 @@ class ResultView:
         self.scalar_bar.VisibilityOff()
         renderer.AddViewProp(self.scalar_bar)
         self.range: tuple[float, float] | None = None
-        self._nodes: dict[str, np.ndarray] = {}  # actor key -> its nodes (blocks share all points)
 
     def load(self, entry: ResultEntry) -> None:
         self.close()
@@ -75,16 +75,15 @@ class ResultView:
             # surface wins the depth test.
             mapper.SetRelativeCoincidentTopologyPolygonOffsetParameters(1.0, 1.0)
             self._add(f"domain:{name}", mapper, self.result.domains[name].rigid_or_shell)
-            self._nodes[f"domain:{name}"] = np.unique(self.result.domains[name].connectivity)
         for name, poly in self.scene.surfaces.items():
             mapper = vtk.vtkPolyDataMapper()
             mapper.SetInputData(poly)
             self._add(f"surface:{name}", mapper, False)
-            self._nodes[f"surface:{name}"] = np.unique(self.result.surfaces[name].facets)
 
     def _add(self, key: str, mapper: vtk.vtkMapper, rigid: bool) -> None:
         mapper.SetLookupTable(self.lut)
         mapper.UseLookupTableScalarRangeOn()
+        mapper.InterpolateScalarsBeforeMappingOn()  # smoothed fields: interpolate values, not colours
         mapper.SelectColorArray(FebioScene.ARRAY)
         actor = vtk.vtkActor()
         actor.SetMapper(mapper)
@@ -96,7 +95,6 @@ class ResultView:
         for actor in self.actors.values():
             self.renderer.RemoveActor(actor)
         self.actors.clear()
-        self._nodes.clear()
         if self.result is not None:
             self.result.close()
         self.result = self.scene = None
@@ -131,25 +129,20 @@ class ResultView:
         state = d.state % self.result.n_states
         self.scene.set_state(state, d.deformed)
         variable = self.variables().get(d.variable or "")
-        values = self.scene.color_by(state, variable, d.measure, d.copy)
+        values = self.scene.color_by(state, variable, d.measure, d.copy, d.smooth)
         shown: list[np.ndarray] = []
         for key, actor in self.actors.items():
             kind, name = key.split(":", 1)
             visible = name in (d.domains if kind == "domain" else d.surfaces)
             actor.SetVisibility(visible)
             mapper = actor.GetMapper()
-            location = variable.location if variable is not None else None
-            if location == "node":
-                has = "nodes" in values
+            if mapper.GetInput().GetPointData().HasArray(FebioScene.ARRAY):
                 mapper.SetScalarModeToUsePointFieldData()
             else:
-                has = location == ("element" if kind == "domain" else "surface") and name in values
                 mapper.SetScalarModeToUseCellFieldData()
-            mapper.SetScalarVisibility(has)
-            if visible and has and location != "node":
-                shown.append(values[name])
-        if "nodes" in values:
-            shown = [values["nodes"]]  # all nodes (the visible blocks' nodes would need their node sets)
+            mapper.SetScalarVisibility(key in values)
+            if visible and key in values:
+                shown.append(values[key])
         self.range = d.fixed_range or _range(shown, d.robust_range)
         if self.range is not None and variable is not None:
             self.lut.SetTableRange(*self.range)
@@ -171,7 +164,7 @@ class ResultView:
             return None
         from vtkmodules.util import numpy_support as ns
 
-        xyz = ns.vtk_to_numpy(self.scene.points.GetData())[np.unique(np.concatenate([self._nodes[k] for k in keys]))]
+        xyz = ns.vtk_to_numpy(self.scene.points.GetData())[np.unique(np.concatenate([self.scene.block_nodes[k] for k in keys]))]
         lo, hi = xyz.min(0), xyz.max(0)
         return (lo[0], hi[0], lo[1], hi[1], lo[2], hi[2])
 

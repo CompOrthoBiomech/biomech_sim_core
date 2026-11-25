@@ -21,6 +21,7 @@ from trame.widgets import html
 from trame.widgets import vtk as vtk_widgets
 from trame.widgets import vuetify3 as v3
 
+from ..io.febio_result import Variable
 from .pipeline import Display, ResultView
 from .results import ResultEntry, find_results
 
@@ -42,6 +43,10 @@ class Viewer:
         interactor.SetInteractorStyle(vtk.vtkInteractorStyleTrackballCamera())
         self.view = ResultView(self.renderer)
         self.display = Display()
+        # What is shown for solid (node/element) and for surface variables, kept apart so
+        # switching variable type and back restores the user's choice.
+        self._kind = "solid"
+        self._shown: dict[str, tuple[list[str], list[str]]] = {}
 
         s = self.state
         s.study = str(study_root)
@@ -53,11 +58,11 @@ class Viewer:
         s.domains, s.visible_domains = [], []
         s.surfaces, s.visible_surfaces = [], []
         s.n_states, s.time_index, s.time_label = 1, 0, ""
-        s.deformed, s.robust_range = True, True
+        s.deformed, s.robust_range, s.smooth, s.can_smooth = True, True, False, False
         s.range_label = ""
         s.change("result")(self.on_result)
         s.change("variable")(self.on_variable)
-        s.change("measure", "copy", "visible_domains", "visible_surfaces", "time_index", "deformed", "robust_range")(self.on_display)
+        s.change("measure", "copy", "visible_domains", "visible_surfaces", "time_index", "deformed", "robust_range", "smooth")(self.on_display)
         self._build_ui()
         if s.results:
             s.result = s.results[0]
@@ -73,6 +78,7 @@ class Viewer:
         s = self.state
         s.domains, s.surfaces = sorted(self.view.result.domains), sorted(self.view.result.surfaces)
         s.visible_domains, s.visible_surfaces = sorted(d.domains), sorted(d.surfaces)
+        self._kind, self._shown = "solid", {}
         s.variables = [{"title": f"{v.name} ({v.location})", "value": key} for key, v in self.view.variables().items()]
         s.n_states = self.view.result.n_states
         s.time_index = self.view.result.n_states - 1
@@ -88,11 +94,22 @@ class Viewer:
         s.measure = ("effective" if "effective" in s.measures else s.measures[0]) if s.measures else None
         s.copies = [_SUM if c == "" else c for c in self.view.copies(variable)]
         s.copy = _SUM
-        if v is not None and v.location == "surface" and not s.visible_surfaces and self.view.result is not None:
-            # nothing to colour otherwise: show the surfaces with data (e.g. in contact)
-            data = self.view.result.surface_data(int(s.time_index or 0), v.name, s.measure or "value")
-            s.visible_surfaces = sorted(name for name, values in data.items() if values[""].any())
+        s.can_smooth = v is not None and v.location != "node"
+        kind = "surface" if v is not None and v.location == "surface" else "solid"
+        if kind != self._kind:
+            self._shown[self._kind] = (list(s.visible_domains or []), list(s.visible_surfaces or []))
+            s.visible_domains, s.visible_surfaces = self._shown.get(kind) or self._default_shown(kind, v)
+            self._kind = kind
         self.on_display()
+
+    def _default_shown(self, kind: str, v: Variable | None) -> tuple[list[str], list[str]]:
+        """Solid variables: the soft tissue. Surface variables: the surfaces carrying
+        the variable, only those with nonzero data if any (e.g. in contact)."""
+        if kind == "solid" or v is None or self.view.result is None:
+            return sorted(self.view.default_display().domains), []
+        data = self.view.result.surface_data(int(self.state.time_index or 0), v.name, self.state.measure or "value")
+        nonzero = sorted(name for name, values in data.items() if values[""].any())
+        return [], nonzero or sorted(data)
 
     def on_display(self, **_: Any) -> None:
         s, d = self.state, self.display
@@ -100,6 +117,7 @@ class Viewer:
         d.copy = "" if s.copy in (None, _SUM) else s.copy
         d.domains, d.surfaces = set(s.visible_domains or []), set(s.visible_surfaces or [])
         d.state, d.deformed, d.robust_range = int(s.time_index or 0), bool(s.deformed), bool(s.robust_range)
+        d.smooth = bool(s.smooth and s.can_smooth)
         self.view.update(d)
         if self.view.result is not None:
             s.time_label = f"t = {self.view.time(d.state):g} (state {d.state % self.view.result.n_states + 1} of {self.view.result.n_states})"
@@ -130,6 +148,9 @@ class Viewer:
                     v3.VSelect(label="Interface", v_model=("copy",), items=("copies",), density="compact", v_show="copies.length > 0")
                     v3.VSlider(label="State", v_model=("time_index",), min=0, max=("n_states - 1",), step=1, density="compact", hide_details=True)
                     v3.VSwitch(label="Deformed", v_model=("deformed",), density="compact", hide_details=True)
+                    v3.VSwitch(
+                        label="Smooth (average to nodes)", v_model=("smooth",), disabled=("!can_smooth",), density="compact", hide_details=True
+                    )
                     v3.VSwitch(label="Robust range (1st-99th pct)", v_model=("robust_range",), density="compact", hide_details=True)
                     html.Div("{{ range_label }}", classes="text-caption mb-3")
                     v3.VSelect(
