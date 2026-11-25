@@ -1,0 +1,99 @@
+/* biomech_sim dashboard: splitters, cut-off hints, pan/zoom frame (see dashboard.js). */
+
+.bms-splitter {
+  flex: 0 0 6px;
+  cursor: col-resize;
+  background: transparent;
+  border-left: 1px solid rgba(0, 0, 0, 0.12);
+  transition: background 0.15s;
+  z-index: 2;
+}
+.bms-splitter:hover,
+body.bms-resizing .bms-splitter {
+  background: rgba(42, 120, 214, 0.25);
+}
+/* the drawer's own splitter sits on its right edge */
+.bms-splitter.bms-splitter-drawer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 6px;
+  border-left: none;
+}
+body.bms-resizing {
+  cursor: col-resize !important;
+  user-select: none;
+}
+body.bms-resizing iframe,
+body.bms-resizing img {
+  pointer-events: none; /* keep receiving mousemove over the remote 3-D views */
+}
+
+/* Cut-off hints: a shaded edge with a chevron on the side that has hidden content. */
+.bms-hint {
+  position: relative;
+}
+.bms-scroll {
+  overflow-x: auto;
+}
+.bms-edge {
+  display: none;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 34px;
+  z-index: 3;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1;
+}
+/* the chevron sits in a round button, the edge itself is a shaded fade */
+.bms-edge::before {
+  content: "";
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(42, 120, 214, 0.9);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  z-index: -1;
+}
+.bms-edge-right {
+  right: 0;
+  background: linear-gradient(to left, rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0));
+}
+.bms-edge-left {
+  left: 0;
+  background: linear-gradient(to right, rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0));
+}
+.bms-more-right > .bms-edge-right,
+.bms-more-left > .bms-edge-left {
+  display: flex;
+}
+
+/* Pan/zoom frame */
+.bms-zoom-frame {
+  position: relative;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.bms-zoom {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  cursor: grab;
+}
+.bms-zoom.bms-panning {
+  cursor: grabbing;
+}
+.bms-zoom svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}

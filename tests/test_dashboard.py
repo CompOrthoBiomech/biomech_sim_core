@@ -147,9 +147,14 @@ def test_stage_graph_keeps_loops_and_draws_them_back():
     assert feedback == {("update", "build")}  # the optimisation loop closes here
     xs = {n: p.x for n, p in placed.items()}
     assert xs["ingest"] < xs["build"] < xs["simulate"] < xs["compare"] < xs["update"]
-    svg = to_svg(StageGraph(nodes, edges), selected="simulate")
-    assert svg.count('stroke-dasharray="6 4"') == 2  # loop back + self-loop
-    assert svg.count("data-stage=") == len(names)
+    for vertical in (False, True):
+        svg = to_svg(StageGraph(nodes, edges), selected="simulate", vertical=vertical)
+        assert svg.count('stroke-dasharray="6 4"') == 2  # loop back + self-loop
+        assert svg.count("data-stage=") == len(names) and "viewBox=" in svg
+    placed, _ = layout(StageGraph(nodes, edges), vertical=True)
+    ys = {n: p.y for n, p in placed.items()}
+    assert ys["ingest"] < ys["build"] < ys["simulate"] < ys["compare"] < ys["update"]
+    assert ys["report"] == ys["update"]  # same rank, side by side
 
 
 def test_stage_graph_from_the_catalog(study):

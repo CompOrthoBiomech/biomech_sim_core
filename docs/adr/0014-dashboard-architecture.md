@@ -118,6 +118,16 @@
      at the largest values (for surfaces, along their mean outward normal, e.g. up at
      the femoral contact patch). Horn exclusions are not applied in the view, and it
      says so.
+   - **Layout:** drawer | details | main area, both widths set by dragging a handle
+     and remembered by the browser (client-only state, so a drag sends nothing to
+     the server). Panels too narrow for their content scroll sideways and show a
+     shaded edge with a chevron on the side that is cut off. The pipeline graph opens
+     fitted to its panel, top to bottom by default (pipelines are long chains and the
+     panel is tall; left to right is a toggle), and zooms with the wheel, pans by
+     dragging, with fit / zoom / 1:1 buttons. This lives in
+     `dashboard/static/dashboard.js`: trame templates cannot reach `window`, and
+     trame's widgets drop unknown (`data-*`) attributes, so the script hooks on CSS
+     classes.
    - **Planned:** compare-runs (side-by-side metadata and QoIs, MLflow-style) and
      image slice previews.
 7. **The 3-D viewer is a panel.**

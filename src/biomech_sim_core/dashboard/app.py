@@ -28,6 +28,7 @@ from .preview import PreviewPanel, preview_kind, read_table, read_text
 from .result_panel import ResultPanel
 from .results import Studies
 from .viewer import make_server
+from .widgets import enable_static, hinted
 
 _MAX_LINEAGE = 100
 _ICONS = {
@@ -99,10 +100,12 @@ class Dashboard:
                 "table_note": "",
                 "graph_svg": "",
                 "graph_title": "",
+                "graph_vertical": True,  # long chains fit a tall panel at a readable size
                 "back": None,  # {"node", "title"}: return to where a link came from
             }
         )
         s.change("query", "superseded")(lambda **_: self.refresh())
+        s.change("graph_vertical")(lambda **_: self._show_graph(self.state.selected) if self.state.main == "graph" else None)
         s.change("tree_active")(lambda tree_active, **_: self.select(tree_active[0] if tree_active else None))
         self.server.trigger("pick_stage")(self.pick_stage)
         self.server.controller.on_server_bind.add(self._bind_routes)
@@ -250,7 +253,7 @@ class Dashboard:
         stage = nodes[3].title if len(nodes) > 3 else None
         graph = stage_graph(self.browser, study_id, workflow)
         self._show("graph")
-        self.state.graph_svg = to_svg(graph, selected=stage)
+        self.state.graph_svg = to_svg(graph, selected=stage, vertical=bool(self.state.graph_vertical))
         self.state.graph_title = f"pipeline of {workflow or 'all workflows'} ({nodes[0].title.split(' — ')[0]})"
 
     def pick_stage(self, name: str | None) -> None:
@@ -344,13 +347,19 @@ class Dashboard:
 
     # -- layout ------------------------------------------------------------------------
     def _build_ui(self) -> None:
+        enable_static(self.server)
+        # Panel widths: set by dragging the splitters (dashboard.js); client-only, so a
+        # drag sends nothing to the server, and remembered by the browser.
+        self.state.update({"drawer_width": 440, "detail_width": 400})
+        self.state.client_only("drawer_width", "detail_width")
         with SinglePageWithDrawerLayout(self.server) as layout:
             layout.title.set_text("biomech_sim")
             with layout.toolbar:
                 v3.VSpacer()
                 html.Div(f"{len(self.studies.roots)} studies (local mode)", classes="text-caption mx-4")
             with layout.drawer as drawer:
-                drawer.width = 440
+                drawer.width = ("drawer_width",)
+                html.Div(classes="bms-splitter bms-splitter-drawer bms-width-drawer_width", title="Drag to resize")
                 with v3.VContainer(classes="pa-2"):
                     v3.VTextField(
                         v_model=("query",),
@@ -386,82 +395,28 @@ class Dashboard:
                         density="compact",
                         open_on_click=False,
                     )
-            # No `fill-height` on the container: it makes it a flex box, and the row would
-            # then grow to its content's width (e.g. a .feb's long lines in the text view).
-            with (
-                layout.content,
-                v3.VContainer(fluid=True, classes="pa-0", style="height: calc(100vh - 64px)"),
-                v3.VRow(no_gutters=True, style="height: 100%; min-width: 0"),
-            ):
-                with v3.VCol(
-                    cols=("!main ? 12 : (main == 'convergence' || main == 'graph' || main == 'table') ? 3 : 4",),
-                    style="height: calc(100vh - 64px); overflow-y: auto; min-width: 0",
-                    classes="pa-3",
+            # [details | splitter | main]. A plain flex row, not Vuetify's grid: the
+            # details width is the user's (dragged), and min-width: 0 keeps wide content
+            # (a .feb's long lines, the convergence table) scrolling inside its panel
+            # instead of widening the page.
+            with layout.content, html.Div(style="display: flex; height: calc(100vh - 64px); width: 100%; min-width: 0"):
+                with (
+                    html.Div(
+                        style=("main ? `flex: 0 0 ${detail_width}px; width: ${detail_width}px; min-width: 0` : 'flex: 1 1 auto; min-width: 0'",),
+                    ),
+                    hinted(classes="pa-3"),
+                    html.Div(style="min-width: 320px"),
                 ):
-                    html.Div("Search or pick something in the tree.", v_if="!detail", classes="text-medium-emphasis")
-                    v3.VBtn(
-                        "{{ back.title }}",
-                        v_if="back",
-                        prepend_icon="mdi-arrow-left",
-                        variant="text",
-                        size="small",
-                        click=(self.reveal, "[back.node]"),
-                        classes="mb-1 px-1",
-                    )
-                    with v3.VCardTitle(v_if="detail", classes="d-flex align-center px-0"):
-                        v3.VIcon("{{ detail.icon }}", classes="mr-2")
-                        html.Span("{{ detail.title }}", style="overflow-wrap: anywhere")
-                        v3.VChip("current", v_if="detail.current", color="success", size="small", classes="ml-2")
-                        v3.VSpacer()
-                        # A plain <a download>: trame's VBtn drops `download`, and clicking a plain
-                        # link starts a navigation, which closes the app's websocket.
-                        with html.A(
-                            v_if="detail.download",
-                            href=("'download/' + detail.id",),
-                            download=True,
-                            title="Download",
-                            classes="v-btn v-btn--icon v-btn--size-small v-btn--variant-text",
-                        ):
-                            v3.VIcon("mdi-download")
-                    with v3.VTabs(
-                        v_model=("detail_tab",),
-                        v_if="main == 'result' || main == 'preview' || main == 'convergence'",
-                        density="compact",
-                        classes="mb-2",
-                    ):
-                        v3.VTab("{{ main == 'convergence' ? 'Convergence' : 'View' }}", value="controls")
-                        v3.VTab("Details", value="details")
-                    with html.Div(v_show="detail_tab == 'controls'"):
-                        with html.Div(v_show="main == 'result'"):
-                            self.panel.controls()
-                        with html.Div(v_show="main == 'preview'"):
-                            self.preview.controls()
-                        with html.Div(v_show="main == 'convergence'"):
-                            self.convergence.summary()
-                    with html.Div(v_if="detail", v_show="detail_tab == 'details'"):
-                        with v3.VTable(density="compact"), html.Tbody(), html.Tr(v_for="row in detail_rows", key="row[0]"):
-                            html.Td("{{ row[0] }}", classes="text-medium-emphasis", style="width: 8em")
-                            html.Td("{{ row[1] }}", style="overflow-wrap: anywhere")
-                        with v3.VExpansionPanels(multiple=True, variant="accordion", classes="mt-2"):
-                            _lineage("Upstream (made from)", "upstream", self.reveal)
-                            _lineage("Downstream (used by)", "downstream", self.reveal)
-                            with v3.VExpansionPanel(v_if="detail_params", title="Activity parameters"), v3.VExpansionPanelText():
-                                html.Pre("{{ detail_params }}", style="font-size: 12px; white-space: pre-wrap")
-                            with v3.VExpansionPanel(v_if="detail_metadata", title="Metadata"), v3.VExpansionPanelText():
-                                html.Pre("{{ detail_metadata }}", style="font-size: 12px; white-space: pre-wrap")
-                with v3.VCol(
-                    cols=("(main == 'convergence' || main == 'graph' || main == 'table') ? 9 : 8",),
-                    v_show="main",
-                    classes="fill-height",
-                    style="min-width: 0",
-                ):
-                    with html.Div(v_show="main == 'result'", classes="fill-height", style="width: 100%"):
+                    self._details()
+                html.Div(classes="bms-splitter bms-width-detail_width", v_show="main", title="Drag to resize")
+                with html.Div(v_show="main", style="flex: 1 1 auto; min-width: 0; height: 100%"):
+                    with html.Div(v_show="main == 'result'", style="width: 100%; height: 100%"):
                         self.panel.view()
-                    with html.Div(v_show="main == 'preview'", classes="fill-height", style="width: 100%"):
+                    with html.Div(v_show="main == 'preview'", style="width: 100%; height: 100%"):
                         self.preview.view()
-                    with html.Div(v_if="main == 'convergence'"):
+                    with html.Div(v_if="main == 'convergence'", style="height: 100%"):
                         self.convergence.table()
-                    with html.Div(v_if="main == 'text'", classes="pa-3", style="height: calc(100vh - 64px); overflow: auto"):
+                    with hinted(classes="pa-3", v_if="main == 'text'"):
                         html.Div("{{ text_note }}", v_if="text_note", classes="text-caption text-medium-emphasis mb-2")
                         html.Pre("{{ text }}", style="font-size: 12px; line-height: 1.35; white-space: pre; font-family: monospace")
                     with html.Div(v_if="main == 'table'", classes="pa-3"):
@@ -474,12 +429,89 @@ class Dashboard:
                             fixed_header=True,
                             height="calc(100vh - 200px)",
                         )
-                    with html.Div(v_if="main == 'graph'", classes="pa-3", style="height: calc(100vh - 64px); overflow: auto"):
-                        html.Div("{{ graph_title }} — click a stage to open it", classes="text-caption text-medium-emphasis mb-2")
+                    with html.Div(v_if="main == 'graph'", classes="bms-zoom-frame pa-2"):
+                        with html.Div(classes="d-flex align-center"):
+                            html.Div(
+                                "{{ graph_title }} — click a stage to open it; scroll to zoom, drag to pan",
+                                classes="text-caption text-medium-emphasis",
+                            )
+                            v3.VSpacer()
+                            v3.VBtn(
+                                icon=("graph_vertical ? 'mdi-arrow-right-bold-box-outline' : 'mdi-arrow-down-bold-box-outline'",),
+                                click="graph_vertical = !graph_vertical",
+                                variant="text",
+                                size="small",
+                                density="comfortable",
+                                title=("graph_vertical ? 'Lay out left to right' : 'Lay out top to bottom'",),
+                            )
+                            for action, icon, tip in (
+                                ("fit", "mdi-fit-to-screen-outline", "Fit to view"),
+                                ("out", "mdi-magnify-minus-outline", "Zoom out"),
+                                ("in", "mdi-magnify-plus-outline", "Zoom in"),
+                                ("actual", "mdi-numeric-1-box-outline", "Actual size"),
+                            ):
+                                # dashboard.js acts on .bms-zoom-btn.bms-zoom-<action>
+                                with html.Span(classes=f"bms-zoom-btn bms-zoom-{action}", title=tip):
+                                    v3.VBtn(icon=icon, variant="text", size="small", density="comfortable")
                         html.Div(
                             v_html=("graph_svg",),
+                            classes="bms-zoom",
                             click="trigger('pick_stage', [($event.target.closest('[data-stage]') || {getAttribute: () => null}).getAttribute('data-stage')])",
                         )
+
+    def _details(self) -> None:
+        """The details column: title (+ download), the panel's controls, the details."""
+        html.Div("Search or pick something in the tree.", v_if="!detail", classes="text-medium-emphasis")
+        v3.VBtn(
+            "{{ back.title }}",
+            v_if="back",
+            prepend_icon="mdi-arrow-left",
+            variant="text",
+            size="small",
+            click=(self.reveal, "[back.node]"),
+            classes="mb-1 px-1",
+        )
+        # Title row: the download link first, so it is never the part that is cut off.
+        with html.Div(v_if="detail", classes="d-flex align-center flex-wrap mb-1", style="gap: 4px"):
+            v3.VIcon("{{ detail.icon }}")
+            html.Span("{{ detail.title }}", classes="text-h6", style="overflow-wrap: anywhere; min-width: 0")
+            v3.VChip("current", v_if="detail.current", color="success", size="small")
+            # A plain <a download>: trame's VBtn drops `download`, and clicking a plain
+            # link starts a navigation, which closes the app's websocket.
+            with html.A(
+                v_if="detail.download",
+                href=("'download/' + detail.id",),
+                download=True,
+                title="Download",
+                classes="v-btn v-btn--icon v-btn--size-small v-btn--variant-text",
+            ):
+                v3.VIcon("mdi-download")
+        with v3.VTabs(
+            v_model=("detail_tab",),
+            v_if="main == 'result' || main == 'preview' || main == 'convergence'",
+            density="compact",
+            classes="mb-2",
+        ):
+            v3.VTab("{{ main == 'convergence' ? 'Convergence' : 'View' }}", value="controls")
+            v3.VTab("Details", value="details")
+        with html.Div(v_show="detail_tab == 'controls'"):
+            with html.Div(v_show="main == 'result'"):
+                self.panel.controls()
+            with html.Div(v_show="main == 'preview'"):
+                self.preview.controls()
+            with html.Div(v_show="main == 'convergence'"):
+                self.convergence.summary()
+        with html.Div(v_if="detail", v_show="detail_tab == 'details'"):
+            with v3.VTable(density="compact"), html.Tbody(), html.Tr(v_for="row in detail_rows", key="row[0]"):
+                html.Td("{{ row[0] }}", classes="text-medium-emphasis", style="width: 8em")
+                html.Td("{{ row[1] }}", style="overflow-wrap: anywhere")
+            with v3.VExpansionPanels(multiple=True, variant="accordion", classes="mt-2"):
+                _lineage("Upstream (made from)", "upstream", self.reveal)
+                _lineage("Downstream (used by)", "downstream", self.reveal)
+                with v3.VExpansionPanel(v_if="detail_params", title="Activity parameters"), v3.VExpansionPanelText():
+                    html.Pre("{{ detail_params }}", style="font-size: 12px; white-space: pre-wrap")
+                with v3.VExpansionPanel(v_if="detail_metadata", title="Metadata"), v3.VExpansionPanelText():
+                    html.Pre("{{ detail_metadata }}", style="font-size: 12px; white-space: pre-wrap")
 
 
 def _lineage(title: str, key: str, reveal: Any) -> None:

@@ -19,6 +19,7 @@ from trame.widgets import vuetify3 as v3
 
 from ..models import Artifact, FileFormat
 from ..storage.local import LocalBlobStore
+from .widgets import hinted
 
 #: Status colours (dataviz reference palette, fixed); always shown with icon + label.
 STATUS = {
@@ -187,7 +188,7 @@ class ConvergencePanel:
     def table(self) -> None:
         """The QoI table (for the main area)."""
         k = self.k
-        with html.Div(v_if=k("loaded"), classes="pa-3", style="height: calc(100vh - 64px); overflow: auto"):
+        with hinted(classes="pa-3", v_if=k("loaded")):
             with html.Div(classes="d-flex align-center"):
                 html.Span(f"{{{{ {k('n_rows')} }}}} QoIs", classes="text-subtitle-1 mr-6")
                 v3.VSwitch(label="Failing only", v_model=(k("failing_only"),), density="compact", hide_details=True, classes="mr-6")
