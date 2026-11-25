@@ -27,6 +27,7 @@ all = ["biomech-sim-core[postgres,tables,imaging,mesh,s3,cli,kneemesh,febio,dash
 
 [project.scripts]
 biomech-sim-viewer = "biomech_sim_core.dashboard.viewer:main"
+biomech-sim-dashboard = "biomech_sim_core.dashboard.app:main"
 
 [dependency-groups]
 # The core dev env installs every extra so all of src/ type-checks and tests run.

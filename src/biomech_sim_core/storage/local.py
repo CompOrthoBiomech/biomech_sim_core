@@ -11,6 +11,7 @@ import tempfile
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import BinaryIO
 
 from .base import hash_file
 
@@ -32,6 +33,10 @@ class LocalBlobStore:
         if not path.is_file():
             raise FileNotFoundError(f"blob {digest} is not in {self.root}")
         return path
+
+    def open(self, digest: str) -> BinaryIO:
+        """The blob, open for reading (seekable; read in place)."""
+        return self.local_path(digest).open("rb")
 
     def put_file(self, path: Path) -> tuple[str, int]:
         path = Path(path)

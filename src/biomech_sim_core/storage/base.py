@@ -14,7 +14,7 @@ import hashlib
 from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
-from typing import Protocol
+from typing import BinaryIO, Protocol
 
 CHUNK = 8 * 1024 * 1024
 
@@ -36,6 +36,12 @@ class BlobStore(Protocol):
         ...
 
     def exists(self, digest: str) -> bool: ...
+
+    def open(self, digest: str) -> BinaryIO:
+        """A read-only, seekable file object for a blob, so readers (e.g. h5py) fetch
+        only the byte ranges they need (ADR-0014). Raises FileNotFoundError when the
+        blob is not stored."""
+        ...
 
     def get_to(self, digest: str, dest: Path) -> Path:
         """Materialise a blob at `dest` (copy, or hardlink when possible)."""

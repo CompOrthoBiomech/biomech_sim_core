@@ -56,8 +56,9 @@
 - Follow-ups:
   - panels for the mesh-convergence table and summary, with the region of a failing
     QoI highlighted;
-  - selecting results from the catalog instead of handles, once the catalog service
-    exists (open question #9).
+  - selecting results from the catalog instead of handles: done by the dashboard
+    (ADR-0014), which also makes the viewer a panel and lets the reader take a file
+    object (reads over SMB or HTTP ranges).
 
 ## Alternatives considered
 - **VTKHDF for every run (ADR-0010 tier 3):** stores a second copy of the fields, and

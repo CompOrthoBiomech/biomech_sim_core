@@ -51,8 +51,9 @@ class ResultView:
         self.scalar_bar.SetNumberOfLabels(5)
         self.scalar_bar.SetWidth(0.08)
         self.scalar_bar.SetHeight(0.5)
-        self.scalar_bar.SetPosition(0.86, 0.2)
+        self.scalar_bar.SetPosition(0.84, 0.2)
         self.scalar_bar.UnconstrainedFontSizeOn()
+        self.scalar_bar.SetVerticalTitleSeparation(8)
         for prop, size in ((self.scalar_bar.GetTitleTextProperty(), 16), (self.scalar_bar.GetLabelTextProperty(), 14)):
             prop.SetFontSize(size)
             prop.SetColor(0.1, 0.1, 0.1)
@@ -65,7 +66,7 @@ class ResultView:
 
     def load(self, entry: ResultEntry) -> None:
         self.close()
-        self.result = FebioResult(entry.path)
+        self.result = FebioResult(entry.open())
         self.scene = FebioScene(self.result)
         self.units = entry.units
         for name, grid in self.scene.domains.items():
@@ -148,7 +149,7 @@ class ResultView:
             self.lut.SetTableRange(*self.range)
             lines = [variable.name, *([] if d.measure == "value" else [d.measure]), *([f"@ {d.copy}"] if d.copy else [])]
             if unit := self.unit(variable):
-                lines[-1] += f" [{unit}]"
+                lines.append(f"[{unit}]")  # own line: long titles overflow the bar
             self.scalar_bar.SetTitle("\n".join(lines))
             self.scalar_bar.VisibilityOn()
         else:

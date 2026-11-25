@@ -30,7 +30,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, Self
+from typing import TYPE_CHECKING, BinaryIO, Literal, Self
 
 import h5py
 import numpy as np
@@ -118,15 +118,26 @@ def measure(data: np.ndarray, variable: str, how: str) -> np.ndarray:
 
 
 class FebioResult:
-    """A pyfebio HDF5 result, open for reading. Use as a context manager or `close()`."""
+    """A pyfebio HDF5 result, open for reading. Use as a context manager or `close()`.
 
-    def __init__(self, path: Path | str) -> None:
-        self.path = Path(path)
-        self._h5 = h5py.File(self.path, "r")
+    `source` is a path or a seekable binary file object, e.g. `BlobStore.open(digest)`
+    on a mounted share or over HTTP range requests (ADR-0014). The file object is
+    closed with the result. pyfebio's datasets are contiguous, so each (state,
+    variable) read is one byte range."""
+
+    def __init__(self, source: Path | str | BinaryIO) -> None:
+        self._file: BinaryIO | None = None
+        if isinstance(source, (str, Path)):
+            self.path = Path(source)
+            self._h5 = h5py.File(self.path, "r")
+        else:
+            self._file = source
+            self.path = Path(str(getattr(source, "name", "<file object>")))
+            self._h5 = h5py.File(source, "r")
         try:
             self._parse()
         except Exception:
-            self._h5.close()
+            self.close()
             raise
 
     def __enter__(self) -> Self:
@@ -137,6 +148,8 @@ class FebioResult:
 
     def close(self) -> None:
         self._h5.close()
+        if self._file is not None:
+            self._file.close()
 
     def _group(self, path: str) -> h5py.Group:
         g = self._h5.get(path)

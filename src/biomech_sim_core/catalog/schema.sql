@@ -7,6 +7,10 @@
 
 BEGIN;
 
+-- Trigram matching for the dashboard's fuzzy search (ADR-0014). Enabling an extension
+-- needs a superuser once per database; pg_trgm ships with standard Postgres builds.
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
 -- ---------------------------------------------------------------- enums
 CREATE TYPE phi_level       AS ENUM ('identified', 'limited', 'deidentified', 'synthetic');
 CREATE TYPE agent_kind      AS ENUM ('person', 'software', 'organization');
@@ -250,5 +254,16 @@ RETURNS TABLE (artifact_id uuid, depth int) LANGUAGE sql STABLE AS $$
     )
     SELECT artifact_id, min(depth) FROM down GROUP BY artifact_id;
 $$;
+
+-- ---------------------------------------------------------------- search (ADR-0014)
+-- Fuzzy search: `word_similarity(query, <text>)` / the `<%` operator over these
+-- expressions (catalog.browse documents the ranking). Enum casts are not immutable,
+-- so kinds are matched without an index; metadata text is matched by sequential scan,
+-- which is fine at catalog sizes.
+CREATE INDEX study_search_trgm    ON study        USING gin ((slug || ' ' || title) gin_trgm_ops);
+CREATE INDEX subject_search_trgm  ON subject      USING gin (pseudonym gin_trgm_ops);
+CREATE INDEX run_search_trgm      ON workflow_run USING gin (workflow_name gin_trgm_ops);
+CREATE INDEX activity_search_trgm ON activity     USING gin (name gin_trgm_ops);
+CREATE INDEX artifact_search_trgm ON artifact     USING gin ((name || ' ' || format) gin_trgm_ops);
 
 COMMIT;

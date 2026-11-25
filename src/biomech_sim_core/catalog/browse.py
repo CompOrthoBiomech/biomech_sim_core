@@ -1,0 +1,247 @@
+"""Read-side catalog queries for the dashboard and notebooks (ADR-0014): fuzzy search,
+the study tree and lineage.
+
+`Browser` works on an `InMemoryCatalog`, e.g. loaded from study spools while the
+Postgres catalog is a stub. The Postgres catalog should provide the same methods
+with SQL: `pg_trgm` `word_similarity` for `search` (see the trigram indexes in
+`schema.sql`), and `upstream_artifacts()`/`downstream_artifacts()` for lineage.
+`trigram_score` follows pg_trgm's tokenising, so both rank results alike.
+
+Tree (node ids in brackets):
+
+    study [study:<id>]
+      workflow [workflow:<study>:<workflow name>]          e.g. knee_contact_mesh_convergence
+        subject [subject:<study>:<workflow>:<subject>]     "(study level)" if none
+          stage [stage:<study>:<workflow>:<subject>:<activity name>]
+            artifact [artifact:<id>]                       newest first
+
+An artifact is *current* when a study's handles point to it (`current` maps artifact
+id -> handle label, e.g. "mesh_convergence/knee001/h0_5"); the others are superseded
+by re-runs and are left out unless asked for.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass, field
+from typing import Any, Literal
+from uuid import UUID
+
+from ..models import Activity, Artifact
+from .memory import InMemoryCatalog
+
+NodeKind = Literal["study", "workflow", "subject", "stage", "artifact"]
+NO_SUBJECT = "(study level)"
+NO_WORKFLOW = "(no workflow)"
+
+
+def trigrams(text: str) -> set[str]:
+    """pg_trgm's trigrams: lower-cased alphanumeric words, each padded with two spaces
+    in front and one behind."""
+    out: set[str] = set()
+    for word in re.findall(r"[0-9a-z]+", text.lower()):
+        padded = f"  {word} "
+        out.update(padded[i : i + 3] for i in range(len(padded) - 2))
+    return out
+
+
+def trigram_score(query: str, text: str) -> float:
+    """0..1 match of `query` in `text`, averaged over the query's terms (split on
+    white space). A term found verbatim in the text scores 1. Otherwise it scores like
+    pg_trgm `word_similarity`: the term's alphanumeric words are each matched to the
+    best word of the text (1 if a substring, else Jaccard trigram similarity), and
+    averaged. So "h0_5" scores 1 on "mesh_convergence/knee001/h0_5" but less on
+    ".../h0_7", which only matches its "h0"."""
+    lowered = text.lower()
+    words = re.findall(r"[0-9a-z]+", lowered)
+    terms = query.lower().split()
+    if not terms or not words:
+        return 0.0
+    word_tris = [(w, trigrams(w)) for w in words]
+
+    def word_score(q: str) -> float:
+        tq, best = trigrams(q), 0.0
+        for w, tw in word_tris:
+            best = max(best, 1.0 if q in w else len(tq & tw) / len(tq | tw))
+            if best == 1.0:
+                break
+        return best
+
+    total = 0.0
+    for term in terms:
+        if term in lowered:
+            total += 1.0
+        elif parts := re.findall(r"[0-9a-z]+", term):
+            total += sum(word_score(q) for q in parts) / len(parts)
+    return total / len(terms)
+
+
+@dataclass(frozen=True)
+class Hit:
+    node: str  # tree node id
+    kind: NodeKind
+    title: str
+    detail: str
+    score: float
+    path: tuple[str, ...]  # node ids from the study down to `node`
+
+
+@dataclass
+class Node:
+    id: str
+    kind: NodeKind
+    title: str
+    children: list[Node] = field(default_factory=list)
+    artifact: Artifact | None = None
+    current: bool = False
+
+    def as_item(self) -> dict[str, Any]:
+        """A VTreeview item ({id, title, children})."""
+        item: dict[str, Any] = {"id": self.id, "title": self.title}
+        if self.children:
+            item["children"] = [c.as_item() for c in self.children]
+        return item
+
+    def walk(self, path: tuple[str, ...] = ()) -> Iterator[tuple[Node, tuple[str, ...]]]:
+        path = (*path, self.id)
+        yield self, path
+        for child in self.children:
+            yield from child.walk(path)
+
+
+class Browser:
+    """Search, tree and lineage over a catalog."""
+
+    def __init__(self, catalog: InMemoryCatalog, current: Mapping[UUID, str] | None = None) -> None:
+        self.catalog = catalog
+        self.current = dict(current or {})
+        self._runs = {r.id: r.workflow_name for r in catalog.workflow_runs.values()}
+
+    # -- lookups ---------------------------------------------------------------------
+    def artifact(self, artifact_id: UUID) -> Artifact:
+        return self.catalog.get_artifact(artifact_id)
+
+    def generated_by(self, artifact: Artifact) -> Activity | None:
+        return None if artifact.generated_by is None else self.catalog.activities.get(artifact.generated_by)
+
+    def workflow_of(self, artifact: Artifact) -> str:
+        act = self.generated_by(artifact)
+        return self._runs.get(act.workflow_run_id, NO_WORKFLOW) if act and act.workflow_run_id else NO_WORKFLOW
+
+    def stage_of(self, artifact: Artifact) -> str:
+        act = self.generated_by(artifact)
+        return act.name if act else "ingest (primary)"
+
+    def subject_name(self, artifact: Artifact) -> str:
+        s = self.catalog.subjects.get(artifact.subject_id) if artifact.subject_id else None
+        return s.pseudonym if s else NO_SUBJECT
+
+    def upstream(self, artifact_id: UUID) -> list[Artifact]:
+        return self._sorted(self.catalog.upstream(artifact_id))
+
+    def downstream(self, artifact_id: UUID) -> list[Artifact]:
+        return self._sorted(self.catalog.downstream(artifact_id))
+
+    def _sorted(self, ids: Iterable[UUID]) -> list[Artifact]:
+        return sorted((self.catalog.artifacts[i] for i in ids), key=lambda a: a.created_at)
+
+    def label(self, artifact: Artifact) -> str:
+        """Display name: name [format], then for current artifacts what their handle
+        label adds below the subject (e.g. "h0_5" for "mesh_convergence/knee001/h0_5"),
+        and for superseded ones the creation time."""
+        fmt = artifact.format.value if hasattr(artifact.format, "value") else str(artifact.format)
+        tag = self.current.get(artifact.id)
+        if tag is None:
+            return f"{artifact.name} [{fmt}] · {artifact.created_at:%Y-%m-%d %H:%M}"
+        subject = self.subject_name(artifact)
+        rest = tag.split(subject, 1)[-1].strip("/ ") if subject in tag else tag
+        rest = re.sub(r"^(.*?) ?\(.*\)$", r"\1", rest)  # drop the handle key, e.g. "(xplt)"
+        return f"{artifact.name} [{fmt}]" + (f" · {rest}" if rest else "")
+
+    def _visible(self, artifact: Artifact, superseded: bool) -> bool:
+        return artifact.id not in self.catalog.tombstoned and (superseded or not self.current or artifact.id in self.current)
+
+    # -- tree ------------------------------------------------------------------------
+    def tree(self, superseded: bool = False, studies: Iterable[UUID] | None = None) -> list[Node]:
+        """The study tree (see the module docstring). Without `current` (no handles
+        known) every artifact is shown."""
+        wanted = set(studies) if studies is not None else None
+        roots: dict[UUID, Node] = {}
+        index: dict[str, Node] = {}
+
+        def child(parent: Node, node_id: str, kind: NodeKind, title: str) -> Node:
+            if node_id not in index:
+                index[node_id] = Node(node_id, kind, title)
+                parent.children.append(index[node_id])
+            return index[node_id]
+
+        for art in sorted(self.catalog.artifacts.values(), key=lambda a: a.created_at, reverse=True):
+            if (wanted is not None and art.study_id not in wanted) or not self._visible(art, superseded):
+                continue
+            study = self.catalog.studies.get(art.study_id)
+            if art.study_id not in roots:
+                roots[art.study_id] = Node(f"study:{art.study_id}", "study", f"{study.slug} — {study.title}" if study else str(art.study_id))
+            workflow, subject, stage = self.workflow_of(art), self.subject_name(art), self.stage_of(art)
+            w = child(roots[art.study_id], f"workflow:{art.study_id}:{workflow}", "workflow", workflow)
+            s = child(w, f"{w.id.replace('workflow:', 'subject:', 1)}:{subject}", "subject", subject)
+            g = child(s, f"{s.id.replace('subject:', 'stage:', 1)}:{stage}", "stage", stage)
+            g.children.append(Node(f"artifact:{art.id}", "artifact", self.label(art), artifact=art, current=art.id in self.current))
+        for root in roots.values():
+            _sort(root)
+        return sorted(roots.values(), key=lambda n: n.title)
+
+    # -- search ----------------------------------------------------------------------
+    def search(self, query: str, limit: int = 50, threshold: float = 0.5, superseded: bool = False) -> list[Hit]:
+        """Tree nodes matching `query`, best first. Each node is matched on its title and,
+        for studies, subjects and artifacts, on their text fields and metadata."""
+        if not query.strip():
+            return []
+        texts = self._texts()
+        hits = []
+        for root in self.tree(superseded):
+            for node, path in root.walk():
+                text = " ".join([node.title, *texts.get(node.id, [])])
+                score = trigram_score(query, text)
+                if score >= threshold:
+                    hits.append(Hit(node.id, node.kind, node.title, " / ".join(_titles(root, path[1:-1])), score, path))
+        order = {"study": 0, "workflow": 1, "subject": 2, "stage": 3, "artifact": 4}
+        hits.sort(key=lambda h: (-h.score, order[h.kind], h.title))
+        return hits[:limit]
+
+    def _texts(self) -> dict[str, list[str]]:
+        out: dict[str, list[str]] = {}
+        for s in self.catalog.studies.values():
+            out[f"study:{s.id}"] = [s.slug, s.title, *sorted(s.anatomical_regions)]
+        for a in self.catalog.artifacts.values():
+            out[f"artifact:{a.id}"] = [a.kind, *a.labels.keys(), *a.labels.values(), *_strings(a.metadata.model_dump(mode="json"))]
+            if tag := self.current.get(a.id):
+                out[f"artifact:{a.id}"].append(tag)
+        return out
+
+
+def _sort(node: Node) -> None:
+    if node.kind != "stage":  # artifacts stay newest first
+        node.children.sort(key=lambda n: n.title)
+    for c in node.children:
+        _sort(c)
+
+
+def _titles(root: Node, ids: tuple[str, ...]) -> list[str]:
+    titles, node = [], root
+    for i in ids:
+        node = next(c for c in node.children if c.id == i)
+        titles.append(node.title)
+    return [root.title.split(" — ")[0], *titles]
+
+
+def _strings(value: Any) -> Iterator[str]:
+    """String leaves of JSON-like metadata (e.g. solver name, modality)."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for v in value.values():
+            yield from _strings(v)
+    elif isinstance(value, list):
+        for v in value:
+            yield from _strings(v)

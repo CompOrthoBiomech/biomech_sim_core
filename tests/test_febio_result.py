@@ -79,6 +79,30 @@ def test_reader_parses_the_mesh_and_reads_fields_lazily(result_path):
         measure(np.zeros((1, 6)), "fluid flux", "effective")
 
 
+def test_reader_takes_a_file_object_and_reads_only_what_is_asked(tmp_path):
+    """A result read through a file object (e.g. a blob over SMB or HTTP ranges) reads
+    the mesh once and then one dataset per (state, variable) asked for."""
+    import io
+
+    path = tmp_path / "big.hdf5"
+    write_result(path)
+    with h5py.File(path, "a") as f:  # a large variable that is never read
+        for i in (0, 1):
+            f[f"states/{i}/element_data/big/block"] = np.zeros((2, 500_000))
+
+    class Counting(io.FileIO):
+        n = 0
+
+        def readinto(self, b):  # type: ignore[override]
+            got = super().readinto(b)
+            Counting.n += got or 0
+            return got
+
+    with FebioResult(io.BufferedReader(Counting(path, "rb"))) as r:
+        assert r.element_data(1, "stress", "xx")["block"] == pytest.approx([2.0, 4.0])
+    assert path.stat().st_size > 15_000_000 and Counting.n < 1_000_000  # bytes read: well under the 8 MB "big" datasets
+
+
 def test_hex27_nodes_are_reordered_for_vtk(tmp_path):
     path = tmp_path / "h27.hdf5"
     write_result(path)
@@ -144,15 +168,18 @@ def test_pipeline_fits_the_visible_blocks_and_ranges_the_field(result_path):
     from biomech_sim_core.dashboard.pipeline import ResultView
     from biomech_sim_core.dashboard.results import ResultEntry
     from biomech_sim_core.models import UnitSystem
+    from biomech_sim_core.storage.local import LocalBlobStore
 
+    store = LocalBlobStore(result_path.parent / "blobs")
+    digest, _ = store.put_file(result_path)
     view = ResultView(vtk.vtkRenderer())
-    view.load(ResultEntry("r", result_path, UnitSystem(), True))
+    view.load(ResultEntry("r", digest, store, UnitSystem(), True))
     d = view.default_display()
     assert d.domains == {"block"} and d.state == 1  # soft tissue; the shell and surfaces hidden
     d.variable, d.measure, d.robust_range = "element:stress", "effective", False
     view.update(d)
     assert view.range == pytest.approx((2.0, 4.0))
-    assert view.scalar_bar.GetTitle() == "stress\neffective [MPa]"
+    assert view.scalar_bar.GetTitle() == "stress\neffective\n[MPa]"
     b = view.bounds()
     assert b is not None and b[4] == pytest.approx(-0.2) and b[5] == pytest.approx(0.8)  # block only (not the plate at z = -1)
     d.variable, d.measure, d.surfaces = "surface:contact pressure", "value", {"top"}
@@ -181,4 +208,5 @@ def test_find_results_lists_hdf5_results_in_the_blob_store(tmp_path, result_path
     ArtifactHandle(activity_id=act.id, artifacts={"hdf5": art}).write(study / "handles" / "s1" / "hdf5.json")
     (study / "handles" / "notes.json").write_text("{}")  # not a handle: skipped
     [entry] = find_results(study)
-    assert entry.label == "s1" and entry.path.read_bytes() == result_path.read_bytes() and entry.converged
+    with entry.open() as f:
+        assert entry.label == "s1" and f.read() == result_path.read_bytes() and entry.converged
