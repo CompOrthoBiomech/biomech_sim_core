@@ -230,24 +230,37 @@ class FebioResult:
         u = self.node_data(index, "displacement")
         return self.points if u is None else self.points + u
 
-    def element_data(self, index: int, variable: str, how: str) -> dict[str, np.ndarray]:
-        """Domain -> (n_elements,) measure of `variable`, for the domains it is plotted on."""
-        group = self._state(index).get(f"element_data/{variable}")
-        if not isinstance(group, h5py.Group):
-            return {}
-        return {
-            name: measure(np.asarray(ds), variable, how) for name, d in self.domains.items() if isinstance(ds := group.get(d.dataset), h5py.Dataset)
-        }
+    def _raw(self, index: int, location: str, variable: str, key: str, baseline: int | None) -> np.ndarray | None:
+        """A dataset at a state, minus the same dataset at `baseline` (if given and
+        present there)."""
+        ds = self._state(index).get(f"{location}_data/{variable}/{key}")
+        if not isinstance(ds, h5py.Dataset):
+            return None
+        data = np.asarray(ds, dtype=float)
+        if baseline is not None:
+            base = self._state(baseline).get(f"{location}_data/{variable}/{key}")
+            if isinstance(base, h5py.Dataset) and base.shape == ds.shape:
+                data = data - np.asarray(base, dtype=float)
+        return data
 
-    def surface_data(self, index: int, variable: str, how: str) -> dict[str, dict[str, np.ndarray]]:
+    def element_data(self, index: int, variable: str, how: str, baseline: int | None = None) -> dict[str, np.ndarray]:
+        """Domain -> (n_elements,) measure of `variable`, for the domains it is plotted on.
+        With `baseline`, the measure of the change since that state (the field is
+        subtracted before the measure, as the convergence QoIs' `baseline_time`)."""
+        out = {}
+        for name, d in self.domains.items():
+            raw = self._raw(index, "element", variable, d.dataset, baseline)
+            if raw is not None:
+                out[name] = measure(raw, variable, how)
+        return out
+
+    def surface_data(self, index: int, variable: str, how: str, baseline: int | None = None) -> dict[str, dict[str, np.ndarray]]:
         """Surface -> {"": facet-wise sum over its copies, other surface: that copy}
-        (a surface without copies has only ""), for the surfaces it is plotted on."""
-        group = self._state(index).get(f"surface_data/{variable}")
-        if not isinstance(group, h5py.Group):
-            return {}
+        (a surface without copies has only ""), for the surfaces it is plotted on.
+        `baseline` as in `element_data`."""
         out = {}
         for name, s in self.surfaces.items():
-            raw = {other: np.asarray(ds, dtype=float) for key, other in s.copies.items() if isinstance(ds := group.get(key), h5py.Dataset)}
+            raw = {other: r for key, other in s.copies.items() if (r := self._raw(index, "surface", variable, key, baseline)) is not None}
             if not raw:
                 continue
             values = {"": measure(np.sum(list(raw.values()), axis=0), variable, how)}
@@ -255,6 +268,10 @@ class FebioResult:
                 values |= {other: measure(v, variable, how) for other, v in raw.items()}
             out[name] = values
         return out
+
+    def state_at(self, time: float) -> int:
+        """The state closest to `time`."""
+        return int(np.argmin(np.abs(np.asarray(self.times) - time)))
 
 
 class FebioScene:
@@ -301,24 +318,29 @@ class FebioScene:
         self.points.SetData(self._ns.numpy_to_vtk(np.ascontiguousarray(xyz, dtype=float), deep=True))
         self.points.Modified()
 
-    def color_by(self, index: int, variable: Variable | None, how: str, copy: str = "", smooth: bool = False) -> dict[str, np.ndarray]:
+    def color_by(
+        self, index: int, variable: Variable | None, how: str, copy: str = "", smooth: bool = False, baseline: int | None = None
+    ) -> dict[str, np.ndarray]:
         """Attach the field (array `field`) to every block that has it; the others lose
         theirs. Element and surface variables are cell data, or with `smooth` point data
         averaged from each block's own cells (no smearing across domains: a node on the
         cartilage-bone boundary gets the cartilage average in the cartilage block). Node
         variables are point data. `copy` selects one interface's copy of a surface
-        variable ("" = the sum). Returns "domain:<name>" / "surface:<name>" -> the values
+        variable ("" = the sum). `baseline`: show the change since that state.
+        Returns "domain:<name>" / "surface:<name>" -> the values
         as shown (cell values, or point values at the block's nodes), e.g. for the colour
         range."""
         cell: dict[str, np.ndarray] = {}
         point: np.ndarray | None = None
         if variable is not None and variable.location == "element":
-            cell = {f"domain:{n}": v for n, v in self.result.element_data(index, variable.name, how).items()}
+            cell = {f"domain:{n}": v for n, v in self.result.element_data(index, variable.name, how, baseline).items()}
         elif variable is not None and variable.location == "surface":
-            data = self.result.surface_data(index, variable.name, how)
+            data = self.result.surface_data(index, variable.name, how, baseline)
             cell = {f"surface:{n}": v[copy] for n, v in data.items() if copy in v}
         elif variable is not None and variable.location == "node":
             data = self.result.node_data(index, variable.name)
+            if data is not None and baseline is not None and (base := self.result.node_data(baseline, variable.name)) is not None:
+                data = data - base
             point = None if data is None else measure(data, variable.name, how)
         shared = None if point is None else self._array(point)
         shown: dict[str, np.ndarray] = {}

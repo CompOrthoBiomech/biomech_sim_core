@@ -10,6 +10,7 @@ place from its blob store (e.g. on the CougShare mount); only what is shown is r
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -19,8 +20,11 @@ from trame.ui.vuetify3 import SinglePageWithDrawerLayout
 from trame.widgets import html
 from trame.widgets import vuetify3 as v3
 
-from ..catalog.browse import Browser, Node
+from ..catalog.browse import Browser, Node, stage_graph
 from ..models import Artifact
+from .convergence import ConvergencePanel, is_convergence, load_convergence
+from .graph import to_svg
+from .preview import PreviewPanel, preview_kind, read_table, read_text
 from .result_panel import ResultPanel
 from .results import Studies
 from .viewer import make_server
@@ -48,12 +52,24 @@ def study_roots(paths: list[Path]) -> list[Path]:
 
 
 class Dashboard:
+    """The app. The main area (`main` in the state) shows, for the selection:
+
+    * "result" - an HDF5 FEBio result in the 3-D result panel;
+    * "preview" - a mesh or segmentation in the 3-D preview panel;
+    * "convergence" - a mesh-convergence activity's QoI table;
+    * "text" / "table" - a text file (log, .feb, JSON, YAML) / the head of a Parquet table;
+    * "graph" - for a study, workflow, subject or stage: the pipeline graph;
+    * "" - nothing (the details take the whole width).
+    """
+
     def __init__(self, studies: Studies, server: Any = None) -> None:
         self.server = server or make_server()
         self.state = self.server.state
         self.studies = studies
         self.browser: Browser = studies.browser()
         self.panel = ResultPanel(self.server)
+        self.preview = PreviewPanel(self.server)
+        self.convergence = ConvergencePanel(self.server, self.open_qoi)
         self._paths: dict[str, tuple[str, ...]] = {}
         self._nodes: dict[str, Node] = {}
         s = self.state
@@ -74,12 +90,22 @@ class Dashboard:
                 "downstream": [],
                 "upstream_n": 0,
                 "downstream_n": 0,
-                "viewable": False,
-                "detail_tab": "view",
+                "main": "",
+                "detail_tab": "controls",
+                "text": "",
+                "text_note": "",
+                "table_rows": [],
+                "table_headers": [],
+                "table_note": "",
+                "graph_svg": "",
+                "graph_title": "",
+                "back": None,  # {"node", "title"}: return to where a link came from
             }
         )
         s.change("query", "superseded")(lambda **_: self.refresh())
         s.change("tree_active")(lambda tree_active, **_: self.select(tree_active[0] if tree_active else None))
+        self.server.trigger("pick_stage")(self.pick_stage)
+        self.server.controller.on_server_bind.add(self._bind_routes)
         self.refresh()
         self._build_ui()
 
@@ -100,9 +126,9 @@ class Dashboard:
         if len(tree) == 1 and not s.tree_opened:
             s.tree_opened = [tree[0].id]
 
-    def reveal(self, node_id: str) -> None:
+    def reveal(self, node_id: str, back: dict[str, str] | None = None) -> None:
         """Open the tree down to a node and select it (turns on superseded artifacts if
-        the node is one)."""
+        the node is one). `back`: where to offer to return to."""
         if not node_id:
             return
         if node_id not in self._paths and not self.state.superseded:
@@ -113,34 +139,59 @@ class Dashboard:
             return
         self.state.tree_opened = sorted({*(self.state.tree_opened or []), *path[:-1]})
         self.state.tree_active = [node_id]
-        self.select(node_id)
+        self.select(node_id, back)
 
-    # -- details ---------------------------------------------------------------------
-    def select(self, node_id: str | None) -> None:
+    # -- selection ---------------------------------------------------------------------
+    def select(self, node_id: str | None, back: dict[str, str] | None = None) -> None:
         s = self.state
         if node_id == s.selected:
             return
-        s.selected = node_id
+        s.selected, s.back = node_id, back
         node = self._nodes.get(node_id or "")
+        self._show("")
         if node is None:
-            s.detail, s.viewable = None, False
-            self.panel.load(None)
+            s.detail = None
             return
         if node.artifact is None:
-            s.detail = {"title": node.title, "kind": node.kind, "icon": _ICONS[node.kind]}
+            s.detail = {"title": node.title, "kind": node.kind, "icon": _ICONS[node.kind], "id": "", "download": False}
             s.detail_rows = [["children", str(len(node.children))], ["artifacts below", str(sum(1 for n, _ in node.walk() if n.artifact))]]
             s.detail_params = s.detail_metadata = ""
-            s.upstream = s.downstream = []
-            s.viewable = False
-            self.panel.load(None)
+            s.upstream, s.downstream, s.upstream_n, s.downstream_n = [], [], 0, 0
+            self._show_graph(node_id or "")
             return
         self._show_artifact(node.artifact)
+
+    def _show(self, main: str) -> None:
+        """Switch the main area; panels that are not shown let go of their data."""
+        s = self.state
+        if main != "result":
+            self.panel.load(None)
+        if main != "preview":
+            self.preview.load(None)
+        if main != "convergence":
+            self.convergence.load(None)
+        if main != "text":
+            s.text = s.text_note = ""
+        if main != "table":
+            s.table_rows, s.table_headers, s.table_note = [], [], ""
+        if main != "graph":
+            s.graph_svg = ""
+        s.main = main
+        s.detail_tab = "controls" if main in ("result", "preview", "convergence") else "details"
 
     def _show_artifact(self, art: Artifact) -> None:
         s, b = self.state, self.browser
         act = b.generated_by(art)
         current = self.studies.current.get(art.id)
-        s.detail = {"title": f"{art.name}", "kind": art.kind, "icon": _ICONS["artifact"], "current": current is not None}
+        present = self._store_has(art)
+        s.detail = {
+            "title": art.name,
+            "kind": art.kind,
+            "icon": _ICONS["artifact"],
+            "current": current is not None,
+            "id": str(art.id),
+            "download": present,
+        }
         rows = [
             ["kind / format", f"{art.kind} / {_value(art.format)}"],
             ["handle", current or "superseded"],
@@ -150,7 +201,7 @@ class Dashboard:
             ["size", _size(art.size_bytes)],
             ["digest", art.digest],
             ["phi level", _value(art.phi_level)],
-            ["blob", "present" if self._store_has(art) else "not in the store (evicted?)"],
+            ["blob", "present" if present else "not in the store (evicted?)"],
         ]
         if act is not None:
             took = (act.ended_at - act.started_at).total_seconds() if act.ended_at else None
@@ -167,9 +218,90 @@ class Dashboard:
         s.detail_metadata = json.dumps(art.metadata.model_dump(mode="json"), indent=1)
         up, down = b.upstream(art.id), b.downstream(art.id)
         s.upstream, s.downstream, s.upstream_n, s.downstream_n = self._refs(up), self._refs(down), len(up), len(down)
-        entry = self.studies.result_entry(art)
-        s.viewable = entry is not None
-        self.panel.load(entry)
+        if not present:
+            return
+        store = self.studies.stores[art.study_id]
+        siblings = [a for a in self.studies.catalog.artifacts.values() if art.generated_by and a.generated_by == art.generated_by]
+        if (entry := self.studies.result_entry(art)) is not None:
+            self._show("result")
+            self.panel.load(entry)
+        elif is_convergence(art, {a.name for a in siblings}):
+            self._show("convergence")
+            self.convergence.load(load_convergence(siblings, store))
+        elif (kind := preview_kind(art)) == "text":
+            self._show("text")
+            s.text, s.text_note = read_text(store.open(art.digest), art.size_bytes)
+        elif kind == "table":
+            self._show("table")
+            rows, columns, s.table_note = read_table(store.local_path(art.digest))
+            s.table_headers = [{"title": c, "key": c} for c in columns]
+            s.table_rows = rows
+        elif kind in ("mesh", "segmentation"):
+            self._show("preview")
+            self.preview.load(store.local_path(art.digest), art)
+
+    def _show_graph(self, node_id: str) -> None:
+        """The pipeline graph of a study (all workflows) or of the selected workflow;
+        a selected stage is outlined."""
+        path = self._paths.get(node_id, ())
+        nodes = [self._nodes[i] for i in path]
+        study_id = UUID(path[0].split(":", 1)[1])
+        workflow = nodes[1].title if len(nodes) > 1 else None
+        stage = nodes[3].title if len(nodes) > 3 else None
+        graph = stage_graph(self.browser, study_id, workflow)
+        self._show("graph")
+        self.state.graph_svg = to_svg(graph, selected=stage)
+        self.state.graph_title = f"pipeline of {workflow or 'all workflows'} ({nodes[0].title.split(' — ')[0]})"
+
+    def pick_stage(self, name: str | None) -> None:
+        """A click on a stage in the graph: select that stage in the tree (under the
+        selected workflow and subject if there is one)."""
+        if not name:
+            return
+        path = self._paths.get(self.state.selected or "", ())
+        scopes = [path[: min(len(path), 3)], path[:2], path[:1]]  # subject, workflow, study
+        for scope in scopes:
+            if not scope:
+                continue
+            for node, _ in self._nodes[scope[-1]].walk():
+                if node.kind == "stage" and node.title == name:
+                    self.reveal(node.id)
+                    return
+
+    def open_qoi(self, row: dict[str, Any]) -> None:
+        """From the convergence table: the production level's result, showing the QoI."""
+        data = self.convergence.data
+        if data is None:
+            return
+        production = data.summary.get("production_level")
+        selected = self.state.selected
+        target = next(
+            (
+                a
+                for a in self.studies.catalog.artifacts.values()
+                if a.id in self.studies.current
+                and self.studies.current[a.id].split("/")[-1] == production
+                and (data.subject is None or data.subject in self.studies.current[a.id])
+                and self.studies.result_entry(a) is not None
+            ),
+            None,
+        )
+        if target is None or selected is None:
+            return
+        back = {"node": selected, "title": "back to the convergence table"}
+        self.reveal(f"artifact:{target.id}", back)
+        variable = f"{row['location']}:{row['variable']}"
+        change = f"; change to finer {row['change_label']}" if row["change_label"] else ""
+        self.panel.focus(
+            variable,
+            row["measure"],
+            float(row["time"]),
+            None if row.get("baseline_time") is None else float(row["baseline_time"]),
+            [row["region"]],
+            label=f"QoI {row['metric']} · {row['region']} at t = {row['time']:g}"
+            + (f", change since t = {row['baseline_time']:g}" if row.get("baseline_time") is not None else "")
+            + f" ({production}){change}. Horn exclusions, if configured, are not applied in this view.",
+        )
 
     def _refs(self, artifacts: list[Artifact]) -> list[dict[str, str]]:
         """Lineage entries, current artifacts first, then newest first; at most
@@ -183,6 +315,32 @@ class Dashboard:
     def _store_has(self, art: Artifact) -> bool:
         store = self.studies.stores.get(art.study_id)
         return store is not None and store.exists(art.digest)
+
+    # -- downloads -----------------------------------------------------------------------
+    def download_name(self, art: Artifact) -> str:
+        """<name>__<handle label or digest prefix><suffix>, e.g.
+        febio_result_hdf5__mesh_convergence-knee001-h0_5.hdf5."""
+        label = self.studies.current.get(art.id)
+        tag = re.sub(r"[^A-Za-z0-9_.-]+", "-", label).strip("-") if label else art.digest.split(":")[-1][:12]
+        return f"{art.name}__{tag}{art.suffix or ''}"
+
+    def _bind_routes(self, wslink_server: Any) -> None:
+        """GET /download/<artifact id>: the artifact's bytes, for catalogued artifacts
+        only (never an arbitrary path)."""
+        from aiohttp import web
+
+        async def download(request: web.Request) -> web.StreamResponse:
+            try:
+                art = self.studies.catalog.artifacts[UUID(request.match_info["artifact_id"])]
+            except (KeyError, ValueError):
+                raise web.HTTPNotFound() from None
+            store = self.studies.stores.get(art.study_id)
+            if store is None or not store.exists(art.digest):
+                raise web.HTTPNotFound(text="blob not in the store (evicted?)")
+            headers = {"Content-Disposition": f'attachment; filename="{self.download_name(art)}"'}
+            return web.FileResponse(store.local_path(art.digest), headers=headers)
+
+        wslink_server.app.router.add_get("/download/{artifact_id}", download)
 
     # -- layout ------------------------------------------------------------------------
     def _build_ui(self) -> None:
@@ -228,19 +386,59 @@ class Dashboard:
                         density="compact",
                         open_on_click=False,
                     )
-            with layout.content, v3.VContainer(fluid=True, classes="pa-0 fill-height"), v3.VRow(no_gutters=True, classes="fill-height"):
-                with v3.VCol(cols=("viewable ? 4 : 12",), style="height: calc(100vh - 64px); overflow-y: auto", classes="pa-3"):
+            # No `fill-height` on the container: it makes it a flex box, and the row would
+            # then grow to its content's width (e.g. a .feb's long lines in the text view).
+            with (
+                layout.content,
+                v3.VContainer(fluid=True, classes="pa-0", style="height: calc(100vh - 64px)"),
+                v3.VRow(no_gutters=True, style="height: 100%; min-width: 0"),
+            ):
+                with v3.VCol(
+                    cols=("!main ? 12 : (main == 'convergence' || main == 'graph' || main == 'table') ? 3 : 4",),
+                    style="height: calc(100vh - 64px); overflow-y: auto; min-width: 0",
+                    classes="pa-3",
+                ):
                     html.Div("Search or pick something in the tree.", v_if="!detail", classes="text-medium-emphasis")
+                    v3.VBtn(
+                        "{{ back.title }}",
+                        v_if="back",
+                        prepend_icon="mdi-arrow-left",
+                        variant="text",
+                        size="small",
+                        click=(self.reveal, "[back.node]"),
+                        classes="mb-1 px-1",
+                    )
                     with v3.VCardTitle(v_if="detail", classes="d-flex align-center px-0"):
                         v3.VIcon("{{ detail.icon }}", classes="mr-2")
-                        html.Span("{{ detail.title }}")
+                        html.Span("{{ detail.title }}", style="overflow-wrap: anywhere")
                         v3.VChip("current", v_if="detail.current", color="success", size="small", classes="ml-2")
-                    with v3.VTabs(v_model=("detail_tab",), v_show="viewable", density="compact", classes="mb-2"):
-                        v3.VTab("View", value="view")
+                        v3.VSpacer()
+                        # A plain <a download>: trame's VBtn drops `download`, and clicking a plain
+                        # link starts a navigation, which closes the app's websocket.
+                        with html.A(
+                            v_if="detail.download",
+                            href=("'download/' + detail.id",),
+                            download=True,
+                            title="Download",
+                            classes="v-btn v-btn--icon v-btn--size-small v-btn--variant-text",
+                        ):
+                            v3.VIcon("mdi-download")
+                    with v3.VTabs(
+                        v_model=("detail_tab",),
+                        v_if="main == 'result' || main == 'preview' || main == 'convergence'",
+                        density="compact",
+                        classes="mb-2",
+                    ):
+                        v3.VTab("{{ main == 'convergence' ? 'Convergence' : 'View' }}", value="controls")
                         v3.VTab("Details", value="details")
-                    with html.Div(v_show="viewable && detail_tab == 'view'"):
-                        self.panel.controls()
-                    with html.Div(v_if="detail", v_show="!viewable || detail_tab == 'details'"):
+                    with html.Div(v_show="detail_tab == 'controls'"):
+                        with html.Div(v_show="main == 'result'"):
+                            self.panel.controls()
+                        with html.Div(v_show="main == 'preview'"):
+                            self.preview.controls()
+                        with html.Div(v_show="main == 'convergence'"):
+                            self.convergence.summary()
+                    with html.Div(v_if="detail", v_show="detail_tab == 'details'"):
                         with v3.VTable(density="compact"), html.Tbody(), html.Tr(v_for="row in detail_rows", key="row[0]"):
                             html.Td("{{ row[0] }}", classes="text-medium-emphasis", style="width: 8em")
                             html.Td("{{ row[1] }}", style="overflow-wrap: anywhere")
@@ -251,8 +449,37 @@ class Dashboard:
                                 html.Pre("{{ detail_params }}", style="font-size: 12px; white-space: pre-wrap")
                             with v3.VExpansionPanel(v_if="detail_metadata", title="Metadata"), v3.VExpansionPanelText():
                                 html.Pre("{{ detail_metadata }}", style="font-size: 12px; white-space: pre-wrap")
-                with v3.VCol(cols=8, v_show="viewable", classes="fill-height"):
-                    self.panel.view()
+                with v3.VCol(
+                    cols=("(main == 'convergence' || main == 'graph' || main == 'table') ? 9 : 8",),
+                    v_show="main",
+                    classes="fill-height",
+                    style="min-width: 0",
+                ):
+                    with html.Div(v_show="main == 'result'", classes="fill-height", style="width: 100%"):
+                        self.panel.view()
+                    with html.Div(v_show="main == 'preview'", classes="fill-height", style="width: 100%"):
+                        self.preview.view()
+                    with html.Div(v_if="main == 'convergence'"):
+                        self.convergence.table()
+                    with html.Div(v_if="main == 'text'", classes="pa-3", style="height: calc(100vh - 64px); overflow: auto"):
+                        html.Div("{{ text_note }}", v_if="text_note", classes="text-caption text-medium-emphasis mb-2")
+                        html.Pre("{{ text }}", style="font-size: 12px; line-height: 1.35; white-space: pre; font-family: monospace")
+                    with html.Div(v_if="main == 'table'", classes="pa-3"):
+                        html.Div("{{ table_note }}", classes="text-caption text-medium-emphasis mb-2")
+                        v3.VDataTable(
+                            items=("table_rows",),
+                            headers=("table_headers",),
+                            density="compact",
+                            items_per_page=50,
+                            fixed_header=True,
+                            height="calc(100vh - 200px)",
+                        )
+                    with html.Div(v_if="main == 'graph'", classes="pa-3", style="height: calc(100vh - 64px); overflow: auto"):
+                        html.Div("{{ graph_title }} — click a stage to open it", classes="text-caption text-medium-emphasis mb-2")
+                        html.Div(
+                            v_html=("graph_svg",),
+                            click="trigger('pick_stage', [($event.target.closest('[data-stage]') || {getAttribute: () => null}).getAttribute('data-stage')])",
+                        )
 
 
 def _lineage(title: str, key: str, reveal: Any) -> None:

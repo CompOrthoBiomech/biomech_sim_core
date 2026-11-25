@@ -69,10 +69,14 @@ class ResultPanel:
             robust_range=True,
             smooth=False,
             can_smooth=False,
+            baseline=-1,  # state index, -1: none
+            baselines=[],
             range_label="",
+            focus="",  # what a caller asked to show (e.g. a convergence QoI)
         )
-        self.state.change(self.k("variable"))(lambda **_: self.on_variable())
-        names = ("measure", "copy", "visible_domains", "visible_surfaces", "time_index", "deformed", "robust_range", "smooth")
+        self._variable: str | None = None  # the variable on_variable last set up
+        self.state.change(self.k("variable"))(lambda **_: self.on_variable() if self.get("variable") != self._variable else None)
+        names = ("measure", "copy", "visible_domains", "visible_surfaces", "time_index", "deformed", "robust_range", "smooth", "baseline")
         self.state.change(*map(self.k, names))(lambda **_: self.on_display())
 
     # -- state helpers ----------------------------------------------------------------
@@ -97,7 +101,7 @@ class ResultPanel:
             self._render()
             return
         self.result_view.load(entry)
-        self.entry = entry
+        self.entry, self._variable = entry, None
         result = self.result_view.result
         assert result is not None
         d = self.display = self.result_view.default_display()
@@ -113,13 +117,17 @@ class ResultPanel:
             variables=[{"title": f"{v.name} ({v.location})", "value": key} for key, v in variables.items()],
             n_states=result.n_states,
             time_index=result.n_states - 1,
+            baseline=-1,
+            baselines=[{"title": "(absolute)", "value": -1}, *({"title": f"t = {t:g}", "value": i} for i, t in enumerate(result.times))],
+            focus="",
             variable="element:stress" if "element:stress" in variables else None,
         )
         self.on_variable()
         self.reset_camera("anterior")
 
     def on_variable(self) -> None:
-        variable = self.get("variable")
+        """A new variable: its measures (default: effective), copies and what to show."""
+        variable = self._variable = self.get("variable")
         v = self.result_view.variables().get(variable or "") if self.result_view.result else None
         measures = list(v.measures) if v else []
         self._set(
@@ -157,6 +165,8 @@ class ResultPanel:
         d.domains, d.surfaces = set(self.get("visible_domains") or []), set(self.get("visible_surfaces") or [])
         d.state, d.deformed = int(self.get("time_index") or 0), bool(self.get("deformed"))
         d.robust_range, d.smooth = bool(self.get("robust_range")), bool(self.get("smooth") and self.get("can_smooth"))
+        base = self.get("baseline")
+        d.baseline = None if base is None or int(base) < 0 else int(base)
         self.result_view.update(d)
         r = self.result_view.range
         self._set(
@@ -164,6 +174,28 @@ class ResultPanel:
             range_label="" if r is None else f"range {r[0]:.4g} … {r[1]:.4g}",
         )
         self._render()
+
+    def focus(self, variable: str, measure: str, time: float, baseline_time: float | None, regions: list[str], label: str = "") -> None:
+        """Show one field as a QoI is computed: `variable` "<location>:<name>", the state
+        at `time`, the change since `baseline_time`, only `regions` (domains or
+        surfaces, by the variable's location)."""
+        result = self.result_view.result
+        if result is None or variable not in self.result_view.variables():
+            return
+        self._set(variable=variable)
+        self.on_variable()
+        surface = variable.startswith("surface:")
+        self._set(
+            measure=measure,
+            time_index=result.state_at(time),
+            baseline=-1 if baseline_time is None else result.state_at(baseline_time),
+            visible_domains=[] if surface else sorted(r for r in regions if r in result.domains),
+            visible_surfaces=sorted(r for r in regions if r in result.surfaces) if surface else [],
+            smooth=False,
+            focus=label,
+        )
+        self.on_display()
+        self.reset_camera("peak")
 
     def reset_camera(self, view: str = "anterior") -> None:
         self.result_view.reset_camera(view)
@@ -180,14 +212,24 @@ class ResultPanel:
         with html.Div(v_show=(k("loaded"),)):
             html.Div(f"{{{{ {k('label')} }}}}", classes="text-subtitle-2")
             html.Div(f"{{{{ {k('time_label')} }}}}", classes="text-caption mb-2")
+            v3.VAlert(f"{{{{ {k('focus')} }}}}", v_if=k("focus"), density="compact", type="info", variant="tonal", classes="mb-2 text-caption")
             with html.Div(classes="d-flex mb-2"):
                 v3.VBtn("Anterior", click=lambda: self.reset_camera("anterior"), variant="tonal", size="small", classes="mr-1")
                 v3.VBtn("Superior", click=lambda: self.reset_camera("superior"), variant="tonal", size="small", classes="mr-1")
+                v3.VBtn(
+                    "Peak",
+                    click=lambda: self.reset_camera("peak"),
+                    variant="tonal",
+                    size="small",
+                    classes="mr-1",
+                    title="Look at the largest |values|",
+                )
                 v3.VBtn(icon="mdi-crop-free", click=lambda: self.reset_camera("keep"), variant="tonal", size="small")
             v3.VSelect(label="Variable", v_model=(k("variable"),), items=(k("variables"),), density="compact")
             v3.VSelect(label="Measure", v_model=(k("measure"),), items=(k("measures"),), density="compact", v_show=f"{k('measures')}.length > 1")
             v3.VSelect(label="Interface", v_model=(k("copy"),), items=(k("copies"),), density="compact", v_show=f"{k('copies')}.length > 0")
             v3.VSlider(label="State", v_model=(k("time_index"),), min=0, max=(f"{k('n_states')} - 1",), step=1, density="compact", hide_details=True)
+            v3.VSelect(label="Change since", v_model=(k("baseline"),), items=(k("baselines"),), density="compact", hide_details=True)
             v3.VSwitch(label="Deformed", v_model=(k("deformed"),), density="compact", hide_details=True)
             v3.VSwitch(
                 label="Smooth (average to nodes)",

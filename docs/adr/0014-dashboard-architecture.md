@@ -78,12 +78,48 @@
        only those are shown unless "show superseded" is on. Re-runs otherwise bury
        the current results; knee_contact has 62 model builds.
    - **Detail panel:** the artifact's metadata, its generating activity (parameters,
-     environment, code ref, status) and its lineage (upstream and downstream).
-     - A preview is chosen by artifact `kind` and format: an HDF5 `simulation_result`
-       opens the 3-D result panel. Image, mesh and table previews come later.
-     - Unsupported kinds show metadata only.
-   - **Planned:** compare-runs (side-by-side metadata and QoIs, MLflow-style; the
-     mesh-convergence panel is a case of it) and a lineage graph.
+     environment, code ref, status) and its lineage (upstream and downstream), with a
+     download link. The main area shows a preview chosen by artifact `kind` and format
+     (`dashboard.preview`):
+     - an HDF5 `simulation_result`: the 3-D result panel;
+     - meshes (VTU, VTP, legacy VTK, STL, multi-block VTKHDF): one actor per block,
+       starting with the volume blocks only (kneemesh's VTKHDF also holds its surface
+       sets), optionally coloured by an array;
+     - segmentations (NRRD, NIfTI, MHA): one smoothed surface per label, in the
+       image's physical frame (origin, spacing, direction), so it overlays the meshes;
+     - text (logs, `.feb`, JSON, YAML, XDMF): up to 400 kB; larger files show their
+       first fifth and last four fifths of that (a log's end is what matters). About
+       1 MB took several seconds to reach and render in the browser;
+     - Parquet tables: the first 500 rows;
+     - a `mesh_convergence` activity's outputs: the convergence panel (below);
+     - anything else: metadata only. Image (CT/MR) slices are not done yet.
+   - **Downloads:** `GET /download/<artifact id>` on the dashboard's own server
+     serves a catalogued artifact's blob as `<name>__<handle label><suffix>`. It never
+     serves arbitrary paths: unknown ids are 404. Hosted mode needs authentication in
+     front of it (as for the whole app). The link is a plain `<a download>`: a
+     navigation to it would close the app's websocket.
+   - **Pipeline graph** (a study, workflow, subject or stage selected): one node per
+     stage (activity name), an edge where a stage used an artifact another stage
+     made, coloured by phase (data and geometry / model and simulation / V&V and
+     calibration / other), with run and failure counts. Stages outside the selected
+     workflow that feed it (e.g. production's ingest used by mesh convergence) are
+     dashed. **Cycles are expected.** The provenance graph is acyclic (each iteration
+     makes new artifacts), but its stages need not be: an optimisation loop
+     (simulate -> compare -> update -> build -> simulate) is a cycle, and a stage
+     using its own output is a self-loop. The layout (`dashboard.graph`, no Graphviz)
+     breaks cycles by depth-first search in the order stages first ran, draws the
+     closing edges as dashed loops back, and layers the rest left to right. Clicking
+     a stage opens it in the tree.
+   - **Convergence panel** (`dashboard.convergence`): the verdict, the levels and the
+     QoI table (values per level, change at the production level, failing first).
+     Clicking a QoI opens the production level's result showing exactly that QoI's
+     field: variable, measure, region, time, and the change since its
+     `baseline_time` (the viewer can now subtract a baseline state). The camera looks
+     at the largest values (for surfaces, along their mean outward normal, e.g. up at
+     the femoral contact patch). Horn exclusions are not applied in the view, and it
+     says so.
+   - **Planned:** compare-runs (side-by-side metadata and QoIs, MLflow-style) and
+     image slice previews.
 7. **The 3-D viewer is a panel.**
    - `dashboard.result_panel.ResultPanel` builds its controls and view into a container
      it is given. Its trame state names are prefixed, so it does not clash with other
@@ -106,6 +142,11 @@
 - With no API layer, non-Python tools (e.g. a separate web front end) can't query the
   catalog yet (see decision 1).
 - One trame process serves one user's view state; hosted use needs the launcher.
+- The `dashboard` extra now includes SimpleITK and polars (segmentation and table
+  previews).
+- The mesh and segmentation readers (VTK, SimpleITK) need a file path, so those
+  previews use the blob's local path. Over HTTP they would have to fetch the file
+  first; only the FEBio result reader reads ranges.
 
 ## Alternatives considered
 - **Girder as the dashboard:** keeps its own MongoDB with its own folders and

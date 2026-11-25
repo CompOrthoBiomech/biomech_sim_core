@@ -367,7 +367,10 @@ cli = [
 ]
 dashboard = [
     { name = "h5py" },
+    { name = "polars" },
+    { name = "pynrrd" },
     { name = "pyyaml" },
+    { name = "simpleitk" },
     { name = "trame" },
     { name = "trame-vtk" },
     { name = "trame-vuetify" },
@@ -431,7 +434,7 @@ dev = [
 requires-dist = [
     { name = "alembic", marker = "extra == 'postgres'", specifier = ">=1.13" },
     { name = "biomech-sim-core", extras = ["imaging", "mesh"], marker = "extra == 'kneemesh'" },
-    { name = "biomech-sim-core", extras = ["mesh"], marker = "extra == 'dashboard'" },
+    { name = "biomech-sim-core", extras = ["mesh", "imaging"], marker = "extra == 'dashboard'" },
     { name = "biomech-sim-core", extras = ["postgres", "tables", "imaging", "mesh", "s3", "cli", "kneemesh", "febio", "dashboard"], marker = "extra == 'all'" },
     { name = "biomech-sim-core", extras = ["tables", "imaging", "mesh", "kneemesh", "febio"], marker = "extra == 'workflow'" },
     { name = "deltalake", marker = "extra == 'tables'", specifier = ">=0.22" },
@@ -440,6 +443,7 @@ requires-dist = [
     { name = "kneemesh", marker = "extra == 'kneemesh'", specifier = ">=0.2.4" },
     { name = "meshio", marker = "extra == 'febio'", specifier = ">=5.3" },
     { name = "obstore", marker = "extra == 's3'", specifier = ">=0.4" },
+    { name = "polars", marker = "extra == 'dashboard'", specifier = ">=1.10" },
     { name = "polars", marker = "extra == 'tables'", specifier = ">=1.10" },
     { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.2" },
     { name = "pydantic", specifier = ">=2.9" },

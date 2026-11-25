@@ -1,0 +1,210 @@
+"""Mesh-convergence panel (ADR-0012, ADR-0014): the verdict, the levels and the QoI
+table of a `mesh_convergence` activity; clicking a QoI opens the production level's
+result in the 3-D panel, showing that QoI's field, region, time and baseline.
+
+`load_convergence` reads the activity's two outputs (summary JSON, long Parquet table)
+into a `Convergence`; the UI is built by `ConvergencePanel`.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from trame.widgets import html
+from trame.widgets import vuetify3 as v3
+
+from ..models import Artifact, FileFormat
+from ..storage.local import LocalBlobStore
+
+#: Status colours (dataviz reference palette, fixed); always shown with icon + label.
+STATUS = {
+    "converged": ("#0ca30c", "mdi-check-circle", "converged"),
+    "not_converged": ("#d03b3b", "mdi-close-circle", "not converged"),
+    "not_assessed": ("#fab219", "mdi-alert", "not assessed"),
+}
+
+
+@dataclass
+class Convergence:
+    summary: dict[str, Any]
+    rows: list[dict[str, Any]]  # one per (metric, region, time point), see `qoi_rows`
+    levels: list[str]  # coarse to fine
+    subject: str | None
+
+
+def is_convergence(artifact: Artifact, sibling_names: set[str]) -> bool:
+    """A mesh_convergence output: its activity also made the summary and the table."""
+    return artifact.format in (FileFormat.JSON, FileFormat.PARQUET) and {"mesh_convergence", "mesh_convergence_summary"} <= sibling_names
+
+
+def load_convergence(outputs: list[Artifact], store: LocalBlobStore) -> Convergence:
+    """From the outputs of one mesh_convergence activity."""
+    import polars as pl
+
+    summary_art = next(a for a in outputs if a.name == "mesh_convergence_summary")
+    table_art = next(a for a in outputs if a.name == "mesh_convergence")
+    summary = json.loads(store.local_path(summary_art.digest).read_text())
+    df = pl.read_parquet(store.local_path(table_art.digest))
+    levels = [r["level"] for r in sorted(summary["levels"], key=lambda r: r["level_index"])]
+    subject = df["subject"][0] if "subject" in df.columns and len(df) else None
+    return Convergence(summary, qoi_rows(df, levels, summary.get("production_level")), levels, subject)
+
+
+def qoi_rows(df: Any, levels: list[str], production: str | None) -> list[dict[str, Any]]:
+    """One row per (metric, region, time point): values per level, the production
+    level's relative change to the next finer level, and whether it is assessed."""
+    tolerance_rows = []
+    keys = ("metric", "region", "time_point")
+    for group in df.partition_by(list(keys), maintain_order=True):
+        first = group.row(0, named=True)
+        by_level = {r["level"]: r for r in group.iter_rows(named=True)}
+        prod = by_level.get(production or "", {})
+        change = prod.get("rel_change_to_finer")
+        assessed = bool(first["assessed"])
+        ok = prod.get("within_tolerance")
+        status = "info" if not assessed else ("pass" if ok else "fail" if ok is False else "n/a")
+        tolerance_rows.append(
+            {
+                "id": len(tolerance_rows),
+                "metric": first["metric"],
+                "region": first["region"],
+                "time_point": first["time_point"],
+                "time": first["time"],
+                "baseline_time": first.get("baseline_time"),
+                "variable": first["variable"],
+                "measure": first["measure"],
+                "location": first.get("location") or "element",
+                "unit": first["unit"],
+                "values": [_fmt(by_level.get(lv, {}).get("value")) for lv in levels],
+                "change": change,
+                "change_label": "" if change is None or (isinstance(change, float) and math.isnan(change)) else f"{100 * change:.1f}%",
+                "status": status,
+                "assessed": assessed,
+            }
+        )
+    order = {"fail": 0, "pass": 1, "n/a": 2, "info": 3}
+    tolerance_rows.sort(key=lambda r: (order[r["status"]], -(r["change"] or 0.0)))
+    return tolerance_rows
+
+
+def _fmt(v: Any) -> str:
+    return "" if v is None or (isinstance(v, float) and math.isnan(v)) else f"{v:.4g}"
+
+
+class ConvergencePanel:
+    """Verdict, levels and QoIs; `on_open(row)` is called when a QoI is clicked."""
+
+    def __init__(self, server: Any, on_open: Callable[[dict[str, Any]], None], prefix: str = "cv_") -> None:
+        self.state, self.p, self.on_open = server.state, prefix, on_open
+        self.data: Convergence | None = None
+        self._set(loaded=False, verdict={}, levels=[], level_names=[], rows=[], failing_only=False, assessed_only=True, n_rows=0)
+        self.state.change(self.k("failing_only"), self.k("assessed_only"))(lambda **_: self._filter())
+
+    def k(self, name: str) -> str:
+        return self.p + name
+
+    def _set(self, **values: Any) -> None:
+        self.state.update({self.k(n): v for n, v in values.items()})
+
+    def load(self, data: Convergence | None) -> None:
+        self.data = data
+        if data is None:
+            self._set(loaded=False, rows=[], levels=[])
+            return
+        s = data.summary
+        colour, icon, label = STATUS.get(s.get("verdict", ""), STATUS["not_assessed"])
+        production = s.get("production_level")
+        self._set(
+            loaded=True,
+            verdict={
+                "colour": colour,
+                "icon": icon,
+                "label": label,
+                "reason": s.get("reason") or "",
+                "production": production,
+                "tolerance": f"{100 * s.get('tolerance', 0):.0f}%",
+                "subject": data.subject or "",
+            },
+            levels=[
+                {
+                    "level": r["level"] + (" (production)" if r["level"] == production else ""),
+                    "elements": f"{r['n_elements']:,}",
+                    "change": "" if r.get("max_rel_change_to_finer") is None else f"{100 * r['max_rel_change_to_finer']:.1f}%",
+                    "ok": {True: "✓", False: "✗"}.get(r.get("within_tolerance"), "–"),
+                    "worst": "" if not r.get("worst") else f"{r['worst']['metric']} · {r['worst']['region']}",
+                }
+                for r in sorted(s["levels"], key=lambda r: r["level_index"])
+            ],
+            level_names=data.levels,
+        )
+        self._filter()
+
+    def _filter(self) -> None:
+        if self.data is None:
+            return
+        rows = self.data.rows
+        if self.state[self.k("assessed_only")]:
+            rows = [r for r in rows if r["assessed"]]
+        if self.state[self.k("failing_only")]:
+            rows = [r for r in rows if r["status"] == "fail"]
+        self._set(rows=rows, n_rows=len(rows))
+
+    def open(self, row_id: int) -> None:
+        if self.data is not None:
+            self.on_open(self.data.rows[row_id] if self.data.rows[row_id]["id"] == row_id else next(r for r in self.data.rows if r["id"] == row_id))
+
+    def summary(self) -> None:
+        """Verdict and levels (for a side column)."""
+        k = self.k
+        with html.Div(v_if=k("loaded")):
+            with html.Div(classes="d-flex align-center mb-2"):
+                v3.VIcon(f"{{{{ {k('verdict')}.icon }}}}", color=(f"{k('verdict')}.colour",), classes="mr-2")
+                html.Span(f"{{{{ {k('verdict')}.label }}}}", classes="text-subtitle-1 font-weight-medium")
+            html.Div(
+                f"production level {{{{ {k('verdict')}.production }}}} · tolerance {{{{ {k('verdict')}.tolerance }}}} · "
+                f"{{{{ {k('verdict')}.subject }}}}",
+                classes="text-caption",
+            )
+            html.Div(f"{{{{ {k('verdict')}.reason }}}}", classes="text-caption mb-3")
+            with v3.VTable(density="compact"):
+                with html.Thead(), html.Tr():
+                    for h in ("level", "elements", "max change", ""):
+                        html.Th(h)
+                with html.Tbody(), html.Tr(v_for=f"lv in {k('levels')}", key="lv.level"):
+                    html.Td("{{ lv.level }}")
+                    html.Td("{{ lv.elements }}")
+                    html.Td("{{ lv.change }}")
+                    html.Td("{{ lv.ok }}")
+            html.Div(
+                "Click a QoI to see its field on the production mesh: the QoI's time, baseline and region.",
+                classes="text-caption text-medium-emphasis mt-3",
+            )
+
+    def table(self) -> None:
+        """The QoI table (for the main area)."""
+        k = self.k
+        with html.Div(v_if=k("loaded"), classes="pa-3", style="height: calc(100vh - 64px); overflow: auto"):
+            with html.Div(classes="d-flex align-center"):
+                html.Span(f"{{{{ {k('n_rows')} }}}} QoIs", classes="text-subtitle-1 mr-6")
+                v3.VSwitch(label="Failing only", v_model=(k("failing_only"),), density="compact", hide_details=True, classes="mr-6")
+                v3.VSwitch(label="Assessed only (no peaks)", v_model=(k("assessed_only"),), density="compact", hide_details=True)
+            with v3.VTable(density="compact", hover=True):
+                with html.Thead(), html.Tr():
+                    for h in ("", "QoI", "region", "t"):
+                        html.Th(h)
+                    html.Th("{{ name }}", v_for=f"name in {k('level_names')}", key="name", classes="text-right")
+                    html.Th("change at production", classes="text-right")
+                with html.Tbody(), html.Tr(v_for=f"r in {k('rows')}", key="r.id", click=(self.open, "[r.id]"), style="cursor: pointer"):
+                    with html.Td():
+                        v3.VIcon("mdi-close-circle", v_if="r.status == 'fail'", color="#d03b3b", size="small")
+                        v3.VIcon("mdi-check-circle", v_if="r.status == 'pass'", color="#0ca30c", size="small")
+                        v3.VIcon("mdi-information-outline", v_if="r.status == 'info'", size="small", title="reported, not assessed")
+                    html.Td("{{ r.metric }}", classes="text-no-wrap")
+                    html.Td("{{ r.region }}")
+                    html.Td("{{ r.time_point }}")
+                    html.Td("{{ v }}", v_for="(v, i) in r.values", key="i", classes="text-right")
+                    html.Td("{{ r.change_label }}{{ r.status == 'fail' ? ' ✗' : '' }}", classes="text-right text-no-wrap")

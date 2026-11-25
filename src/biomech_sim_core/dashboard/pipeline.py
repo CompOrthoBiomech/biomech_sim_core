@@ -30,6 +30,7 @@ class Display:
     domains: set[str] = field(default_factory=set)
     surfaces: set[str] = field(default_factory=set)
     smooth: bool = False  # element/surface data averaged to the nodes (per block)
+    baseline: int | None = None  # show the change since this state (as the QoIs' baseline_time)
     robust_range: bool = True  # 1st-99th percentile (peaks at contact edges, horns) instead of min-max
     fixed_range: tuple[float, float] | None = None
 
@@ -63,6 +64,7 @@ class ResultView:
         self.scalar_bar.VisibilityOff()
         renderer.AddViewProp(self.scalar_bar)
         self.range: tuple[float, float] | None = None
+        self._shown: dict[str, np.ndarray] = {}  # visible block -> shown values
 
     def load(self, entry: ResultEntry) -> None:
         self.close()
@@ -130,7 +132,8 @@ class ResultView:
         state = d.state % self.result.n_states
         self.scene.set_state(state, d.deformed)
         variable = self.variables().get(d.variable or "")
-        values = self.scene.color_by(state, variable, d.measure, d.copy, d.smooth)
+        baseline = None if d.baseline is None else d.baseline % self.result.n_states
+        values = self.scene.color_by(state, variable, d.measure, d.copy, d.smooth, baseline)
         shown: list[np.ndarray] = []
         for key, actor in self.actors.items():
             kind, name = key.split(":", 1)
@@ -144,10 +147,13 @@ class ResultView:
             mapper.SetScalarVisibility(key in values)
             if visible and key in values:
                 shown.append(values[key])
+        self._shown = {k: values[k] for k, a in self.actors.items() if a.GetVisibility() and k in values}
         self.range = d.fixed_range or _range(shown, d.robust_range)
         if self.range is not None and variable is not None:
             self.lut.SetTableRange(*self.range)
             lines = [variable.name, *([] if d.measure == "value" else [d.measure]), *([f"@ {d.copy}"] if d.copy else [])]
+            if baseline is not None:
+                lines.append(f"change since t = {self.result.times[baseline]:g}")
             if unit := self.unit(variable):
                 lines.append(f"[{unit}]")  # own line: long titles overflow the bar
             self.scalar_bar.SetTitle("\n".join(lines))
@@ -171,18 +177,58 @@ class ResultView:
 
     def reset_camera(self, view: str = "anterior") -> None:
         """Fit the visible blocks; `view` "anterior" (looking along +y, z up), "superior"
-        (looking down -z) or "keep" (current direction)."""
+        (looking down -z), "peak" (towards where the shown field is largest in
+        magnitude, see `peak_direction`) or "keep" (current direction)."""
         b = self.bounds()
         if b is None:
             return
         cam = self.renderer.GetActiveCamera()
-        center = [(b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2]
-        if view != "keep":
+        center = np.array([(b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2])
+        if view == "peak":
+            toward = self.peak_direction()
+            if toward is None:
+                view = "anterior"
+            else:
+                up = (0.0, 0.0, 1.0) if abs(toward[2]) < 0.9 else (0.0, 1.0, 0.0)
+                cam.SetFocalPoint(*center)
+                cam.SetPosition(*(center + 100 * toward))
+                cam.SetViewUp(*up)
+        if view in ("anterior", "superior"):
             direction = {"anterior": ((0, -1, 0), (0, 0, 1)), "superior": ((0, 0, 1), (0, 1, 0))}[view]
             cam.SetFocalPoint(*center)
             cam.SetPosition(*(c + 100 * d for c, d in zip(center, direction[0], strict=True)))
             cam.SetViewUp(*direction[1])
         self.renderer.ResetCamera(*b)
+        cam.OrthogonalizeViewUp()
+
+    def peak_direction(self, top: float = 95.0) -> np.ndarray | None:
+        """Unit vector from the shown blocks towards the camera that sees their top
+        (100 - `top`)% of |field| values: for surface facets their mean outward normal
+        (e.g. under the femoral cartilage for its contact patch), otherwise from the
+        blocks' centre out through those values' centroid. None if nothing is shown."""
+        if self.scene is None or self.result is None or not self._shown:
+            return None
+        from vtkmodules.util import numpy_support as ns
+
+        xyz = ns.vtk_to_numpy(self.scene.points.GetData())
+        threshold = np.percentile(np.abs(np.concatenate(list(self._shown.values()))), top)
+        normals, hot_points = [], []
+        for key, values in self._shown.items():
+            conn = self.scene.connectivity(key)
+            hot = np.abs(values) >= threshold
+            if len(values) == len(conn):  # cell values
+                corners = xyz[conn[hot]]
+                hot_points.append(corners.mean(axis=1))
+                if key.startswith("surface:") and len(corners):
+                    normals.append(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]).sum(axis=0))
+            else:  # point values at the block's nodes
+                hot_points.append(xyz[self.scene.block_nodes[key][hot]])
+        if normals and np.linalg.norm(n := np.sum(normals, axis=0)) > 0:
+            return n / np.linalg.norm(n)
+        pts = np.concatenate(hot_points) if hot_points else np.empty((0, 3))
+        nodes = np.unique(np.concatenate([self.scene.block_nodes[k] for k in self._shown]))
+        out = pts.mean(axis=0) - xyz[nodes].mean(axis=0) if len(pts) else np.zeros(3)
+        return out / np.linalg.norm(out) if np.linalg.norm(out) > 0 else None
 
     def time(self, state: int) -> float:
         assert self.result is not None
