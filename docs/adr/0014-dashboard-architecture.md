@@ -110,6 +110,14 @@
      breaks cycles by depth-first search in the order stages first ran, draws the
      closing edges as dashed loops back, and layers the rest left to right. Clicking
      a stage opens it in the tree.
+   - **Runs:** a study, workflow, subject or stage lists its runs (activities),
+     newest first, with **failed only** as a filter. Each run shows its state
+     (current: made an artifact the handles point to; superseded; failed), subject,
+     host and duration, and expands to the error, the parameters and links to its
+     outputs. Graph nodes read e.g. "1 current / 23 runs". GC evicts files, never the
+     records of runs, so the totals include every troubleshooting run. A stage with
+     only failed runs has no artifacts and so no tree node; clicking it in the graph
+     still lists its runs.
    - **Convergence panel** (`dashboard.convergence`): the verdict, the levels and the
      QoI table (values per level, change at the production level, failing first).
      Clicking a QoI opens the production level's result showing exactly that QoI's

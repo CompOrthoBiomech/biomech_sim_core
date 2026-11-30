@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -20,7 +22,7 @@ from trame.ui.vuetify3 import SinglePageWithDrawerLayout
 from trame.widgets import html
 from trame.widgets import vuetify3 as v3
 
-from ..catalog.browse import Browser, Node, stage_graph
+from ..catalog.browse import Browser, Node, Run, stage_graph
 from ..models import Artifact
 from .convergence import ConvergencePanel, is_convergence, load_convergence
 from .graph import to_svg
@@ -31,6 +33,26 @@ from .viewer import make_server
 from .widgets import enable_static, hinted
 
 _MAX_LINEAGE = 100
+_MAX_RUNS = 200
+#: Run state -> (colour, icon): dataviz status colours, always with icon + label.
+_RUN_STATE = {
+    "current": ("#0ca30c", "mdi-check-circle"),
+    "superseded": ("#8a8984", "mdi-history"),
+    "failed": ("#d03b3b", "mdi-alert-circle"),
+    "running": ("#fab219", "mdi-progress-clock"),
+}
+
+
+@dataclass(frozen=True)
+class Scope:
+    """A non-artifact selection: study, and optionally workflow, subject, stage."""
+
+    study_id: UUID
+    workflow: str | None = None
+    subject: str | None = None
+    stage: str | None = None
+
+
 _ICONS = {
     "study": "mdi-folder-account",
     "workflow": "mdi-sitemap",
@@ -73,6 +95,8 @@ class Dashboard:
         self.convergence = ConvergencePanel(self.server, self.open_qoi)
         self._paths: dict[str, tuple[str, ...]] = {}
         self._nodes: dict[str, Node] = {}
+        self._scope: Scope | None = None
+        self._runs: list[Run] = []
         s = self.state
         s.update(
             {
@@ -100,13 +124,22 @@ class Dashboard:
                 "table_note": "",
                 "graph_svg": "",
                 "graph_title": "",
-                "graph_vertical": True,  # long chains fit a tall panel at a readable size
+                "graph_vertical": True,
+                "runs": [],
+                "runs_n": 0,
+                "runs_failed_n": 0,
+                "runs_more": 0,
+                "runs_summary": "",
+                "runs_failed_only": False,  # long chains fit a tall panel at a readable size
                 "back": None,  # {"node", "title"}: return to where a link came from
             }
         )
         s.change("query", "superseded")(lambda **_: self.refresh())
-        s.change("graph_vertical")(lambda **_: self._show_graph(self.state.selected) if self.state.main == "graph" else None)
-        s.change("tree_active")(lambda tree_active, **_: self.select(tree_active[0] if tree_active else None))
+        s.change("graph_vertical")(lambda **_: self._show_scope(self._scope) if self.state.main == "graph" and self._scope else None)
+        s.change("runs_failed_only")(lambda **_: self._list_runs())
+        # An empty tree selection (e.g. a stage opened from the graph that has no tree
+        # node) keeps what is shown.
+        s.change("tree_active")(lambda tree_active, **_: self.select(tree_active[0]) if tree_active else None)
         self.server.trigger("pick_stage")(self.pick_stage)
         self.server.controller.on_server_bind.add(self._bind_routes)
         self.refresh()
@@ -156,11 +189,17 @@ class Dashboard:
             s.detail = None
             return
         if node.artifact is None:
+            path = self._paths.get(node_id or "", ())
+            titles = [self._nodes[i].title for i in path]
+            scope = Scope(
+                UUID(path[0].split(":", 1)[1]),
+                titles[1] if len(titles) > 1 else None,
+                titles[2] if len(titles) > 2 else None,
+                titles[3] if len(titles) > 3 else None,
+            )
             s.detail = {"title": node.title, "kind": node.kind, "icon": _ICONS[node.kind], "id": "", "download": False}
             s.detail_rows = [["children", str(len(node.children))], ["artifacts below", str(sum(1 for n, _ in node.walk() if n.artifact))]]
-            s.detail_params = s.detail_metadata = ""
-            s.upstream, s.downstream, s.upstream_n, s.downstream_n = [], [], 0, 0
-            self._show_graph(node_id or "")
+            self._show_scope(scope)
             return
         self._show_artifact(node.artifact)
 
@@ -243,26 +282,76 @@ class Dashboard:
             self._show("preview")
             self.preview.load(store.local_path(art.digest), art)
 
-    def _show_graph(self, node_id: str) -> None:
-        """The pipeline graph of a study (all workflows) or of the selected workflow;
-        a selected stage is outlined."""
-        path = self._paths.get(node_id, ())
-        nodes = [self._nodes[i] for i in path]
-        study_id = UUID(path[0].split(":", 1)[1])
-        workflow = nodes[1].title if len(nodes) > 1 else None
-        stage = nodes[3].title if len(nodes) > 3 else None
-        graph = stage_graph(self.browser, study_id, workflow)
+    def _show_scope(self, scope: Scope) -> None:
+        """A study, workflow, subject or stage: its pipeline graph (the selected stage
+        outlined) and its runs."""
+        s = self.state
+        self._scope = scope
+        s.detail_params = s.detail_metadata = ""
+        s.upstream, s.downstream, s.upstream_n, s.downstream_n = [], [], 0, 0
+        graph = stage_graph(self.browser, scope.study_id, scope.workflow)
         self._show("graph")
-        self.state.graph_svg = to_svg(graph, selected=stage, vertical=bool(self.state.graph_vertical))
-        self.state.graph_title = f"pipeline of {workflow or 'all workflows'} ({nodes[0].title.split(' — ')[0]})"
+        s.graph_svg = to_svg(graph, selected=scope.stage, vertical=bool(s.graph_vertical))
+        study = self.studies.catalog.studies.get(scope.study_id)
+        s.graph_title = f"pipeline of {scope.workflow or 'all workflows'} ({study.slug if study else scope.study_id})"
+        self._runs = self.browser.runs(scope.study_id, scope.workflow, scope.subject, scope.stage)
+        n = Counter(r.state for r in self._runs)
+        s.runs_summary = f"{len(self._runs)} runs: " + ", ".join(f"{n[k]} {k}" for k in ("current", "superseded", "failed", "running") if n[k])
+        s.runs_n, s.runs_failed_n = len(self._runs), n["failed"]
+        self._list_runs()
+
+    def _list_runs(self) -> None:
+        """The runs shown (newest first; failed only if asked), at most _MAX_RUNS."""
+        s = self.state
+        runs = [r for r in getattr(self, "_runs", []) if not s.runs_failed_only or r.state == "failed"]
+        s.runs = [self._run_item(r) for r in runs[:_MAX_RUNS]]
+        s.runs_more = max(0, len(runs) - _MAX_RUNS)
+
+    def _run_item(self, r: Run) -> dict[str, Any]:
+        act = r.activity
+        took = (act.ended_at - act.started_at).total_seconds() if act.ended_at else None
+        colour, icon = _RUN_STATE[r.state]
+        outputs = [
+            {
+                "node": f"artifact:{a.id}",
+                "title": self.browser.label(a),
+                "note": "current" if a.id in self.studies.current else "discarded" if a.id in self.studies.catalog.tombstoned else "superseded",
+            }
+            for a in r.outputs
+        ]
+        return {
+            "id": str(act.id),
+            "title": f"{act.started_at:%Y-%m-%d %H:%M} · {act.name}",
+            "state": r.state,
+            "colour": colour,
+            "icon": icon,
+            "subtitle": " · ".join(
+                x
+                for x in (
+                    self.browser.run_workflow(act),
+                    r.subject,
+                    act.host or "",
+                    f"{took:.1f} s" if took is not None else "",
+                    f"{r.discarded} output(s) discarded" if r.discarded else "",
+                )
+                if x
+            ),
+            "error": act.error or "",
+            "params": json.dumps(act.parameters, indent=1, default=str) if act.parameters else "",
+            "code": act.code_ref or "",
+            "outputs": outputs,
+        }
 
     def pick_stage(self, name: str | None) -> None:
         """A click on a stage in the graph: select that stage in the tree (under the
-        selected workflow and subject if there is one)."""
+        selected workflow and subject if there is one). A stage with no artifacts in
+        the tree (e.g. only failed runs) still shows its runs."""
         if not name:
             return
         path = self._paths.get(self.state.selected or "", ())
-        scopes = [path[: min(len(path), 3)], path[:2], path[:1]]  # subject, workflow, study
+        # subject, then workflow; the whole study only if no workflow is selected (its
+        # graph shows every workflow). Never another workflow's stage of the same name.
+        scopes = [path[: min(len(path), 3)], path[:2]] if len(path) > 1 else [path[:1]]
         for scope in scopes:
             if not scope:
                 continue
@@ -270,6 +359,14 @@ class Dashboard:
                 if node.kind == "stage" and node.title == name:
                     self.reveal(node.id)
                     return
+        current = getattr(self, "_scope", None)
+        if current is None:
+            return
+        s = self.state
+        s.selected, s.tree_active, s.back = f"stage-runs:{name}", [], None
+        s.detail = {"title": name, "kind": "stage", "icon": _ICONS["stage"], "id": "", "download": False}
+        s.detail_rows = [["in the tree", "no (no artifacts)"]]
+        self._show_scope(Scope(current.study_id, current.workflow, current.subject, name))
 
     def open_qoi(self, row: dict[str, Any]) -> None:
         """From the convergence table: the production level's result, showing the QoI."""
@@ -501,6 +598,46 @@ class Dashboard:
                 self.preview.controls()
             with html.Div(v_show="main == 'convergence'"):
                 self.convergence.summary()
+        with html.Div(v_if="runs_n && main == 'graph'", classes="mt-3"):
+            with html.Div(classes="d-flex align-center flex-wrap", style="gap: 8px"):
+                html.Span("Runs", classes="text-subtitle-1 font-weight-medium")
+                html.Span("{{ runs_summary }}", classes="text-caption text-medium-emphasis")
+            v3.VSwitch(
+                label=("`Failed only (${runs_failed_n})`",),
+                v_model=("runs_failed_only",),
+                disabled=("!runs_failed_n",),
+                density="compact",
+                hide_details=True,
+            )
+            html.Div(
+                "Every run stays on record; GC only evicts the files of discarded outputs.",
+                classes="text-caption text-medium-emphasis mb-1",
+            )
+            with v3.VExpansionPanels(variant="accordion"), v3.VExpansionPanel(v_for="r in runs", key="r.id"):
+                with v3.VExpansionPanelTitle():
+                    v3.VIcon("{{ r.icon }}", color=("r.colour",), size="small", classes="mr-2")
+                    with html.Div(style="min-width: 0"):
+                        html.Div("{{ r.title }} — {{ r.state }}", classes="text-body-2")
+                        html.Div("{{ r.subtitle }}", classes="text-caption text-medium-emphasis")
+                with v3.VExpansionPanelText():
+                    html.Pre(
+                        "{{ r.error }}",
+                        v_if="r.error",
+                        classes="text-caption mb-2 pa-2",
+                        style="white-space: pre-wrap; background: #fdecea; border-radius: 4px",
+                    )
+                    html.Div("code: {{ r.code }}", v_if="r.code", classes="text-caption")
+                    html.Div("No outputs recorded.", v_if="!r.outputs.length", classes="text-caption text-medium-emphasis")
+                    with v3.VList(density="compact", v_if="r.outputs.length"):
+                        v3.VListItem(
+                            v_for="o in r.outputs",
+                            key="o.node",
+                            title=("o.title",),
+                            subtitle=("o.note",),
+                            click=(self.reveal, "[o.node]"),
+                        )
+                    html.Pre("{{ r.params }}", v_if="r.params", style="font-size: 11px; white-space: pre-wrap")
+            html.Div("… and {{ runs_more }} older runs", v_if="runs_more", classes="text-caption text-medium-emphasis mt-1")
         with html.Div(v_if="detail", v_show="detail_tab == 'details'"):
             with v3.VTable(density="compact"), html.Tbody(), html.Tr(v_for="row in detail_rows", key="row[0]"):
                 html.Td("{{ row[0] }}", classes="text-medium-emphasis", style="width: 8em")

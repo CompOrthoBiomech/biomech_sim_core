@@ -112,6 +112,9 @@ class Activity(BioSimModel):
         "other",
     ]
     workflow_run_id: UUID | None = None
+    #: The subject it ran for (None: study level, or recorded before this field existed).
+    #: Places runs without outputs (e.g. failed ones) under their subject.
+    subject_id: UUID | None = None
     agent_id: UUID | None = None
     environment_id: str | None = None  # SoftwareEnvironment.id
     parameters: dict[str, JsonValue] = Field(default_factory=dict)

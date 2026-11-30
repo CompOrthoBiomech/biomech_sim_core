@@ -146,8 +146,12 @@ def _width(graph: StageGraph, name: str) -> float:
 
 
 def _subtitle(n) -> str:
-    runs = f"{n.runs} run{'s' if n.runs != 1 else ''}" if not n.external else "other workflow"
-    return f"{n.activity_type} · {runs}"
+    """e.g. "simulation · 1 current / 23 runs": the run that made the current result,
+    of all runs on record (GC evicts files, never the records of runs)."""
+    if n.external:
+        return f"{n.activity_type} · other workflow"
+    runs = f"{n.runs} run{'s' if n.runs != 1 else ''}"
+    return f"{n.activity_type} · {n.current} current / {runs}" if n.current != n.runs else f"{n.activity_type} · {runs}"
 
 
 def to_svg(graph: StageGraph, order: list[str] | None = None, selected: str | None = None, vertical: bool = False) -> str:
@@ -224,7 +228,8 @@ def to_svg(graph: StageGraph, order: list[str] | None = None, selected: str | No
         colour = PHASES[phase(n.activity_type, n.external)][1]
         tip = escape(
             f"{name} ({n.activity_type})"
-            + (f"\n{n.runs} runs, {n.failed} failed" if n.runs else "")
+            + (f"\n{n.runs} runs: {n.current} current, {n.failed} failed, {n.runs - n.current - n.failed} superseded" if n.runs else "")
+            + ("\nclick to list its runs" if n.runs else "")
             + (f"\nworkflows: {', '.join(sorted(n.workflows))}" if n.workflows else "")
             + ("\nproduces inputs for this workflow; runs elsewhere" if n.external else "")
         )

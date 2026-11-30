@@ -20,7 +20,14 @@ way code reads inputs and writes outputs.
 
 ## Consequences
 + Provenance is complete by construction for tracked steps.
-+ Failed runs are recorded too (debugging, compute accounting).
++ Failed runs are recorded too (debugging, compute accounting). A failed activity
+  keeps the outputs produced with `keep_on_failure` (by default: logs, `LogMeta`), so
+  an error like "see log" points at a log in the catalog. Partial results are
+  dropped. Before 2026-11-30 every output of a failed activity was dropped, leaving
+  its blobs unreferenced (GC then evicted three FEBio logs).
++ `Activity.subject_id` records the subject a run was for, so runs without outputs
+  (failed ones) can still be listed under their subject. Older records have none and
+  are shown as subject "(unknown)".
 - Untracked manual steps (e.g. hand-editing a segmentation in 3D Slicer) must be
   recorded via a small CLI/Slicer extension that creates a `manual` activity.
 

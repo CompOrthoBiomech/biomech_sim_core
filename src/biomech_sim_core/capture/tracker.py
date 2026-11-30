@@ -70,6 +70,7 @@ class ActivityContext:
         self._input_artifacts: list[Artifact] = []
         self.outputs: list[Artifact] = []
         self.blobs: list[Blob] = []
+        self._keep_on_failure: set[UUID] = set()  # output ids recorded even if the activity fails
 
     @overload
     def use(self, artifact: Artifact, role: str, materialize: Literal[True] = True) -> Path: ...
@@ -99,8 +100,12 @@ class ActivityContext:
         subject_id: UUID | None = None,
         phi_level: PhiLevel | None = None,
         labels: Mapping[str, str] | None = None,
+        keep_on_failure: bool | None = None,
     ) -> Artifact:
-        """Store an output file and stage its catalog record."""
+        """Store an output file and stage its catalog record. If the activity then
+        fails, only outputs with `keep_on_failure` are recorded (with the failed
+        activity); the default keeps logs (`LogMeta`), which say why it failed, and
+        drops everything else (partial results)."""
         path = Path(path)
         digest, size = self._tracker.store.put_file(path)
         self.blobs.append(Blob(digest=digest, size_bytes=size))
@@ -118,7 +123,14 @@ class ActivityContext:
             labels=dict(labels or {}),
         )
         self.outputs.append(art)
+        if keep_on_failure if keep_on_failure is not None else metadata.kind == "log":
+            self._keep_on_failure.add(art.id)
         return art
+
+    def kept_on_failure(self) -> tuple[list[Blob], list[Artifact]]:
+        outputs = [a for a in self.outputs if a.id in self._keep_on_failure]
+        digests = {a.digest for a in outputs}
+        return [b for b in self.blobs if b.digest in digests], outputs
 
 
 _PARAMS: TypeAdapter[dict[str, JsonValue]] = TypeAdapter(dict[str, JsonValue])
@@ -173,6 +185,7 @@ class Tracker:
             "name": name,
             "activity_type": activity_type,
             "workflow_run_id": self.workflow_run_id,
+            "subject_id": subject_id,
             "agent_id": self.agent_id,
             "environment_id": self.environment.id,
             "parameters": params,
@@ -190,7 +203,8 @@ class Tracker:
                 ended_at=utcnow(),
                 error="".join(traceback.format_exception_only(exc)).strip(),
             )
-            self.catalog.record_activity(failed, blobs=[], outputs=[])
+            blobs, outputs = ctx.kept_on_failure()  # e.g. the solver log: why it failed
+            self.catalog.record_activity(failed, blobs=blobs, outputs=outputs)
             raise
         else:
             done = Activity(**common, inputs=ctx.inputs, status=ActivityStatus.SUCCEEDED, ended_at=utcnow())

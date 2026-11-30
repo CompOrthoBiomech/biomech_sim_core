@@ -88,6 +88,7 @@ CREATE TABLE activity (
     name              text NOT NULL,
     activity_type     text NOT NULL,  -- values: Activity.activity_type (models/provenance.py)
     workflow_run_id   uuid REFERENCES workflow_run(id),
+    subject_id        uuid REFERENCES subject(id),    -- the subject it ran for (None: study level)
     agent_id          uuid REFERENCES agent(id),
     environment_id    text REFERENCES software_environment(id),
     parameters        jsonb NOT NULL DEFAULT '{}',
