@@ -6,7 +6,9 @@ Without `--execute` this is a dry run that only reports. Two steps:
 
 1. `--superseded`: tombstone every artifact that the study's handles do not need,
    i.e. not a current artifact (pointed to by a handle) and not upstream of one,
-   for example the outputs of troubleshooting re-runs. Each tombstone is a spool
+   for example the outputs of troubleshooting re-runs, and not pinned by a release.
+   `--drafts-only --older-than 14d` makes it a retention policy for draft runs
+   (ADR-0015): record runs' outputs stay. Each tombstone is a spool
    record (`TombstoneRecord`), so the decision is kept with the rest of the
    provenance and replays into any catalog. Records and lineage stay.
 2. GC (`biomech_sim_core.gc`): evict blobs that no live (non-tombstoned) artifact
@@ -29,15 +31,29 @@ from uuid import UUID
 from .catalog.memory import InMemoryCatalog
 
 
-def superseded_artifacts(catalog: InMemoryCatalog, current: set[UUID]) -> set[UUID]:
-    """Live artifacts that are neither current nor upstream of a current one."""
+def superseded_artifacts(catalog: InMemoryCatalog, current: set[UUID], drafts_only: bool = False, older_than: timedelta | None = None) -> set[UUID]:
+    """Live artifacts that are neither current, nor upstream of a current one, nor
+    pinned by a release. `drafts_only`: only outputs of draft runs (ADR-0015);
+    `older_than`: only artifacts created at least that long ago (a retention policy:
+    e.g. drafts older than 14 days)."""
+    from .catalog.standing import artifact_standing
+    from .models.common import utcnow
+
     if not current:
         raise ValueError("no current artifacts (no handles?): refusing to treat every artifact as superseded")
-    keep = set(current)
-    for a in current:
+    keep = set(current) | catalog.pinned_artifact_ids()
+    for a in list(keep):
         if a in catalog.artifacts:
             keep |= catalog.upstream(a)
-    return {a for a in catalog.artifacts if a not in keep and a not in catalog.tombstoned}
+    cutoff = None if older_than is None else utcnow() - older_than
+    return {
+        a
+        for a, art in catalog.artifacts.items()
+        if a not in keep
+        and a not in catalog.tombstoned
+        and (cutoff is None or art.created_at < cutoff)
+        and (not drafts_only or artifact_standing(catalog, a)[0] == "draft")
+    }
 
 
 def parse_duration(text: str) -> timedelta:
@@ -53,7 +69,15 @@ def _locked(study_root: Path) -> bool:
     return locks.is_dir() and any(locks.iterdir())
 
 
-def gc_study(study_root: Path, superseded: bool, grace: timedelta, execute: bool, reason: str) -> None:
+def gc_study(
+    study_root: Path,
+    superseded: bool,
+    grace: timedelta,
+    execute: bool,
+    reason: str,
+    drafts_only: bool = False,
+    older_than: timedelta | None = None,
+) -> None:
     from .catalog.spool import SpoolCatalog
     from .dashboard.results import Studies, _config, _path
     from .gc import execute_gc, plan_gc
@@ -68,7 +92,7 @@ def gc_study(study_root: Path, superseded: bool, grace: timedelta, execute: bool
     size = {d: store.local_path(d).stat().st_size for d, _ in store.iter_digests()}
 
     if superseded:
-        ids = superseded_artifacts(catalog, set(studies.current))
+        ids = superseded_artifacts(catalog, set(studies.current), drafts_only, older_than)
         by_name = Counter(catalog.artifacts[i].name for i in ids)
         print(f"{len(ids)} superseded artifacts to tombstone ({', '.join(f'{n} x{k}' for n, k in by_name.most_common())})")
         spool = SpoolCatalog(_path(study_root, str(_config(study_root)["storage"]["spool_dir"]))) if execute else None
@@ -94,10 +118,12 @@ def main() -> None:
     g.add_argument("study", type=Path, help="study root (config/config.yaml, handles/)")
     g.add_argument("--superseded", action="store_true", help="first tombstone artifacts the handles do not need")
     g.add_argument("--grace", type=parse_duration, default=timedelta(days=7), help="only blobs older than this (default 7d)")
+    g.add_argument("--drafts-only", action="store_true", help="only outputs of draft runs (ADR-0015); record runs stay")
+    g.add_argument("--older-than", type=parse_duration, default=None, help="only artifacts at least this old, e.g. 14d")
     g.add_argument("--reason", default="superseded by later runs (not needed by the current handles)")
     g.add_argument("--execute", action="store_true", help="really tombstone and delete (default: dry run)")
     args = parser.parse_args()
-    gc_study(args.study.resolve(), args.superseded, args.grace, args.execute, args.reason)
+    gc_study(args.study.resolve(), args.superseded, args.grace, args.execute, args.reason, args.drafts_only, args.older_than)
 
 
 if __name__ == "__main__":

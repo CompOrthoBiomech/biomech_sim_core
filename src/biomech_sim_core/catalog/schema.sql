@@ -79,7 +79,11 @@ CREATE TABLE workflow_run (
     workflow_version text,
     started_at       timestamptz NOT NULL,
     ended_at         timestamptz,
-    ro_crate_uri     text
+    ro_crate_uri     text,
+    -- ADR-0015: why it ran, and why it is a draft ('{}' = record run; NULL = recorded
+    -- before ADR-0015, treated as a draft). Only record runs' outputs may be cited.
+    purpose          text CHECK (purpose IN ('production', 'verification', 'calibration', 'validation', 'exploratory')),
+    draft_reasons    text[]
 );
 
 CREATE TABLE activity (

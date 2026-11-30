@@ -110,8 +110,9 @@ def test_default_metrics_are_principal_stress_and_strain_tails():
     for var in ("stress", "Lagrange_strain"):
         for tail, principal in (("max", 1), ("min", 3)):
             assert names[f"{tail}_principal_{principal}_{var}"] is False  # peaks: reported only
-            assert names[f"{tail}_p99_principal_{principal}_{var}"] is True
-            assert names[f"{tail}_p95_principal_{principal}_{var}"] is True
+            hi, lo = ("p99", "p95") if tail == "max" else ("p1", "p5")  # names state the percentile taken
+            assert names[f"{tail}_{hi}_principal_{principal}_{var}"] is True
+            assert names[f"{tail}_{lo}_principal_{principal}_{var}"] is True
     with pytest.raises(ValidationError, match="production_level"):
         MeshConvergenceParams.model_validate({"levels": LEVELS, "production_level": "nope"})
     with pytest.raises(ValidationError, match="unit"):
@@ -211,7 +212,7 @@ def test_percentiles_take_the_matching_tail():
     assert peak_max.reduce(values) == 100.0
     assert p99_max.reduce(values) == pytest.approx(np.percentile(values, 99))  # upper tail
     assert p95_min.reduce(values) == pytest.approx(np.percentile(values, 5))  # lower tail
-    assert p99_max.name == "max_p99_principal_1_stress" and p95_min.name == "min_p95_principal_3_stress"
+    assert p99_max.name == "max_p99_principal_1_stress" and p95_min.name == "min_p5_principal_3_stress" and p95_min.tail_percentile == 5
     with pytest.raises(ValidationError):
         FieldMetric(variable="stress", measure="principal_1", statistic="max", percentile=100)
 
@@ -421,3 +422,22 @@ def test_sum_copies_totals_a_surface_over_its_interfaces(tmp_path):
         ds[0, 2] = 99  # different facets
     with h5py.File(tmp_path / "r.hdf5") as f, pytest.raises(ValueError, match="same facets"):
         field_extremes(f, params)
+
+
+def test_threshold_leaves_out_near_zero_items_before_the_percentile(tmp_path):
+    """Mostly unloaded domain: the percentile describes the loaded items once near-zero
+    ones are left out; a metric's own threshold overrides the per-variable default."""
+    loaded = np.linspace(-6.0, -2.0, 6)  # 3rd principal stress of the loaded elements
+    p3 = np.concatenate([np.full(114, -0.01), loaded])  # 95% near zero, like a mostly unloaded cartilage
+    stress = np.stack([febio_order(np.diag([0.0, 0.0, v])) for v in p3])
+    contact_result(tmp_path / "r.hdf5", {2.0: np.zeros(100)}, stress)
+    base = {"variable": "stress", "measure": "principal_3", "statistic": "min", "percentile": 95, "regions": ["medial_tibial_cartilage"]}
+    params = MeshConvergenceParams.model_validate(
+        {"levels": LEVELS, "times": [2.0], "thresholds": {"stress": 0.05}, "metrics": [base, base | {"threshold": 0.0}]}
+    )
+    with h5py.File(tmp_path / "r.hdf5") as f:
+        filtered, everything = field_extremes(f, params)
+    assert filtered["threshold"] == 0.05 and filtered["n_items"] == 6 and filtered["n_elements"] == 120
+    assert filtered["value"] == pytest.approx(np.percentile(loaded, 5))
+    assert everything["n_items"] == 120 and everything["value"] == pytest.approx(np.percentile(p3, 5))
+    assert everything["value"] > filtered["value"] + 3  # the unloaded 95% pulled the tail towards zero

@@ -81,3 +81,7 @@ Read before designing anything: `docs/requirements.md`, `docs/architecture.md`,
 - Inspect provenance: `uv run python -m biomech_sim_core.catalog.spool show <spool_dir>`
 - Discard superseded re-runs + GC their blobs (dry run without `--execute`; ADR-0003):
   `uv run python -m biomech_sim_core.maintenance gc workflows/knee_contact --superseded --grace 1h --execute`
+  (retention for drafts only: add `--drafts-only --older-than 14d`; ADR-0015)
+- Runs are *draft* (dirty tree, local core install, exploratory) or *record*; only
+  record artifacts may be released/cited (ADR-0015). Try-outs:
+  `--config provenance='{purpose: exploratory}'`.

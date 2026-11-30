@@ -29,7 +29,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from ..models import Activity, Artifact
+from ..models import Activity, Artifact, run_standing
 from .memory import InMemoryCatalog
 
 NodeKind = Literal["study", "workflow", "subject", "stage", "artifact"]
@@ -98,6 +98,8 @@ class Run:
     outputs: list[Artifact]
     current: int  # outputs the handles point to
     discarded: int  # outputs tombstoned
+    standing: Literal["record", "draft"] = "draft"  # ADR-0015
+    draft_reasons: tuple[str, ...] = ()
 
 
 @dataclass
@@ -191,7 +193,8 @@ class Browser:
             state = (
                 "failed" if act.status.value == "failed" else "running" if act.status.value == "running" else "current" if current else "superseded"
             )
-            out.append(Run(act, state, who, outs, current, discarded))
+            standing, reasons = run_standing(self.catalog.workflow_runs.get(act.workflow_run_id) if act.workflow_run_id else None)
+            out.append(Run(act, state, who, outs, current, discarded, standing, tuple(reasons)))
         return sorted(out, key=lambda r: r.activity.started_at, reverse=True)
 
     def _sorted(self, ids: Iterable[UUID]) -> list[Artifact]:
@@ -211,13 +214,20 @@ class Browser:
         rest = re.sub(r"^(.*?) ?\(.*\)$", r"\1", rest)  # drop the handle key, e.g. "(xplt)"
         return f"{artifact.name} [{fmt}]" + (f" · {rest}" if rest else "")
 
-    def _visible(self, artifact: Artifact, superseded: bool) -> bool:
+    def standing(self, artifact: Artifact) -> tuple[Literal["record", "draft"], list[str]]:
+        from .standing import artifact_standing
+
+        return artifact_standing(self.catalog, artifact.id)
+
+    def _visible(self, artifact: Artifact, superseded: bool, record_only: bool = False) -> bool:
+        if record_only and self.standing(artifact)[0] != "record":
+            return False
         if artifact.id in self.catalog.tombstoned:  # discarded: shown with the superseded ones
             return superseded
         return superseded or not self.current or artifact.id in self.current
 
     # -- tree ------------------------------------------------------------------------
-    def tree(self, superseded: bool = False, studies: Iterable[UUID] | None = None) -> list[Node]:
+    def tree(self, superseded: bool = False, studies: Iterable[UUID] | None = None, record_only: bool = False) -> list[Node]:
         """The study tree (see the module docstring). Without `current` (no handles
         known) every artifact is shown."""
         wanted = set(studies) if studies is not None else None
@@ -231,7 +241,7 @@ class Browser:
             return index[node_id]
 
         for art in sorted(self.catalog.artifacts.values(), key=lambda a: a.created_at, reverse=True):
-            if (wanted is not None and art.study_id not in wanted) or not self._visible(art, superseded):
+            if (wanted is not None and art.study_id not in wanted) or not self._visible(art, superseded, record_only):
                 continue
             study = self.catalog.studies.get(art.study_id)
             if art.study_id not in roots:
@@ -246,14 +256,14 @@ class Browser:
         return sorted(roots.values(), key=lambda n: n.title)
 
     # -- search ----------------------------------------------------------------------
-    def search(self, query: str, limit: int = 50, threshold: float = 0.5, superseded: bool = False) -> list[Hit]:
+    def search(self, query: str, limit: int = 50, threshold: float = 0.5, superseded: bool = False, record_only: bool = False) -> list[Hit]:
         """Tree nodes matching `query`, best first. Each node is matched on its title and,
         for studies, subjects and artifacts, on their text fields and metadata."""
         if not query.strip():
             return []
         texts = self._texts()
         hits = []
-        for root in self.tree(superseded):
+        for root in self.tree(superseded, record_only=record_only):
             for node, path in root.walk():
                 text = " ".join([node.title, *texts.get(node.id, [])])
                 score = trigram_score(query, text)

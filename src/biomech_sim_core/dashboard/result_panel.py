@@ -75,6 +75,7 @@ class ResultPanel:
             focus="",  # what a caller asked to show (e.g. a convergence QoI)
         )
         self._variable: str | None = None  # the variable on_variable last set up
+        self._near_zero: float | None = None  # a focused QoI's threshold (else 1% of max)
         self.state.change(self.k("variable"))(lambda **_: self.on_variable() if self.get("variable") != self._variable else None)
         names = ("measure", "copy", "visible_domains", "visible_surfaces", "time_index", "deformed", "robust_range", "smooth", "baseline")
         self.state.change(*map(self.k, names))(lambda **_: self.on_display())
@@ -101,7 +102,7 @@ class ResultPanel:
             self._render()
             return
         self.result_view.load(entry)
-        self.entry, self._variable = entry, None
+        self.entry, self._variable, self._near_zero = entry, None, None
         result = self.result_view.result
         assert result is not None
         d = self.display = self.result_view.default_display()
@@ -165,6 +166,7 @@ class ResultPanel:
         d.domains, d.surfaces = set(self.get("visible_domains") or []), set(self.get("visible_surfaces") or [])
         d.state, d.deformed = int(self.get("time_index") or 0), bool(self.get("deformed"))
         d.robust_range, d.smooth = bool(self.get("robust_range")), bool(self.get("smooth") and self.get("can_smooth"))
+        d.near_zero = self._near_zero
         base = self.get("baseline")
         d.baseline = None if base is None or int(base) < 0 else int(base)
         self.result_view.update(d)
@@ -175,7 +177,16 @@ class ResultPanel:
         )
         self._render()
 
-    def focus(self, variable: str, measure: str, time: float, baseline_time: float | None, regions: list[str], label: str = "") -> None:
+    def focus(
+        self,
+        variable: str,
+        measure: str,
+        time: float,
+        baseline_time: float | None,
+        regions: list[str],
+        label: str = "",
+        near_zero: float | None = None,
+    ) -> None:
         """Show one field as a QoI is computed: `variable` "<location>:<name>", the state
         at `time`, the change since `baseline_time`, only `regions` (domains or
         surfaces, by the variable's location)."""
@@ -194,6 +205,7 @@ class ResultPanel:
             smooth=False,
             focus=label,
         )
+        self._near_zero = near_zero
         self.on_display()
         self.reset_camera("peak")
 
@@ -238,7 +250,7 @@ class ResultPanel:
                 density="compact",
                 hide_details=True,
             )
-            v3.VSwitch(label="Robust range (1st-99th pct)", v_model=(k("robust_range"),), density="compact", hide_details=True)
+            v3.VSwitch(label="Robust range (1st-99th pct, near-zero left out)", v_model=(k("robust_range"),), density="compact", hide_details=True)
             html.Div(f"{{{{ {k('range_label')} }}}}", classes="text-caption mb-3")
             for label, value, items in (("Domains", "visible_domains", "domains"), ("Surfaces", "visible_surfaces", "surfaces")):
                 v3.VSelect(

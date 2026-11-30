@@ -33,6 +33,7 @@ from .provenance import (
     ToolVersion,
     Usage,
     WorkflowRun,
+    run_standing,
 )
 from .study import HEAD_NECK_REGIONS, Release, Study, Subject
 
@@ -74,4 +75,5 @@ __all__ = [
     "UnitSystem",
     "Usage",
     "WorkflowRun",
+    "run_standing",
 ]

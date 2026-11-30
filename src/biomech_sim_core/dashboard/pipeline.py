@@ -32,6 +32,11 @@ class Display:
     smooth: bool = False  # element/surface data averaged to the nodes (per block)
     baseline: int | None = None  # show the change since this state (as the QoIs' baseline_time)
     robust_range: bool = True  # 1st-99th percentile (peaks at contact edges, horns) instead of min-max
+    #: Robust range: leave out |values| below this before the percentiles (unloaded
+    #: regions would otherwise pull the range towards zero and saturate the loaded
+    #: region). None: 1% of the largest |value| shown. A QoI's own threshold when
+    #: opened from the convergence table.
+    near_zero: float | None = None
     fixed_range: tuple[float, float] | None = None
 
 
@@ -148,7 +153,7 @@ class ResultView:
             if visible and key in values:
                 shown.append(values[key])
         self._shown = {k: values[k] for k, a in self.actors.items() if a.GetVisibility() and k in values}
-        self.range = d.fixed_range or _range(shown, d.robust_range)
+        self.range = d.fixed_range or _range(shown, d.robust_range, d.near_zero)
         if self.range is not None and variable is not None:
             self.lut.SetTableRange(*self.range)
             lines = [variable.name, *([] if d.measure == "value" else [d.measure]), *([f"@ {d.copy}"] if d.copy else [])]
@@ -235,10 +240,21 @@ class ResultView:
         return self.result.times[state % self.result.n_states]
 
 
-def _range(arrays: list[np.ndarray], robust: bool) -> tuple[float, float] | None:
+def _range(arrays: list[np.ndarray], robust: bool, near_zero: float | None = None) -> tuple[float, float] | None:
+    """Colour range of the shown values. Robust: the 1st-99th percentiles of the values
+    with |v| >= `near_zero` (default 1% of the largest |v|), keeping 0 as one end for
+    one-signed fields, so the unloaded (near-zero) region is the low colour and the
+    loaded region is spread over the scale instead of saturated. Otherwise min-max."""
     values = np.concatenate([a for a in arrays if len(a)]) if arrays else np.empty(0)
     if not len(values):
         return None
-    lo, hi = np.percentile(values, [1, 99]) if robust else (values.min(), values.max())
+    if robust:
+        floor = near_zero if near_zero is not None else 0.01 * float(np.abs(values).max())
+        loaded = values[np.abs(values) >= floor]
+        lo, hi = np.percentile(loaded if len(loaded) else values, [1, 99])
+        if len(loaded) < len(values):  # near-zero values were left out: keep 0 in range
+            lo, hi = min(lo, 0.0), max(hi, 0.0)
+    else:
+        lo, hi = values.min(), values.max()
     lo, hi = float(lo), float(hi)
     return (lo, hi) if hi > lo else (lo - 0.5, hi + 0.5)

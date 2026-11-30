@@ -20,7 +20,7 @@ are, for Cauchy stress and Green-Lagrange strain on every domain:
   * the 3rd (smallest) principal value's lower tail - compression
 
 each as the 99th and 95th percentile ("max_p99" = exceeded by 1% of the domain's
-elements; "min_p99" = the 1st percentile), plus the single-element peak (max / min).
+elements; "min_p1" = the 1st percentile, configured as percentile 99 of the lower tail), plus the single-element peak (max / min).
 Peaks are reported but not assessed by default: at contact edges, rigid attachments
 and other stress concentrations they grow with refinement and need not converge even
 when the model does. Percentiles are over items, not volume- or area-weighted, so they
@@ -111,6 +111,15 @@ class FieldMetric(BioSimModel):
     #: surface most facets are out of contact, so the tails would mostly measure the
     #: patch's size.
     nonzero_only: bool = False
+    #: Leave out items with |value| < threshold (the measured value, after the
+    #: baseline is subtracted; in the metric's unit) before taking the statistic.
+    #: Unloaded regions are mostly near zero, so percentiles over a whole domain
+    #: measure the loaded region's size and edge rather than its tissue: in
+    #: knee_contact, 70-86% of femoral cartilage elements are within 5% of zero and its
+    #: p5 3rd principal stress was -2.0 MPa over all elements, -5.9 MPa over the loaded
+    #: ones. Absolute, not relative to the peak: peaks don't converge, so a relative
+    #: cut-off would move the region between levels for numerical reasons.
+    threshold: float | None = Field(default=None, ge=0)
     #: Surface metrics: each region is a surface (e.g. a kneemesh face set) whose
     #: per-interface copies, <region>@<other surface>, are plotted separately; their
     #: values are summed facet by facet first (the copies have the same facets). For
@@ -139,8 +148,18 @@ class FieldMetric(BioSimModel):
         return tensor_kind(self.variable)
 
     @property
+    def tail_percentile(self) -> float | None:
+        """The percentile actually taken: `percentile` for the upper tail (max), its
+        complement for the lower tail (min), e.g. 5 for min with percentile 95."""
+        if self.percentile is None:
+            return None
+        return self.percentile if self.statistic == "max" else 100.0 - self.percentile
+
+    @property
     def name(self) -> str:
-        tail = self.statistic if self.percentile is None else f"{self.statistic}_p{self.percentile:g}"
+        """e.g. max_p99_principal_1_stress, min_p5_principal_3_stress: the percentile in
+        the name is the one taken (the 5th for a compressive tail), not `percentile`."""
+        tail = self.statistic if self.percentile is None else f"{self.statistic}_p{self.tail_percentile:g}"
         measure = "" if self.measure == "value" else f"_{self.measure}"
         return f"{tail}{measure}_{self.variable.replace(' ', '_')}"
 
@@ -160,9 +179,9 @@ class FieldMetric(BioSimModel):
     def reduce(self, values: np.ndarray) -> float | None:
         if len(values) == 0:
             return None
-        if self.percentile is None:
+        q = self.tail_percentile
+        if q is None:
             return float(values.max() if self.statistic == "max" else values.min())
-        q = self.percentile if self.statistic == "max" else 100.0 - self.percentile
         return float(np.percentile(values, q))
 
     def unit_for(self, units: UnitSystem) -> str:
@@ -212,6 +231,9 @@ class MeshConvergenceParams(BioSimModel):
     tolerance: float = Field(default=0.05, gt=0)
     #: |q_finer| at or below this is treated as zero: the change is not assessed.
     abs_floor: float = Field(default=1e-12, ge=0)
+    #: Plot variable -> near-zero threshold in its unit, for metrics without their own
+    #: `threshold` (see FieldMetric.threshold), e.g. {stress: 0.05, Lagrange strain: 0.001}.
+    thresholds: dict[str, float] = Field(default_factory=dict)
     horn_exclusion: HornExclusion | None = None
 
     @model_validator(mode="after")
@@ -348,6 +370,9 @@ def field_extremes(h5: h5py.File, p: MeshConvergenceParams) -> list[dict[str, An
                     d = d - data(base_key, metric, names)
                 values = metric.measure_of(d)
                 n_total = len(values)
+                threshold = metric.threshold if metric.threshold is not None else p.thresholds.get(metric.variable)
+                if threshold is not None:
+                    use &= np.abs(values) >= threshold
                 if (m := mask(metric, region, names[0])) is not None:
                     if len(m) != n_total:
                         raise ValueError(f"{region}: {n_total} {metric.variable!r} values for {len(m)} items in the mesh")
@@ -369,6 +394,7 @@ def field_extremes(h5: h5py.File, p: MeshConvergenceParams) -> list[dict[str, An
                         "region": region,
                         "n_elements": n_total,
                         "n_items": len(values),
+                        "threshold": threshold,
                         "sources": names,
                         "value": metric.reduce(values),
                     }

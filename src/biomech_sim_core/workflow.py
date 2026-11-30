@@ -49,6 +49,7 @@ from .capture.tracker import Tracker
 from .catalog.spool import SpoolCatalog
 from .models import Agent, AgentKind, Artifact, Study, Subject, ToolVersion, WorkflowRun
 from .models.common import BioSimModel
+from .models.provenance import GitState, RunPurpose
 from .storage.local import LocalBlobStore
 
 #: Namespace for name-derived ids. Never change it: ids would stop matching.
@@ -118,10 +119,29 @@ class StorageConfig(BioSimModel):
 
 class ProvenanceConfig(BioSimModel):
     require_clean_tree: bool = False
+    #: Overrides the workflow's own purpose (ADR-0015), e.g.
+    #: `--config provenance='{purpose: exploratory}'` for a try-out of the production
+    #: Snakefile, so its outputs are drafts whatever the state of the code.
+    purpose: RunPurpose | None = None
 
 
 class UnpinnedCodeError(RuntimeError):
     """A production run was started from code that no commit pins down."""
+
+
+def draft_reasons_for(git: GitState | None, local_core: str | None, purpose: str) -> list[str]:
+    """Why a run with this code state and purpose is a draft (ADR-0015); [] = record.
+    Decided from facts at the start of the run, so nobody has to remember to mark it."""
+    reasons = []
+    if git is None:
+        reasons.append("not a git checkout")
+    elif git.dirty:
+        reasons.append("uncommitted changes")
+    if local_core:
+        reasons.append(f"biomech_sim_core from a local directory ({local_core})")
+    if purpose == "exploratory":
+        reasons.append("exploratory run")
+    return reasons
 
 
 def _local_core_install() -> str | None:
@@ -189,7 +209,7 @@ class WorkflowContext:
     def subject_id(self, pseudonym: str) -> UUID:
         return stable_uuid("subject", self.study_cfg.slug, pseudonym)
 
-    def register_run(self, subjects: Mapping[str, Mapping[str, Any]]) -> UUID:
+    def register_run(self, subjects: Mapping[str, Mapping[str, Any]], purpose: RunPurpose = "production") -> UUID:
         """Spool the study, subjects, agent and WorkflowRun. Call once per invocation
         (Snakemake `onstart`). Idempotent on ingest: ids are stable.
 
@@ -206,6 +226,8 @@ class WorkflowContext:
                     f"biomech_sim_core is installed from a local directory ({local}); "
                     "remove the path override in [tool.uv.sources] and `uv sync` before a production run"
                 )
+        purpose = self.provenance.purpose or purpose
+        draft_reasons = draft_reasons_for(git, _local_core_install(), purpose)
         study = Study(id=self.study_id, **self.study_cfg.model_dump())
         self.catalog.add_study(study)  # validates head/neck policy before any work
         for pseudonym, info in subjects.items():
@@ -227,7 +249,11 @@ class WorkflowContext:
             engine="snakemake",
             workflow_name=self.workflow_name,
             workflow_version=(git.commit + ("-dirty" if git.dirty else "")) if git else None,
+            purpose=purpose,
+            draft_reasons=draft_reasons,
         )
+        if draft_reasons:
+            print(f"biomech_sim_core: this run is a DRAFT ({'; '.join(draft_reasons)}); its outputs cannot be cited (ADR-0015)")
         self.catalog.add_workflow_run(run)
         return run.id
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from uuid import UUID
 
+import numpy as np
 import pytest
 
 from biomech_sim_core.catalog.browse import trigram_score
@@ -139,7 +140,7 @@ def test_text_preview_keeps_the_head_and_tail_of_large_files():
 
 def test_convergence_rows_put_failing_qois_first():
     pl = pytest.importorskip("polars")
-    from biomech_sim_core.dashboard.convergence import qoi_rows
+    from biomech_sim_core.dashboard.convergence import qoi_rows, sort_rows
 
     base = {
         "time_point": "2",
@@ -166,7 +167,7 @@ def test_convergence_rows_put_failing_qois_first():
                     "within_tolerance": ok,
                 }
             )
-    out = qoi_rows(pl.DataFrame(rows), ["coarse", "fine"], "coarse")
+    out = sort_rows(qoi_rows(pl.DataFrame(rows), ["coarse", "fine"], "coarse"), "change")
     assert [(r["metric"], r["status"]) for r in out] == [("p99", "fail"), ("p95", "pass"), ("peak", "info")]
     assert out[0]["values"] == ["-1", "-1.1"] and out[0]["change_label"] == "8.0%"
 
@@ -193,3 +194,40 @@ def test_tombstone_superseded_then_gc(study, capsys):
     labels = [n.title for root in b.tree(superseded=True) for n, _ in root.walk() if n.artifact is not None and n.artifact.id == old.id]
     assert len(labels) == 1 and labels[0].endswith("discarded")
     assert not any(n.artifact is not None and n.artifact.id == old.id for root in b.tree() for n, _ in root.walk())
+
+
+def test_robust_range_leaves_out_near_zero_values():
+    from biomech_sim_core.dashboard.pipeline import _range
+
+    loaded = np.linspace(1.0, 5.0, 100)
+    values = np.concatenate([np.zeros(900), loaded])  # 90% unloaded
+    r = _range([values], robust=True)
+    assert r is not None
+    lo, hi = r
+    assert lo == 0.0 and hi == pytest.approx(np.percentile(loaded, 99))  # not dragged to 0 by the unloaded 90%
+    assert _range([values], robust=False) == (0.0, 5.0)
+    r = _range([-values], robust=True, near_zero=0.5)
+    assert r is not None and r[0] == pytest.approx(-np.percentile(loaded, 99))
+
+
+def test_convergence_rows_by_region_keep_a_regions_tails_together():
+    from biomech_sim_core.dashboard.convergence import sort_rows
+
+    def row(metric, region, change):
+        return {"metric": metric, "region": region, "variable": "stress", "measure": "principal_3", "status": "pass", "change": change}
+
+    rows = [
+        row("min_p5_principal_3_stress", "femoral_cartilage", 0.096),
+        row("min_p1_principal_3_stress", "medial_meniscus", 0.096),
+        row("min_p1_principal_3_stress", "femoral_cartilage", 0.02),
+        row("min_principal_3_stress", "femoral_cartilage", 0.3),
+        row("min_p5_principal_3_stress", "medial_meniscus", 0.04),
+    ]
+    got = [(r["region"], r["metric"].split("_principal")[0]) for r in sort_rows(rows, "region")]
+    assert got == [
+        ("femoral_cartilage", "min"),
+        ("femoral_cartilage", "min_p1"),
+        ("femoral_cartilage", "min_p5"),
+        ("medial_meniscus", "min_p1"),
+        ("medial_meniscus", "min_p5"),
+    ]

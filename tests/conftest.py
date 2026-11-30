@@ -18,6 +18,7 @@ from biomech_sim_core.models import (
     SolverRef,
     Study,
     Subject,
+    WorkflowRun,
 )
 from biomech_sim_core.storage import LocalBlobStore
 from biomech_sim_core.workflow import RUN_ID_ENV, ArtifactHandle, WorkflowContext
@@ -44,7 +45,9 @@ def world(tmp_path: Path, env: SoftwareEnvironment):
     subject = Subject(study_id=study.id, pseudonym="s0001")
     catalog.add_study(study)
     catalog.add_subject(subject)
-    tracker = Tracker(catalog, store, study.id, environment=env, scratch_root=tmp_path)
+    run = WorkflowRun(study_id=study.id, engine="python", workflow_name="demo", workflow_version="abc123", draft_reasons=[])
+    catalog.add_workflow_run(run)  # a record run (ADR-0015), so its outputs may be released
+    tracker = Tracker(catalog, store, study.id, environment=env, scratch_root=tmp_path, workflow_run_id=run.id)
 
     # Primary (ingested) image
     img = tmp_path / "ct.nrrd"

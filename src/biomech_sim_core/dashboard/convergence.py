@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -80,6 +81,7 @@ def qoi_rows(df: Any, levels: list[str], production: str | None) -> list[dict[st
                 "measure": first["measure"],
                 "location": first.get("location") or "element",
                 "unit": first["unit"],
+                "threshold": first.get("threshold"),
                 "values": [_fmt(by_level.get(lv, {}).get("value")) for lv in levels],
                 "change": change,
                 "change_label": "" if change is None or (isinstance(change, float) and math.isnan(change)) else f"{100 * change:.1f}%",
@@ -87,9 +89,28 @@ def qoi_rows(df: Any, levels: list[str], production: str | None) -> list[dict[st
                 "assessed": assessed,
             }
         )
-    order = {"fail": 0, "pass": 1, "n/a": 2, "info": 3}
-    tolerance_rows.sort(key=lambda r: (order[r["status"]], -(r["change"] or 0.0)))
-    return tolerance_rows
+    return sort_rows(tolerance_rows, "region")
+
+
+_STATUS_ORDER = {"fail": 0, "pass": 1, "n/a": 2, "info": 3}
+
+
+def _tail_rank(metric: str) -> tuple[int, float]:
+    """Peak first, then the more extreme tail: max, p99, p95 / min, p1, p5."""
+    m = re.match(r"(max|min)(?:_p([\d.]+))?_", metric)
+    if not m or m[2] is None:
+        return (0, 0.0)
+    q = float(m[2])
+    return (1, -q if m[1] == "max" else q)
+
+
+def sort_rows(rows: list[dict[str, Any]], by: str) -> list[dict[str, Any]]:
+    """ "region": grouped by region, then variable and measure, tails in order (peak,
+    p1, p5 or peak, p99, p95), so one region's percentiles sit side by side.
+    "change": failing first, largest change first (which mixes regions)."""
+    if by == "change":
+        return sorted(rows, key=lambda r: (_STATUS_ORDER[r["status"]], -(r["change"] or 0.0)))
+    return sorted(rows, key=lambda r: (r["region"], r["variable"], r["measure"], _tail_rank(r["metric"])))
 
 
 def _fmt(v: Any) -> str:
@@ -102,8 +123,8 @@ class ConvergencePanel:
     def __init__(self, server: Any, on_open: Callable[[dict[str, Any]], None], prefix: str = "cv_") -> None:
         self.state, self.p, self.on_open = server.state, prefix, on_open
         self.data: Convergence | None = None
-        self._set(loaded=False, verdict={}, levels=[], level_names=[], rows=[], failing_only=False, assessed_only=True, n_rows=0)
-        self.state.change(self.k("failing_only"), self.k("assessed_only"))(lambda **_: self._filter())
+        self._set(loaded=False, verdict={}, levels=[], level_names=[], rows=[], failing_only=False, assessed_only=True, n_rows=0, sort="region")
+        self.state.change(self.k("failing_only"), self.k("assessed_only"), self.k("sort"))(lambda **_: self._filter())
 
     def k(self, name: str) -> str:
         return self.p + name
@@ -152,7 +173,7 @@ class ConvergencePanel:
             rows = [r for r in rows if r["assessed"]]
         if self.state[self.k("failing_only")]:
             rows = [r for r in rows if r["status"] == "fail"]
-        self._set(rows=rows, n_rows=len(rows))
+        self._set(rows=sort_rows(rows, self.state[self.k("sort")] or "region"), n_rows=len(rows))
 
     def open(self, row_id: int) -> None:
         if self.data is not None:
@@ -192,7 +213,10 @@ class ConvergencePanel:
             with html.Div(classes="d-flex align-center"):
                 html.Span(f"{{{{ {k('n_rows')} }}}} QoIs", classes="text-subtitle-1 mr-6")
                 v3.VSwitch(label="Failing only", v_model=(k("failing_only"),), density="compact", hide_details=True, classes="mr-6")
-                v3.VSwitch(label="Assessed only (no peaks)", v_model=(k("assessed_only"),), density="compact", hide_details=True)
+                v3.VSwitch(label="Assessed only (no peaks)", v_model=(k("assessed_only"),), density="compact", hide_details=True, classes="mr-6")
+                with v3.VBtnToggle(v_model=(k("sort"),), density="compact", variant="outlined", mandatory=True, divided=True):
+                    v3.VBtn("By region", value="region", size="small")
+                    v3.VBtn("By change", value="change", size="small")
             with v3.VTable(density="compact", hover=True):
                 with html.Thead(), html.Tr():
                     for h in ("", "QoI", "region", "t"):

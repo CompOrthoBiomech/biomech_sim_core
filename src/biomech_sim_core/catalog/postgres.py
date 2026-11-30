@@ -10,6 +10,8 @@ Guidelines:
   * Write an audit_event for exports and GC actions.
   * Make inserts idempotent (ON CONFLICT DO NOTHING on ids): spooled records may be
     re-ingested, and study/subject/agent records repeat on every workflow run.
+  * `add_release` (and credibility evidence) must refuse draft artifacts: reuse
+    `catalog.standing.check_citable` semantics (ADR-0015) in one transaction.
   * Raise KeyError when an activity's input artifact is missing (FK violation), so
     `ingest_spool` defers the record and retries it after the others.
 """

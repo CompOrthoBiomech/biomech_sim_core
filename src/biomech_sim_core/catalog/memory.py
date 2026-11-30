@@ -49,6 +49,10 @@ class InMemoryCatalog:
         self.workflow_runs[run.id] = run
 
     def add_release(self, release: Release) -> None:
+        """Releases cite record artifacts only (ADR-0015; raises DraftCitationError)."""
+        from .standing import check_citable
+
+        check_citable(self, release.artifact_ids, upstream=release.pin_upstream)
         self.releases[release.id] = release
 
     # --- provenance

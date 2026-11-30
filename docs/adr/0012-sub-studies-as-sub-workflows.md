@@ -1,6 +1,6 @@
 # ADR-0012: Sub-studies (mesh convergence, calibration, validation) as sub-workflows of one study
 
-- **Status:** Proposed. Decisions 1-3 are implemented. Decisions 4-5 wait for the owner's review.
+- **Status:** Proposed. Decisions 1-4 are implemented (4 by ADR-0015). Decision 5 waits for the owner's review.
 - **Date:** 2026-11-23
 
 ## Context
@@ -85,7 +85,7 @@ validation evidence. A V&V40 matrix would also have to span studies.
      The summary is also stored in the artifact's metadata, so the verdict can be queried
      in the catalog. A `CredibilityEvidence` record for the V&V40 discretization-error
      factor links to this activity.
-4. **(Proposed) `WorkflowRun.purpose`**, one of `production | verification |
+4. **(Implemented by ADR-0015) `WorkflowRun.purpose`**, one of `production | verification |
    calibration | validation | exploratory`. Without it, the only way to find a study's
    convergence runs is the `workflow_name` suffix convention. That convention is fragile,
    and a rename breaks the queries. Implementing this means a model field, a
@@ -172,6 +172,18 @@ validation evidence. A V&V40 matrix would also have to span studies.
   is always the secondary surface. Meniscal surfaces are left out: only 65–80 of their
   facets are in contact at the production mesh, so p99 is one or two facets. Each
   metric names its own `regions`.
+- **Near-zero values are left out before percentiles** (`thresholds` per variable, or a
+  metric's own `threshold`; 2026-11-30). Unloaded regions are mostly near zero after
+  the baseline is subtracted. In knee_contact, 70-86% of femoral cartilage elements
+  were within 5% of zero, so whole-domain tails measured the loaded region's edge
+  (e.g. p5 3rd principal stress -2.0 MPa over all elements, -5.9 MPa over loaded
+  ones). The threshold is absolute, in the variable's unit (0.05 MPa, strain 0.001),
+  not relative to the peak, because peaks do not converge.
+  - With it, h0_7 passes with a worst change of 3.2% (4.8% before).
+  - h1_0 still does not pass (worst 9.6%), but its failing QoIs moved to cartilage
+    compression in the loaded tissue.
+  - The viewer's robust colour range leaves out near-zero values the same way (1%
+    of the largest value, or the QoI's own threshold).
 - **Each contact interface has its own copy of its surfaces**
   (`<surface>@<other surface>`). FEBio writes a surface to the plot file once, with
   the contact pressure of only the first interface that uses it. With shared

@@ -134,6 +134,9 @@ class Activity(BioSimModel):
         return digest_bytes(canonical_json(self.parameters))
 
 
+RunPurpose = Literal["production", "verification", "calibration", "validation", "exploratory"]
+
+
 class WorkflowRun(BioSimModel):
     """One invocation of a workflow (e.g. a Snakemake run) grouping activities."""
 
@@ -146,3 +149,25 @@ class WorkflowRun(BioSimModel):
     ended_at: datetime | None = None
     #: Path/URI of an exported RO-Crate for this run, once produced.
     ro_crate_uri: str | None = None
+    #: Why the run was made (ADR-0015). None: recorded before the field existed.
+    purpose: RunPurpose | None = None
+    #: Why the run is a *draft* (ADR-0015), e.g. "uncommitted changes"; [] = a *record*
+    #: run, whose outputs may be cited (releases, credibility evidence). None: recorded
+    #: before ADR-0015, treated as a draft. See `run_standing`.
+    draft_reasons: list[str] | None = None
+
+
+LEGACY_DRAFT = "recorded before draft/record runs (ADR-0015)"
+
+
+def run_standing(run: WorkflowRun | None) -> tuple[Literal["record", "draft"], list[str]]:
+    """("record", []) or ("draft", reasons). A run without assessed reasons (older
+    records) and work outside any workflow run are drafts."""
+    if run is None:
+        return "draft", ["not part of a workflow run"]
+    if run.draft_reasons is None:
+        reasons = [LEGACY_DRAFT]
+        if (run.workflow_version or "").endswith("-dirty"):
+            reasons.append("uncommitted changes")
+        return "draft", reasons
+    return ("draft", list(run.draft_reasons)) if run.draft_reasons else ("record", [])

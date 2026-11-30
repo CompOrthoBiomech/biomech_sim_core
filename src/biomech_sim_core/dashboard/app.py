@@ -102,6 +102,7 @@ class Dashboard:
             {
                 "query": "",
                 "superseded": False,
+                "record_only": False,
                 "hits": [],
                 "tree_items": [],
                 "tree_opened": [],
@@ -134,7 +135,7 @@ class Dashboard:
                 "back": None,  # {"node", "title"}: return to where a link came from
             }
         )
-        s.change("query", "superseded")(lambda **_: self.refresh())
+        s.change("query", "superseded", "record_only")(lambda **_: self.refresh())
         s.change("graph_vertical")(lambda **_: self._show_scope(self._scope) if self.state.main == "graph" and self._scope else None)
         s.change("runs_failed_only")(lambda **_: self._list_runs())
         # An empty tree selection (e.g. a stage opened from the graph that has no tree
@@ -150,9 +151,10 @@ class Dashboard:
         """Rebuild the tree (only the studies with hits while searching) and the hits."""
         s = self.state
         superseded = bool(s.superseded)
-        hits = self.browser.search(s.query or "", superseded=superseded) if s.query else []
+        record_only = bool(s.record_only)
+        hits = self.browser.search(s.query or "", superseded=superseded, record_only=record_only) if s.query else []
         studies = {UUID(h.path[0].split(":", 1)[1]) for h in hits} if s.query else None
-        tree = self.browser.tree(superseded, studies)
+        tree = self.browser.tree(superseded, studies, record_only=record_only)
         self._paths, self._nodes = {}, {}
         for root in tree:
             for node, path in root.walk():
@@ -231,6 +233,7 @@ class Dashboard:
             "kind": art.kind,
             "icon": _ICONS["artifact"],
             "current": current is not None,
+            "draft": b.standing(art)[0] == "draft",
             "id": str(art.id),
             "download": present,
         }
@@ -245,6 +248,8 @@ class Dashboard:
             ["phi level", _value(art.phi_level)],
             ["blob", "present" if present else "not in the store (evicted?)"],
         ]
+        standing, reasons = b.standing(art)
+        rows.insert(2, ["standing", "record (citable)" if standing == "record" else f"draft: {'; '.join(reasons)}"])
         if act is not None:
             took = (act.ended_at - act.started_at).total_seconds() if act.ended_at else None
             rows += [
@@ -296,7 +301,12 @@ class Dashboard:
         s.graph_title = f"pipeline of {scope.workflow or 'all workflows'} ({study.slug if study else scope.study_id})"
         self._runs = self.browser.runs(scope.study_id, scope.workflow, scope.subject, scope.stage)
         n = Counter(r.state for r in self._runs)
-        s.runs_summary = f"{len(self._runs)} runs: " + ", ".join(f"{n[k]} {k}" for k in ("current", "superseded", "failed", "running") if n[k])
+        drafts = sum(r.standing == "draft" for r in self._runs)
+        s.runs_summary = (
+            f"{len(self._runs)} runs: "
+            + ", ".join(f"{n[k]} {k}" for k in ("current", "superseded", "failed", "running") if n[k])
+            + f" · {len(self._runs) - drafts} record, {drafts} draft"
+        )
         s.runs_n, s.runs_failed_n = len(self._runs), n["failed"]
         self._list_runs()
 
@@ -336,6 +346,8 @@ class Dashboard:
                 )
                 if x
             ),
+            "standing": r.standing,
+            "draft_reasons": "; ".join(r.draft_reasons),
             "error": act.error or "",
             "params": json.dumps(act.parameters, indent=1, default=str) if act.parameters else "",
             "code": act.code_ref or "",
@@ -400,7 +412,14 @@ class Dashboard:
             [row["region"]],
             label=f"QoI {row['metric']} · {row['region']} at t = {row['time']:g}"
             + (f", change since t = {row['baseline_time']:g}" if row.get("baseline_time") is not None else "")
-            + f" ({production}){change}. Horn exclusions, if configured, are not applied in this view.",
+            + f" ({production}){change}."
+            + (
+                f" Values with |v| < {row['threshold']:g} {row['unit']} are left out of the colour range, as of the QoI."
+                if row.get("threshold")
+                else ""
+            )
+            + " Horn exclusions, if configured, are not applied in this view.",
+            near_zero=row.get("threshold"),
         )
 
     def _refs(self, artifacts: list[Artifact]) -> list[dict[str, str]]:
@@ -467,7 +486,15 @@ class Dashboard:
                         hide_details=True,
                         debounce=300,
                     )
-                    v3.VSwitch(label="Show superseded artifacts", v_model=("superseded",), density="compact", hide_details=True)
+                    with html.Div(classes="d-flex flex-wrap", style="column-gap: 16px"):
+                        v3.VSwitch(label="Show superseded artifacts", v_model=("superseded",), density="compact", hide_details=True)
+                        v3.VSwitch(
+                            label="Record runs only",
+                            v_model=("record_only",),
+                            density="compact",
+                            hide_details=True,
+                            title="Only outputs of record runs (clean, pinned code): what may be cited (ADR-0015)",
+                        )
                     with v3.VList(density="compact", v_if="hits.length", classes="mb-2", max_height=280, style="overflow-y: auto"):
                         v3.VListSubheader("{{ hits.length }} matches")
                         v3.VListItem(
@@ -573,6 +600,7 @@ class Dashboard:
             v3.VIcon("{{ detail.icon }}")
             html.Span("{{ detail.title }}", classes="text-h6", style="overflow-wrap: anywhere; min-width: 0")
             v3.VChip("current", v_if="detail.current", color="success", size="small")
+            v3.VChip("draft", v_if="detail.draft", size="small", variant="outlined", title="Not citable: see 'standing' in Details (ADR-0015)")
             # A plain <a download>: trame's VBtn drops `download`, and clicking a plain
             # link starts a navigation, which closes the app's websocket.
             with html.A(
@@ -617,7 +645,10 @@ class Dashboard:
                 with v3.VExpansionPanelTitle():
                     v3.VIcon("{{ r.icon }}", color=("r.colour",), size="small", classes="mr-2")
                     with html.Div(style="min-width: 0"):
-                        html.Div("{{ r.title }} — {{ r.state }}", classes="text-body-2")
+                        with html.Div(classes="text-body-2"):
+                            html.Span("{{ r.title }} — {{ r.state }}")
+                            v3.VChip("draft", v_if="r.standing == 'draft'", size="x-small", variant="outlined", classes="ml-1")
+                            v3.VChip("record", v_else=True, size="x-small", color="primary", variant="tonal", classes="ml-1")
                         html.Div("{{ r.subtitle }}", classes="text-caption text-medium-emphasis")
                 with v3.VExpansionPanelText():
                     html.Pre(
@@ -626,6 +657,7 @@ class Dashboard:
                         classes="text-caption mb-2 pa-2",
                         style="white-space: pre-wrap; background: #fdecea; border-radius: 4px",
                     )
+                    html.Div("draft: {{ r.draft_reasons }}", v_if="r.draft_reasons", classes="text-caption")
                     html.Div("code: {{ r.code }}", v_if="r.code", classes="text-caption")
                     html.Div("No outputs recorded.", v_if="!r.outputs.length", classes="text-caption text-medium-emphasis")
                     with v3.VList(density="compact", v_if="r.outputs.length"):

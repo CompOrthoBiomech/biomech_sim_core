@@ -45,7 +45,7 @@ def subject_cfg(w):
 
 
 onstart:
-    run_id = CTX.register_run(config["subjects"])
+    run_id = CTX.register_run(config["subjects"], purpose="verification")
     print(f"biomech_sim_core: workflow run {run_id}; spool -> {CTX.storage.spool_dir}")
 
 

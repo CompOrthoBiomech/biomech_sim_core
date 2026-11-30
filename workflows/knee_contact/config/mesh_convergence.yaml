@@ -48,12 +48,29 @@ mesh_convergence:
   #     production mesh.
   # Each as the 99th and 95th percentile, plus the peak (reported, not assessed).
   #   percentile: q -> for max the q-th percentile over the region's items, for min
-  #     the (100 - q)-th, i.e. the value only (100 - q)% of items go beyond. Over
-  #     items, not volume- or area-weighted. Omit for the single-item peak.
+  #     the (100 - q)-th, i.e. the value only (100 - q)% of items go beyond: 99 / 95
+  #     take the 1st / 5th percentile of a compressive (negative) measure, and QoI
+  #     names say so (min_p1_..., min_p5_...). Signed, not of |value|: a measure that
+  #     is tensile somewhere would otherwise mix its tensile peaks into the
+  #     compressive tail. Over items, not volume- or area-weighted. Omit for the
+  #     single-item peak.
   #   assess: false -> reported in the table, not part of the verdict. Peaks sit at
   #     contact edges and rigid attachments and grew with refinement here.
   #   regions: the metric's domains (element data) or surfaces (location: surface);
   #     each group's list is named (&) at its first metric and reused (*) after.
+  # Near-zero values are left out before the percentiles (|value| < threshold, after
+  # the baseline is subtracted; the variable's unit). Unloaded regions are mostly
+  # near zero: 70-86% of femoral cartilage elements are within 5% of zero at h1_0, so
+  # whole-domain percentiles measured the loaded region's size and edge rather than
+  # the loaded tissue (p5 3rd principal stress -2.0 MPa over all elements, -5.9 MPa
+  # over the loaded ones). Absolute values, not relative to the peak (peaks do not
+  # converge): ~1-3% of loaded-tissue values here (compression 1.5-6 MPa, strains
+  # 0.02-0.1). Compared on 2026-11-30: none / 0.01 / 0.05 / 0.1 MPa (strain 0.0005 /
+  # 0.001 / 0.002) -> h0_7 worst change 4.8 / 4.7 / 3.2 / 4.4%; 0.01 MPa still kept
+  # edge noise. Contact pressure keeps nonzero_only (the contact patch).
+  thresholds:
+    stress: 0.05            # MPa
+    Lagrange strain: 0.001
   metrics:
     # isotropic
     - {variable: stress, measure: effective, statistic: max, regions: &isotropic [femoral_cartilage, lateral_tibial_cartilage, medial_tibial_cartilage], assess: false}
