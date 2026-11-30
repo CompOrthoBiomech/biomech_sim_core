@@ -34,7 +34,7 @@ FEBio must be on `PATH` (or set `febio.executable` in `config/config.yaml`).
 
 - **Each step is plain Python** in `biomech_sim_core.steps` (`ingest`, `geometry`, `febio`, `qoi`);
   only the FE model (`steps/model_definition.py`) is this workflow's own code.
-  A step opens one tracked activity, reads its inputs from *handle files*, and
+  A step opens one tracked activity, reads its inputs from _handle files_, and
   writes one handle file. Steps can be called directly from a notebook or test.
 - **Snakemake only wires steps together**: what to re-run, parallelism over
   subjects, Slurm submission. Rule outputs are the handle files in `handles/`
@@ -52,7 +52,7 @@ FEBio must be on `PATH` (or set `febio.executable` in `config/config.yaml`).
 ## Mesh convergence (sub-workflow)
 
 `workflows/mesh_convergence.smk` with `config/mesh_convergence.yaml` (ADR-0012): the
-knee is meshed at four refinement levels (`h1_4` coarse, `h1_0` = production, `h0_7`,
+knee is meshed at four refinement levels (`h1_4` coarse, `h1_0`, `h0_7` = production,
 `h0_5`), each is built and solved like production, and
 `biomech_sim_core.steps.verification.mesh_convergence` compares the 1st principal
 (upper tail) and 3rd principal (lower tail) Cauchy stress and Green-Lagrange strain of

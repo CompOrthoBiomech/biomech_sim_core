@@ -3,10 +3,11 @@
 
 mesh_convergence:
   # Refinement levels, coarse -> fine (order matters). Each is deep-merged into
-  # kneemesh.mesh; {} is the production mesh. Here every size is scaled by ~1/sqrt(2)
-  # per level: soft tissue from 1.0 mm (cartilage elements_through stays at the
-  # production 4, so only the in-plane size varies), and the rigid tri3 bone shells from
-  # kneemesh's default 2.0 mm (they are contact surfaces for the menisci). The bone
+  # kneemesh.mesh; {} is the production mesh (h0_7, since 2026-11-30; h1_0 was the
+  # production mesh before, so it now lists its sizes). Here every size is scaled by
+  # ~1/sqrt(2) per level: soft tissue from 1.0 mm (cartilage elements_through stays at
+  # the production 4, so only the in-plane size varies), and the rigid tri3 bone shells
+  # from kneemesh's default 2.0 mm (they are contact surfaces for the menisci). The bone
   # geometry (B-rep: 1 mm triangles) is shared by every level; only its discretization
   # changes. Soft-tissue elements grow ~2.5x per level.
   levels:
@@ -16,20 +17,20 @@ mesh_convergence:
       meniscus: {transverse_size: 1.4, circumferential_size: 1.4}
       femur: {element_size: 2.8}
       tibia: {element_size: 2.8}
-    h1_0: {}
-    h0_7:
-      cartilage: {element_size: 0.7}
-      femoral_cartilage: {element_size: 0.7}
-      meniscus: {transverse_size: 0.7, circumferential_size: 0.7}
-      femur: {element_size: 1.4}
-      tibia: {element_size: 1.4}
+    h1_0:
+      cartilage: {element_size: 1.0}
+      femoral_cartilage: {element_size: 1.0}
+      meniscus: {transverse_size: 1.0, circumferential_size: 1.0}
+      femur: {element_size: 2.0}
+      tibia: {element_size: 2.0}
+    h0_7: {}
     h0_5:
       cartilage: {element_size: 0.5}
       femoral_cartilage: {element_size: 0.5}
       meniscus: {transverse_size: 0.5, circumferential_size: 0.5}
       femur: {element_size: 1.0}
       tibia: {element_size: 1.0}
-  production_level: h1_0
+  production_level: h0_7
   # QoIs by tissue model, each a tail statistic over a region's items (elements or
   # facets) of Cauchy stress ("stress"), Green-Lagrange strain ("Lagrange strain") or
   # contact pressure (all must be in febio.model.plot_variables):
