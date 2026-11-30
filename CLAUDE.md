@@ -79,3 +79,5 @@ Read before designing anything: `docs/requirements.md`, `docs/architecture.md`,
   results only: `uv run biomech-sim-viewer workflows/knee_contact`. Add `--server --port 8080`
   to skip opening a browser.
 - Inspect provenance: `uv run python -m biomech_sim_core.catalog.spool show <spool_dir>`
+- Discard superseded re-runs + GC their blobs (dry run without `--execute`; ADR-0003):
+  `uv run python -m biomech_sim_core.maintenance gc workflows/knee_contact --superseded --grace 1h --execute`

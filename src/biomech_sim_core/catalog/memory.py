@@ -30,6 +30,7 @@ class InMemoryCatalog:
         self.blobs: dict[str, Blob] = {}
         self.artifacts: dict[UUID, Artifact] = {}
         self.tombstoned: set[UUID] = set()
+        self.tombstone_reasons: dict[UUID, str] = {}
 
     # --- registry
     def add_study(self, study: Study) -> None:
@@ -69,8 +70,11 @@ class InMemoryCatalog:
         self.blobs.setdefault(blob.digest, blob)
         self.artifacts[artifact.id] = artifact
 
-    def tombstone(self, artifact_id: UUID) -> None:
+    def tombstone(self, artifact_id: UUID, reason: str = "") -> None:
+        if artifact_id not in self.artifacts:
+            raise KeyError(f"artifact {artifact_id} not in catalog")
         self.tombstoned.add(artifact_id)
+        self.tombstone_reasons[artifact_id] = reason
 
     # --- queries
     def get_artifact(self, artifact_id: UUID) -> Artifact:

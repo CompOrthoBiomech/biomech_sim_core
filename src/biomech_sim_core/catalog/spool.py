@@ -25,7 +25,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Literal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from pydantic import Field
 
@@ -81,8 +81,19 @@ class PrimaryArtifactRecord(BioSimModel):
     artifact: Artifact
 
 
+class TombstoneRecord(BioSimModel):
+    """An artifact is discarded (e.g. a superseded troubleshooting run): its catalog
+    record and lineage stay, and GC may evict its bytes."""
+
+    type: Literal["tombstone"] = "tombstone"
+    artifact_id: UUID
+    reason: str
+    tombstoned_at: datetime
+    by: str | None = None  # username
+
+
 SpoolRecord = Annotated[
-    StudyRecord | SubjectRecord | AgentRecord | EnvironmentRecord | WorkflowRunRecord | ActivityRecord | PrimaryArtifactRecord,
+    StudyRecord | SubjectRecord | AgentRecord | EnvironmentRecord | WorkflowRunRecord | ActivityRecord | PrimaryArtifactRecord | TombstoneRecord,
     Field(discriminator="type"),
 ]
 
@@ -131,6 +142,11 @@ class SpoolCatalog:
     def add_primary_artifact(self, blob: Blob, artifact: Artifact) -> None:
         self._write(PrimaryArtifactRecord(blob=blob, artifact=artifact))
 
+    def tombstone(self, artifact_id: UUID, reason: str) -> None:
+        import getpass
+
+        self._write(TombstoneRecord(artifact_id=artifact_id, reason=reason, tombstoned_at=datetime.now(UTC), by=getpass.getuser()))
+
     # --- everything else is unavailable on a compute node
     def __getattr__(self, name: str):
         raise NotImplementedError(f"SpoolCatalog is write-only; '{name}' must run against the real catalog.")
@@ -152,6 +168,8 @@ def _apply(rec: SpoolRecord, catalog: Catalog) -> None:
             catalog.record_activity(rec.activity, rec.blobs, rec.outputs)
         case PrimaryArtifactRecord():
             catalog.add_primary_artifact(rec.blob, rec.artifact)
+        case TombstoneRecord():
+            catalog.tombstone(rec.artifact_id, rec.reason)
 
 
 def ingest_spool(spool_dir: Path | str, catalog: Catalog, *, move: bool = True) -> int:
@@ -216,4 +234,4 @@ if __name__ == "__main__":
     _show(args.spool_dir)
 
 
-__all__ = ["SpoolCatalog", "ingest_spool"]
+__all__ = ["SpoolCatalog", "TombstoneRecord", "ingest_spool"]

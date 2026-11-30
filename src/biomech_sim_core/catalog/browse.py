@@ -154,14 +154,17 @@ class Browser:
         fmt = artifact.format.value if hasattr(artifact.format, "value") else str(artifact.format)
         tag = self.current.get(artifact.id)
         if tag is None:
-            return f"{artifact.name} [{fmt}] · {artifact.created_at:%Y-%m-%d %H:%M}"
+            discarded = " · discarded" if artifact.id in self.catalog.tombstoned else ""
+            return f"{artifact.name} [{fmt}] · {artifact.created_at:%Y-%m-%d %H:%M}{discarded}"
         subject = self.subject_name(artifact)
         rest = tag.split(subject, 1)[-1].strip("/ ") if subject in tag else tag
         rest = re.sub(r"^(.*?) ?\(.*\)$", r"\1", rest)  # drop the handle key, e.g. "(xplt)"
         return f"{artifact.name} [{fmt}]" + (f" · {rest}" if rest else "")
 
     def _visible(self, artifact: Artifact, superseded: bool) -> bool:
-        return artifact.id not in self.catalog.tombstoned and (superseded or not self.current or artifact.id in self.current)
+        if artifact.id in self.catalog.tombstoned:  # discarded: shown with the superseded ones
+            return superseded
+        return superseded or not self.current or artifact.id in self.current
 
     # -- tree ------------------------------------------------------------------------
     def tree(self, superseded: bool = False, studies: Iterable[UUID] | None = None) -> list[Node]:

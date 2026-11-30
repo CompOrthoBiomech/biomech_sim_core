@@ -213,3 +213,27 @@ def test_convergence_rows_put_failing_qois_first():
     out = qoi_rows(pl.DataFrame(rows), ["coarse", "fine"], "coarse")
     assert [(r["metric"], r["status"]) for r in out] == [("p99", "fail"), ("p95", "pass"), ("peak", "info")]
     assert out[0]["values"] == ["-1", "-1.1"] and out[0]["change_label"] == "8.0%"
+
+
+def test_tombstone_superseded_then_gc(study, capsys):
+    from biomech_sim_core.dashboard.results import Studies
+    from biomech_sim_core.maintenance import gc_study, parse_duration
+
+    before = Studies.load([study])
+    store = next(iter(before.stores.values()))
+    [old] = [a for a in before.catalog.artifacts.values() if a.name == "febio_result_hdf5" and a.id not in before.current]
+    n_blobs = len(list(store.iter_digests()))
+
+    gc_study(study, superseded=True, grace=parse_duration("0s"), execute=False, reason="test")  # dry run
+    assert "1 superseded artifacts" in capsys.readouterr().out and store.exists(old.digest)
+    assert Studies.load([study]).catalog.tombstoned == set()
+
+    gc_study(study, superseded=True, grace=parse_duration("0s"), execute=True, reason="troubleshooting")
+    assert not store.exists(old.digest) and len(list(store.iter_digests())) == n_blobs - 1
+    after = Studies.load([study])  # the tombstone replays from the spool
+    assert after.catalog.tombstoned == {old.id} and after.catalog.tombstone_reasons[old.id] == "troubleshooting"
+    assert all(store.exists(after.catalog.artifacts[a].digest) for a in after.current)
+    b = after.browser()
+    labels = [n.title for root in b.tree(superseded=True) for n, _ in root.walk() if n.artifact is not None and n.artifact.id == old.id]
+    assert len(labels) == 1 and labels[0].endswith("discarded")
+    assert not any(n.artifact is not None and n.artifact.id == old.id for root in b.tree() for n, _ in root.walk())

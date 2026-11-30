@@ -48,6 +48,12 @@ class CatalogWriter(Protocol):
         Prefer modelling ingest as an Activity so the source is captured."""
         ...
 
+    def tombstone(self, artifact_id: UUID, reason: str) -> None:
+        """Discard an artifact: its record and lineage stay, GC may evict its bytes
+        (an admin action; Postgres: set artifact.deleted_at, write an audit_event).
+        Raises KeyError for an unknown artifact."""
+        ...
+
 
 class Catalog(CatalogWriter, Protocol):
     """Full catalog: writes plus releases, queries and GC support."""

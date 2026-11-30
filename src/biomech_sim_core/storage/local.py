@@ -6,6 +6,7 @@ Layout: <root>/sha256/ab/cd/abcdef...   (two-level fan-out, read-only files)
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import tempfile
 from collections.abc import Iterator
@@ -14,6 +15,10 @@ from pathlib import Path
 from typing import BinaryIO
 
 from .base import hash_file
+
+_HEX2 = re.compile(r"[0-9a-f]{2}")
+_HEX64 = re.compile(r"[0-9a-f]{64}")
+_DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 
 
 class LocalBlobStore:
@@ -74,13 +79,27 @@ class LocalBlobStore:
         return dest
 
     def iter_digests(self) -> Iterator[tuple[str, datetime]]:
+        """Every stored blob: regular files at sha256/ab/cd/<64 hex digits> whose fan-out
+        directories match the name. Anything else (stray symlinks, partial or foreign
+        files) is not a blob and is skipped. A symlink loop in the store (e.g.
+        sha256/sha256 -> sha256/) once made this list each blob's directories as fake
+        digests, which GC would then have planned to delete."""
         base = self.root / "sha256"
-        for p in base.glob("*/*/*"):
-            mtime = datetime.fromtimestamp(p.stat().st_mtime, tz=UTC)
-            yield f"sha256:{p.name}", mtime
+        for a in sorted(base.iterdir()) if base.is_dir() else ():
+            if a.is_symlink() or not a.is_dir() or not _HEX2.fullmatch(a.name):
+                continue
+            for b in sorted(a.iterdir()):
+                if b.is_symlink() or not b.is_dir() or not _HEX2.fullmatch(b.name):
+                    continue
+                for p in sorted(b.iterdir()):
+                    if p.is_symlink() or not p.is_file() or not _HEX64.fullmatch(p.name) or p.name[:4] != a.name + b.name:
+                        continue
+                    yield f"sha256:{p.name}", datetime.fromtimestamp(p.stat().st_mtime, tz=UTC)
 
     def delete(self, digest: str) -> None:
+        if not _DIGEST.fullmatch(digest):
+            raise ValueError(f"not a blob digest: {digest!r}")
         p = self._path(digest)
-        if p.exists():
+        if p.is_file() and not p.is_symlink():
             os.chmod(p, 0o644)
             p.unlink()

@@ -28,6 +28,18 @@ keep them in sync.
   - GC evicts **bytes only**; catalog rows and lineage remain (`blob.state='evicted'`).
 - Deleting = tombstoning an artifact (admin role), which makes its bytes eligible
   after the grace period unless pinned.
+- Superseded re-runs (e.g. troubleshooting) are discarded with
+  `python -m biomech_sim_core.maintenance gc <study> --superseded [--grace 1h] --execute`
+  (dry run without `--execute`). It tombstones every artifact the study's handles do
+  not need (not current, not upstream of a current one), records each tombstone in
+  the spool (`TombstoneRecord`) until the Postgres catalog exists, then runs GC. It
+  refuses while Snakemake holds a lock. First use (knee_contact, 2026-11-25): 386
+  artifacts tombstoned, 306 blobs / 6.6 GB evicted, 1.2 GB kept.
+- The store listing (`LocalBlobStore.iter_digests`) accepts only regular files at
+  `sha256/ab/cd/<64 hex>`, and `delete` only valid digests of regular files. A stray
+  symlink loop (`sha256/sha256 -> sha256/`, left by troubleshooting) once made the
+  listing report blob *directories* as fake digests, which GC would have planned to
+  delete.
 
 ## Consequences
 + Nothing to forget: no push/pull, no hooks.
