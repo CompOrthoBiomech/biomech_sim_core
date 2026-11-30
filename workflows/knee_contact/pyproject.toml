@@ -11,8 +11,9 @@ dependencies = [
 [tool.uv]
 package = false
 
+
 [tool.uv.sources]
-biomech-sim-core = { path = "../..", editable = true }
+biomech-sim-core = { git = "ssh://git@github.com/CompOrthoBiomech/biomech_sim_core.git", rev = "7042e24e48974bdce8a7840503f934aa233fae95" }
 
 [tool.basedpyright]
 # Used when the editor opens this workflow directory as its own project.

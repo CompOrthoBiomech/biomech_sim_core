@@ -92,7 +92,7 @@ wheels = [
 [[package]]
 name = "biomech-sim-core"
 version = "0.1.1"
-source = { editable = "../../" }
+source = { git = "ssh://git@github.com/CompOrthoBiomech/biomech_sim_core.git?rev=7042e24e48974bdce8a7840503f934aa233fae95#7042e24e48974bdce8a7840503f934aa233fae95" }
 dependencies = [
     { name = "pydantic" },
     { name = "pydantic-settings" },
@@ -111,47 +111,6 @@ workflow = [
     { name = "snakemake" },
     { name = "snakemake-executor-plugin-slurm" },
     { name = "vtk" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "alembic", marker = "extra == 'postgres'", specifier = ">=1.13" },
-    { name = "biomech-sim-core", extras = ["imaging", "mesh"], marker = "extra == 'kneemesh'" },
-    { name = "biomech-sim-core", extras = ["mesh", "imaging"], marker = "extra == 'dashboard'" },
-    { name = "biomech-sim-core", extras = ["postgres", "tables", "imaging", "mesh", "s3", "cli", "kneemesh", "febio", "dashboard"], marker = "extra == 'all'" },
-    { name = "biomech-sim-core", extras = ["tables", "imaging", "mesh", "kneemesh", "febio"], marker = "extra == 'workflow'" },
-    { name = "deltalake", marker = "extra == 'tables'", specifier = ">=0.22" },
-    { name = "h5py", marker = "extra == 'febio'", specifier = ">=3.11" },
-    { name = "h5py", marker = "extra == 'mesh'", specifier = ">=3.11" },
-    { name = "kneemesh", marker = "extra == 'kneemesh'", specifier = ">=0.2.4" },
-    { name = "meshio", marker = "extra == 'febio'", specifier = ">=5.3" },
-    { name = "obstore", marker = "extra == 's3'", specifier = ">=0.4" },
-    { name = "polars", marker = "extra == 'dashboard'", specifier = ">=1.10" },
-    { name = "polars", marker = "extra == 'tables'", specifier = ">=1.10" },
-    { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.2" },
-    { name = "pydantic", specifier = ">=2.9" },
-    { name = "pydantic-settings", specifier = ">=2.5" },
-    { name = "pyfebio", marker = "extra == 'febio'", specifier = ">=0.3.1" },
-    { name = "pynrrd", marker = "extra == 'imaging'", specifier = ">=1.0" },
-    { name = "pyyaml", marker = "extra == 'dashboard'", specifier = ">=6" },
-    { name = "simpleitk", marker = "extra == 'imaging'", specifier = ">=2.4" },
-    { name = "snakemake", marker = "extra == 'workflow'", specifier = ">=9" },
-    { name = "snakemake-executor-plugin-slurm", marker = "extra == 'workflow'", specifier = ">=1" },
-    { name = "sqlalchemy", marker = "extra == 'postgres'", specifier = ">=2.0" },
-    { name = "trame", marker = "extra == 'dashboard'", specifier = ">=3.6" },
-    { name = "trame-vtk", marker = "extra == 'dashboard'", specifier = ">=2.8" },
-    { name = "trame-vuetify", marker = "extra == 'dashboard'", specifier = ">=2.7" },
-    { name = "typer", marker = "extra == 'cli'", specifier = ">=0.12" },
-    { name = "vtk", marker = "extra == 'mesh'", specifier = ">=9.3" },
-]
-provides-extras = ["postgres", "tables", "imaging", "mesh", "s3", "cli", "dashboard", "kneemesh", "febio", "workflow", "all"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "biomech-sim-core", extras = ["all"] },
-    { name = "mypy", specifier = ">=1.11" },
-    { name = "pytest", specifier = ">=8" },
-    { name = "ruff", specifier = ">=0.6" },
 ]
 
 [[package]]
@@ -852,7 +811,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "biomech-sim-core", extras = ["workflow"], editable = "../../" },
+    { name = "biomech-sim-core", extras = ["workflow"], git = "ssh://git@github.com/CompOrthoBiomech/biomech_sim_core.git?rev=7042e24e48974bdce8a7840503f934aa233fae95" },
     { name = "scipy", specifier = ">=1.11" },
 ]
 
