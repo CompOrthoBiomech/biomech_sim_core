@@ -1,6 +1,7 @@
 # ADR-0012: Sub-studies (mesh convergence, calibration, validation) as sub-workflows of one study
 
-- **Status:** Proposed. Decisions 1-4 are implemented (4 by ADR-0015). Decision 5 waits for the owner's review.
+- **Status:** Accepted. Decisions 1-5 are implemented (4 by ADR-0015).
+  The default QoIs and criterion of decision 3 are revised by ADR-0017 (pointwise RMS field change).
 - **Date:** 2026-11-23
 
 ## Context
@@ -91,13 +92,22 @@ validation evidence. A V&V40 matrix would also have to span studies.
    and a rename breaks the queries. Implementing this means a model field, a
    `schema.sql` column with a CHECK, and a migration. Sub-workflows would set it in
    `register_run`.
-5. **(Proposed) Template scaffolding.** Add copier questions such as "include a mesh
-   convergence sub-workflow?" that generate `workflows/mesh_convergence.smk` and
-   `config/mesh_convergence.yaml`. The `.smk` would be a template-owned shared file, kept
+5. **(Implemented 2026-12-01) Template scaffolding.** The copier question
+   `mesh_convergence` (default yes) generates `workflows/mesh_convergence.smk` and
+   `config/mesh_convergence.yaml`. The `.smk` is a template-owned shared file, kept
    identical to `knee_contact`'s by `tests/test_template.py`, so `copier update` delivers
-   fixes. Calibration and validation sub-workflows are too study-specific to template now.
-   They would start as stubs that call study code in `steps/`, the way
-   `model_definition.py` does.
+   fixes. The config is the study's own, rendered for the chosen element types:
+   - three levels around the production mesh (1.4 / 1.0 = production / 0.7 mm soft
+     tissue);
+   - bone shells scaled by `element_size`, tetrahedra (soft tissue and bone) by
+     `max_size`;
+   - horn exclusion only for hexahedral menisci;
+   - the same QoIs as knee_contact.
+
+   `tests/test_template.py` renders it for hex and tet studies and checks it against
+   `MeshConvergenceParams` and kneemesh's settings. Calibration and validation
+   sub-workflows are too study-specific to template now. They would start as stubs
+   that call study code in `steps/`, the way `model_definition.py` does.
 
 ## Consequences
 - Every sub-study's results trace back to the same subject, segmentation and B-rep

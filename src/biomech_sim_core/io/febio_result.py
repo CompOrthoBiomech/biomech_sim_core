@@ -230,7 +230,11 @@ class FebioResult:
         u = self.node_data(index, "displacement")
         return self.points if u is None else self.points + u
 
-    def _raw(self, index: int, location: str, variable: str, key: str, baseline: int | None) -> np.ndarray | None:
+    @property
+    def h5(self) -> h5py.File:
+        return self._h5
+
+    def raw(self, index: int, location: str, variable: str, key: str, baseline: int | None = None) -> np.ndarray | None:
         """A dataset at a state, minus the same dataset at `baseline` (if given and
         present there)."""
         ds = self._state(index).get(f"{location}_data/{variable}/{key}")
@@ -249,7 +253,7 @@ class FebioResult:
         subtracted before the measure, as the convergence QoIs' `baseline_time`)."""
         out = {}
         for name, d in self.domains.items():
-            raw = self._raw(index, "element", variable, d.dataset, baseline)
+            raw = self.raw(index, "element", variable, d.dataset, baseline)
             if raw is not None:
                 out[name] = measure(raw, variable, how)
         return out
@@ -260,7 +264,7 @@ class FebioResult:
         `baseline` as in `element_data`."""
         out = {}
         for name, s in self.surfaces.items():
-            raw = {other: r for key, other in s.copies.items() if (r := self._raw(index, "surface", variable, key, baseline)) is not None}
+            raw = {other: r for key, other in s.copies.items() if (r := self.raw(index, "surface", variable, key, baseline)) is not None}
             if not raw:
                 continue
             values = {"": measure(np.sum(list(raw.values()), axis=0), variable, how)}

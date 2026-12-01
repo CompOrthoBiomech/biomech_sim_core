@@ -32,7 +32,7 @@ biomech-sim-dashboard = "biomech_sim_core.dashboard.app:main"
 [dependency-groups]
 # The core dev env installs every extra so all of src/ type-checks and tests run.
 # Study/workflow environments install only the extras they need (see workflows/*/pyproject.toml).
-dev = ["biomech-sim-core[all]", "pytest>=8", "ruff>=0.6", "ty>=1.0"]
+dev = ["biomech-sim-core[all]", "pytest>=8", "ruff>=0.6", "ty>=1.0", "copier>=9"]
 
 [build-system]
 requires = ["uv_build>=0.8.13,<0.10"]

@@ -95,6 +95,14 @@ tibia_element_type:
   <<: *bone
   help: Element type of the tibia
 
+mesh_convergence:
+  type: bool
+  help: >-
+    Include a mesh convergence sub-workflow (workflows/mesh_convergence.smk +
+    config/mesh_convergence.yaml; ADR-0012, ADR-0017)? It meshes, solves and compares
+    three refinement levels around the production mesh.
+  default: true
+
 core_source:
   type: str
   help: >-
@@ -118,6 +126,10 @@ _message_after_copy: |
     cd {{ _copier_conf.dst_path }}
     git init && uv sync && git add -A && git commit -m "From biomech_sim_core template"
   Then edit config/config.yaml (subjects, labels, settings) and steps/model_definition.py.
+  {%- if mesh_convergence %}
+  Mesh convergence: config/mesh_convergence.yaml; run it with
+    uv run snakemake -s workflows/mesh_convergence.smk --profile profiles/local
+  {%- endif %}
   {%- if head_neck %}
 
   REMINDER (ADR-0006): {{ anatomical_regions }} includes head/neck regions. Surfaces and

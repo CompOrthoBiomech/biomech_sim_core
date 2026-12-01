@@ -222,9 +222,11 @@ def test_convergence_rows_by_region_keep_a_regions_tails_together():
         row("min_p1_principal_3_stress", "femoral_cartilage", 0.02),
         row("min_principal_3_stress", "femoral_cartilage", 0.3),
         row("min_p5_principal_3_stress", "medial_meniscus", 0.04),
+        row("rms_principal_3_stress", "femoral_cartilage", 0.03),
     ]
     got = [(r["region"], r["metric"].split("_principal")[0]) for r in sort_rows(rows, "region")]
     assert got == [
+        ("femoral_cartilage", "rms"),
         ("femoral_cartilage", "min"),
         ("femoral_cartilage", "min_p1"),
         ("femoral_cartilage", "min_p5"),

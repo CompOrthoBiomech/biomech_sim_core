@@ -65,6 +65,8 @@ kneemesh:
     # Sizes are the h0_7 level of the mesh convergence study (config/mesh_convergence.yaml):
     # it changed <= 3.2% against the next finer level (h0_5); the earlier 1.0 mm mesh (h1_0)
     # changed up to 9.6%. Soft tissue 0.7 mm; the rigid tri3 bone shells 1.4 mm.
+    # (Those are percentile tails. By the pointwise RMS field change, the default since
+    # 2026-12-01 (ADR-0017), h0_7 changes <= 4.2% except meniscal compression, 5.9-6.5%.)
     meniscus: {transverse_size: 0.7, circumferential_size: 0.7, optimize: true, surface_deviation: 0.01}
     # quad_algorithm: frontal_delaunay is deterministic (bit-identical meshes on re-runs).
     # quasi_structured aligns quads with the knee's typical motion directions but is

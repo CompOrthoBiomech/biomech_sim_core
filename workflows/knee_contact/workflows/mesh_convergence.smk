@@ -2,7 +2,9 @@
 #
 # Meshes every subject at each refinement level in config/mesh_convergence.yaml, builds,
 # runs and converts each level exactly like the production workflow (same study model,
-# same FEBio settings), then compares principal stress/strain extremes across levels.
+# same FEBio settings), then compares the levels' stress, strain and contact-pressure
+# fields on the finest mesh (pointwise RMS change; ADR-0017). Changing only the
+# comparison settings re-runs only the comparison, not FEBio.
 # Run from the study root - it shares the study's config, data, blob store and spool,
 # and reuses the production workflow's segmentation and B-rep handles:
 #

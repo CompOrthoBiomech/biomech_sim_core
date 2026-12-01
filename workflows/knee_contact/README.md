@@ -54,13 +54,17 @@ FEBio must be on `PATH` (or set `febio.executable` in `config/config.yaml`).
 `workflows/mesh_convergence.smk` with `config/mesh_convergence.yaml` (ADR-0012): the
 knee is meshed at four refinement levels (`h1_4` coarse, `h1_0`, `h0_7` = production,
 `h0_5`), each is built and solved like production, and
-`biomech_sim_core.steps.verification.mesh_convergence` compares the 1st principal
-(upper tail) and 3rd principal (lower tail) Cauchy stress and Green-Lagrange strain of
-each deformable domain, at the 99th and 95th percentiles over elements, at the end of
-the load step. The bone shells are refined along with the soft tissue. Single-element
-peaks are reported but not judged, and meniscus elements within 10% of the horn-to-horn
-arc of either horn are left out (horn attachments concentrate stress). The criterion is
-a relative change to the next finer level <= 5%.
+`biomech_sim_core.steps.verification.mesh_convergence` compares, at the end of the load
+step, each tissue's stress and strain fields (cartilage: effective and 3rd principal;
+menisci: 1st and 3rd principal; cartilage contact pressure) point by point: every
+level's field is interpolated to the finest mesh's element (facet) centres with
+`vtkProbeFilter`, and the criterion is a weighted RMS change, relative to the next finer
+level, <= 5%. Items near zero in both levels (unloaded tissue) are left out. Each
+level's 99th/95th percentiles and single-element peaks are reported, not judged. The
+bone shells are refined along with the soft tissue, and meniscus elements within 10% of
+the horn-to-horn arc of either horn are left out (horn attachments concentrate stress).
+Re-running only the comparison (e.g. after changing its config) reuses the solved
+levels; no FEBio runs are repeated.
 Run from this directory:
 
 ```bash

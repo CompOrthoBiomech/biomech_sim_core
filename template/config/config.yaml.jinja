@@ -114,7 +114,7 @@ kneemesh:
     # to ~0.6 of an edge after optimization; off-surface < 0.06 of an edge). Opt in only
     # deliberately, and note it in the study's methods.
     cartilage: {element_size: 1.0, elements_through: 4, optimize: true, surface_deviation: 0.01, quad_algorithm: frontal_delaunay{{ ", max_size: 1.0" if any_tet }}}
-    femoral_cartilage: {element_size: 1.0, elements_through: 4, optimize: true, surface_deviation: 0.01, quad_algorithm: frontal_delaunay}
+    femoral_cartilage: {element_size: 1.0, elements_through: 4, optimize: true, surface_deviation: 0.01, quad_algorithm: frontal_delaunay{{ ", max_size: 1.0" if any_tet }}}
     # Bones (rigid in the FE model): tri3/tri6/quad4/quad8 shells, or tet4/tet10 solids
     # (a tetrahedral bone is ~10^5 elements, and rigid either way).
     femur: {element_type: {{ femur_element_type }}}

@@ -19,6 +19,7 @@ from biomech_sim_core.steps.verification import (
     FieldMetric,
     MeshConvergenceParams,
     effective_values,
+    field_differences,
     field_extremes,
     mesh_convergence,
     principal_values,
@@ -28,6 +29,13 @@ from biomech_sim_core.workflow import RUN_ID_ENV, ArtifactHandle, WorkflowContex
 from .test_knee_meniscus import swept_arc
 
 LEVELS = {"coarse": {"cartilage": {"element_size": 1.4}}, "medium": {}, "fine": {"cartilage": {"element_size": 0.7}}}
+#: Tail statistics, assessed (the synthetic results below have no mesh to compare fields on).
+TAIL_METRICS = [
+    {"variable": variable, "measure": measure, "statistic": statistic, "percentile": q, "assess": q is not None}
+    for variable in ("stress", "Lagrange strain")
+    for measure, statistic in (("principal_1", "max"), ("principal_3", "min"))
+    for q in (None, 99.0, 95.0)
+]
 
 
 def febio_order(m: np.ndarray) -> np.ndarray:
@@ -75,12 +83,16 @@ def make_level(ctx, tmp_path: Path, level: str, n_cells: int, stress: tuple[floa
             for var, (p1, p3) in (("stress", stress), ("Lagrange strain", strain)):
                 g[f"element_data/{var}/femoral_cartilage"] = tensors(frac * p1, frac * p3, n=n_cells)
                 g[f"element_data/{var}/femur"] = np.zeros((7, 6))
-    with ctx.tracker().activity("convert", "conversion", subject_id=sid) as act:
+    return mesh_h, result_handle(ctx, tmp_path, level, h5, converged)
+
+
+def result_handle(ctx, tmp_path: Path, level: str, h5: Path, converged: bool = True) -> Path:
+    with ctx.tracker().activity("convert", "conversion", subject_id=ctx.subject_id("s1")) as act:
         meta = SimulationResultMeta(solver=SolverRef(name="febio", version="4.13.0"), converged=converged)
         art = act.produce(h5, name="febio_result_hdf5", format=FileFormat.HDF5, metadata=meta)
     hdf5_h = tmp_path / "handles" / level / "hdf5.json"
     ArtifactHandle(activity_id=act.id, artifacts={"hdf5": art}).write(hdf5_h)
-    return mesh_h, hdf5_h
+    return hdf5_h
 
 
 def run(ctx, tmp_path, levels: dict[str, tuple], params: dict) -> tuple[pl.DataFrame, dict, ArtifactHandle]:
@@ -103,16 +115,17 @@ def test_principal_values_use_febio_component_order():
     assert not np.allclose(principal_values(t[[0, 1, 2, 3, 5, 4]][None]), [[3.0, 2.0, -1.0]])
 
 
-def test_default_metrics_are_principal_stress_and_strain_tails():
+def test_default_metrics_assess_the_rms_change_of_principal_stress_and_strain():
     p = MeshConvergenceParams.model_validate({"levels": LEVELS})
     names = {m.name: m.assess for m in p.metrics}
-    assert len(names) == 12
+    assert len(names) == 16
     for var in ("stress", "Lagrange_strain"):
         for tail, principal in (("max", 1), ("min", 3)):
+            assert names[f"rms_principal_{principal}_{var}"] is True  # pointwise field change: assessed
             assert names[f"{tail}_principal_{principal}_{var}"] is False  # peaks: reported only
             hi, lo = ("p99", "p95") if tail == "max" else ("p1", "p5")  # names state the percentile taken
-            assert names[f"{tail}_{hi}_principal_{principal}_{var}"] is True
-            assert names[f"{tail}_{lo}_principal_{principal}_{var}"] is True
+            assert names[f"{tail}_{hi}_principal_{principal}_{var}"] is False  # tails: reported only
+            assert names[f"{tail}_{lo}_principal_{principal}_{var}"] is False
     with pytest.raises(ValidationError, match="production_level"):
         MeshConvergenceParams.model_validate({"levels": LEVELS, "production_level": "nope"})
     with pytest.raises(ValidationError, match="unit"):
@@ -125,7 +138,7 @@ def test_converged_production_level(ctx, tmp_path):
         "medium": (300, (10.8, -21.0), (0.108, -0.21)),
         "fine": (900, (11.0, -21.2), (0.110, -0.212)),
     }
-    params = {"levels": LEVELS, "production_level": "medium", "regions": ["femoral_cartilage", "femur"]}
+    params = {"levels": LEVELS, "production_level": "medium", "regions": ["femoral_cartilage", "femur"], "metrics": TAIL_METRICS}
     df, summary, handle = run(ctx, tmp_path, levels, params)
 
     final = df.filter(pl.col("time_point") == "final", pl.col("region") == "femoral_cartilage")
@@ -164,12 +177,16 @@ def test_not_converged_and_not_assessed(ctx, tmp_path):
         "medium": (300, (12.0, -24.0), (0.12, -0.24)),
         "fine": (900, (13.0, -26.0), (0.13, -0.26)),
     }
-    _, summary, _ = run(ctx, tmp_path / "a", levels, {"levels": LEVELS, "production_level": "medium", "regions": ["femoral_cartilage"]})
+    _, summary, _ = run(
+        ctx, tmp_path / "a", levels, {"levels": LEVELS, "production_level": "medium", "regions": ["femoral_cartilage"], "metrics": TAIL_METRICS}
+    )
     assert summary["verdict"] == "not_converged"
     assert summary["levels"][1]["worst"]["region"] == "femoral_cartilage"
 
     levels["fine"] = (900, (12.0, -24.0), (0.12, -0.24), False)  # FEBio failed at the finest level
-    _, summary, _ = run(ctx, tmp_path / "b", levels, {"levels": LEVELS, "production_level": "medium", "regions": ["femoral_cartilage"]})
+    _, summary, _ = run(
+        ctx, tmp_path / "b", levels, {"levels": LEVELS, "production_level": "medium", "regions": ["femoral_cartilage"], "metrics": TAIL_METRICS}
+    )
     assert summary["verdict"] == "not_assessed" and "fine" in summary["reason"]
 
 
@@ -179,7 +196,7 @@ def test_compare_at_must_points(ctx, tmp_path):
         "medium": (300, (10.0, -20.0), (0.10, -0.20)),
         "fine": (900, (10.0, -20.0), (0.10, -0.20)),
     }
-    params = {"levels": LEVELS, "production_level": "medium", "regions": ["femoral_cartilage"], "times": [0.5, 1.0]}
+    params = {"levels": LEVELS, "production_level": "medium", "regions": ["femoral_cartilage"], "times": [0.5, 1.0], "metrics": TAIL_METRICS}
     df, summary, _ = run(ctx, tmp_path, levels, params)
     assert set(df["time_point"]) == {"0.5", "1"}
     half = df.filter(pl.col("time_point") == "0.5", pl.col("metric") == "max_principal_1_stress")
@@ -311,6 +328,10 @@ def test_effective_values_are_von_mises_equivalents():
     assert m.name == "max_p95_effective_Lagrange_strain" and m.unit_for(UnitSystem()) == "1"
     with pytest.raises(ValidationError, match="upper tail"):
         FieldMetric(variable="stress", measure="effective", statistic="min")
+    assert FieldMetric(variable="stress", measure="effective", statistic="rms").name == "rms_effective_stress"
+    assert FieldMetric(variable="stress", measure="effective", statistic="rms", interpolation="cell").name == "rms_cell_effective_stress"
+    with pytest.raises(ValidationError, match="percentile is for tail"):
+        FieldMetric(variable="stress", measure="principal_1", statistic="rms", percentile=95)
     with pytest.raises(ValidationError, match="stress or strain"):
         FieldMetric(variable="fluid flux", measure="effective", statistic="max", unit="mm/s")
 
@@ -441,3 +462,225 @@ def test_threshold_leaves_out_near_zero_items_before_the_percentile(tmp_path):
     assert filtered["value"] == pytest.approx(np.percentile(loaded, 5))
     assert everything["n_items"] == 120 and everything["value"] == pytest.approx(np.percentile(p3, 5))
     assert everything["value"] > filtered["value"] + 3  # the unloaded 95% pulled the tail towards zero
+
+
+# -- pointwise (rms) comparison on hex-cube meshes ------------------------------------
+
+
+def cube(n: int, size: float = 1.0) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """n^3 hex8 elements filling [0, size]^3: points, connectivity (VTK/FEBio order) and
+    the z = 0 face as quads."""
+    g = np.linspace(0.0, size, n + 1)
+    points = np.stack(np.meshgrid(g, g, g, indexing="ij"), -1).reshape(-1, 3)
+
+    def idx(i, j, k):
+        return (i * (n + 1) + j) * (n + 1) + k
+
+    i, j, k = (a.ravel() for a in np.meshgrid(*(np.arange(n),) * 3, indexing="ij"))
+    hexes = np.column_stack(
+        [
+            idx(i, j, k),
+            idx(i + 1, j, k),
+            idx(i + 1, j + 1, k),
+            idx(i, j + 1, k),
+            idx(i, j, k + 1),
+            idx(i + 1, j, k + 1),
+            idx(i + 1, j + 1, k + 1),
+            idx(i, j + 1, k + 1),
+        ]
+    )
+    i, j = (a.ravel() for a in np.meshgrid(np.arange(n), np.arange(n), indexing="ij"))
+    quads = np.column_stack([idx(i, j, 0), idx(i + 1, j, 0), idx(i + 1, j + 1, 0), idx(i, j + 1, 0)])
+    return points, hexes, quads
+
+
+def cube_result(path: Path, n: int, stress, pressure=None, size: float = 1.0) -> Path:
+    """A pyfebio-layout result of one cube: `stress(centres) -> (n,)` as uniaxial xx
+    Cauchy stress of domain `cartilage` and, optionally, `pressure(facet centres)` as
+    contact pressure on `cartilage_bottom@tibia` and `cartilage_bottom@meniscus`
+    (half each). State 0 (t = 1) is unloaded, state 1 (t = 2) loaded."""
+    points, hexes, quads = cube(n, size)
+    with h5py.File(path, "w") as f:
+        nodes = np.zeros(len(points), dtype=[("id", "<i4"), ("x", "<f8"), ("y", "<f8"), ("z", "<f8")])
+        nodes["id"] = np.arange(1, len(points) + 1)
+        nodes["x"], nodes["y"], nodes["z"] = points.T
+        f["meshes/0/nodes"] = nodes
+        f["meshes/0/domains/cartilage"] = np.column_stack([np.arange(1, len(hexes) + 1), hexes])
+        f["meshes/0/domains/cartilage"].attrs.update(etype=[0], id=[1])
+        facets = np.column_stack([np.arange(1, len(quads) + 1), np.full(len(quads), 4), quads])
+        for copy in ("tibia", "meniscus"):
+            f[f"meshes/0/surfaces/cartilage_bottom@{copy}"] = facets
+        for state, t, scale in (("0", 1.0, 0.0), ("1", 2.0, 1.0)):
+            g = f.create_group(f"states/{state}")
+            g.attrs["time"] = [t]
+            sigma = np.zeros((len(hexes), 6))
+            sigma[:, 0] = scale * stress(points[hexes].mean(1))
+            g["element_data/stress/cartilage"] = sigma
+            if pressure is not None:
+                for copy in ("tibia", "meniscus"):
+                    g[f"surface_data/contact pressure/cartilage_bottom@{copy}"] = (0.5 * scale * pressure(points[quads].mean(1)))[:, None]
+    return path
+
+
+def compare(paths: list[Path], metrics: list[dict], **params) -> dict[tuple[str, str], list[dict]]:
+    """field_differences + field_extremes -> (metric, region) -> one row per level."""
+    from biomech_sim_core.io.febio_result import FebioResult
+
+    p = MeshConvergenceParams.model_validate({"levels": {f"l{i}": {} for i in range(len(paths))}, "metrics": metrics, "times": [2.0], **params})
+    results = [FebioResult(path) for path in paths]
+    try:
+        rows = field_differences(results, p)
+        rows = [r + field_extremes(res.h5, p) for r, res in zip(rows, results, strict=True)]
+    finally:
+        for r in results:
+            r.close()
+    out: dict[tuple[str, str], list[dict]] = {}
+    for level_rows in rows:
+        for r in level_rows:
+            out.setdefault((r["metric"], r["region"]), []).append(r)
+    return out
+
+
+def smooth(c: np.ndarray) -> np.ndarray:
+    return 1.0 + np.sin(np.pi * c[:, 0]) * np.cos(0.5 * np.pi * c[:, 1])
+
+
+def test_rms_change_of_a_smooth_field_falls_with_refinement(ctx, tmp_path):
+    """Every level's field is interpolated to the finest mesh; the RMS change to the next
+    finer level falls as the mesh is refined, and the verdict uses it."""
+    levels = {name: n for name, n in (("coarse", 4), ("medium", 8), ("fine", 16))}
+    handles = []
+    for name, n in levels.items():
+        h5 = cube_result(tmp_path / f"{name}.hdf5", n, smooth)
+        mesh_h = tmp_path / "handles" / name / "mesh.json"
+        ArtifactHandle(activity_id=None, artifacts={}).write(mesh_h)
+        handles.append((mesh_h, result_handle(ctx, tmp_path, name, h5)))
+    metrics = [
+        {"variable": "stress", "measure": "principal_1", "statistic": "rms"},
+        {"variable": "stress", "measure": "principal_1", "statistic": "rms", "interpolation": "cell"},
+        {"variable": "stress", "measure": "principal_1", "statistic": "max", "percentile": 95, "assess": False},
+    ]
+    params = {"levels": LEVELS, "production_level": "medium", "metrics": metrics, "times": [2.0], "baseline_time": 1.0, "tolerance": 0.1}
+    out = tmp_path / "handles" / "mesh_convergence.json"
+    mesh_convergence(ctx, "s1", [m for m, _ in handles], [h for _, h in handles], params, out)
+    handle = ArtifactHandle.read(out)
+    with ctx.tracker().activity("read", "analysis") as act:
+        df = pl.read_parquet(act.use(handle.one("table"), role="table"))
+        summary = json.loads(act.use(handle.one("summary"), role="summary").read_text())
+
+    point = df.filter(pl.col("metric") == "rms_principal_1_stress").sort("level_index")
+    cell = df.filter(pl.col("metric") == "rms_cell_principal_1_stress").sort("level_index")
+    a, b, last = point["rel_change_to_finer"].to_list()
+    assert last is None and 0 < b < a < 0.1  # falls with refinement
+    assert all(c > pt for c, pt in zip(cell["rel_change_to_finer"].to_list()[:2], [a, b], strict=True))  # piecewise constant: larger
+    assert point["n_unmapped"].to_list() == [0, 0, 0] and point["interpolation"].to_list() == ["point"] * 3
+    assert point["n_elements"].to_list() == [64, 512, 4096]  # each level's own mesh
+    assert point["rms_diff_to_finer"][0] > 0 and point["rel_diff_to_finest"][1] == pytest.approx(b)
+    assert set(df["statistic"]) == {"rms", "max"}
+    assert summary["levels"][1]["worst"]["metric"] == "rms_cell_principal_1_stress"
+    assert summary["verdict"] == "converged"  # medium: 2.1% (point), 3.8% (cell) <= 10%
+    assert [lv["n_elements"] for lv in summary["levels"]] == [64, 512, 4096]
+
+
+def test_rms_sees_a_hot_spot_that_moves(tmp_path):
+    """Two levels with the same distribution of values (mirrored hot spot): the
+    percentiles agree exactly, the pointwise RMS change does not."""
+
+    def hot(x0):
+        return lambda c: 10.0 * np.exp(-((c[:, 0] - x0) ** 2) / 0.02)
+
+    paths = [cube_result(tmp_path / "a.hdf5", 8, hot(0.2)), cube_result(tmp_path / "b.hdf5", 8, hot(0.8))]
+    rows = compare(
+        paths,
+        [
+            {"variable": "stress", "measure": "principal_1", "statistic": "rms", "interpolation": "cell"},
+            {"variable": "stress", "measure": "principal_1", "statistic": "max", "percentile": 95},
+        ],
+    )
+    coarse_p95, fine_p95 = (r["value"] for r in rows[("max_p95_principal_1_stress", "cartilage")])
+    assert coarse_p95 == pytest.approx(fine_p95)
+    coarse, fine = rows[("rms_cell_principal_1_stress", "cartilage")]
+    assert coarse["field_rel_change_to_finer"] > 1.0 and coarse["value"] == pytest.approx(fine["value"])
+
+
+def test_rms_leaves_out_items_near_zero_in_both_levels(tmp_path):
+    """Half the cube unloaded in both levels: those items are not compared; a level that
+    loads items the other does not still counts them."""
+
+    def half(c):
+        return np.where(c[:, 0] > 0.5, 2.0 + c[:, 0], 0.0)
+
+    def less(c):
+        return np.where(c[:, 0] > 0.75, 2.0 + c[:, 0], 0.0)
+
+    metric = {"variable": "stress", "measure": "principal_1", "statistic": "rms", "interpolation": "cell"}
+    rows = compare([cube_result(tmp_path / "a.hdf5", 4, half), cube_result(tmp_path / "b.hdf5", 8, half)], [metric], thresholds={"stress": 0.05})
+    coarse, fine = rows[("rms_cell_principal_1_stress", "cartilage")]
+    centres = cube(8)[0][cube(8)[1]].mean(1)
+    loaded = centres[:, 0] > 0.5
+    assert coarse["n_items"] == loaded.sum() == 256 and fine["n_items"] == 256
+    assert coarse["field_rel_change_to_finer"] < 0.1
+    assert fine["value"] == pytest.approx(np.sqrt(np.mean((2.0 + centres[loaded, 0]) ** 2)))
+    # the finer level unloads x in (0.5, 0.75]: compared there too (loaded in the coarse level)
+    rows = compare([cube_result(tmp_path / "c.hdf5", 4, half), cube_result(tmp_path / "d.hdf5", 8, less)], [metric], thresholds={"stress": 0.05})
+    coarse, _ = rows[("rms_cell_principal_1_stress", "cartilage")]
+    assert coarse["n_items"] == 256 and coarse["field_rel_change_to_finer"] > 0.5
+
+
+def test_rms_contact_pressure_over_either_levels_patch(tmp_path):
+    """Surface metric with per-interface copies summed: facets in contact in either
+    level are compared."""
+
+    def patch(x0):
+        return lambda c: np.where(np.abs(c[:, 0] - x0) < 0.25, 3.0, 0.0)
+
+    metric = {"variable": "contact pressure", "measure": "value", "location": "surface", "nonzero_only": True, "sum_copies": True}
+    paths = [cube_result(tmp_path / "a.hdf5", 4, smooth, patch(0.5)), cube_result(tmp_path / "b.hdf5", 8, smooth, patch(0.5))]
+    coarse, fine = compare(paths, [metric | {"statistic": "rms", "interpolation": "cell"}])[("rms_cell_contact_pressure", "cartilage_bottom")]
+    assert coarse["sources"] == ["cartilage_bottom@meniscus", "cartilage_bottom@tibia"]
+    assert fine["value"] == pytest.approx(3.0) and coarse["field_rel_change_to_finer"] == pytest.approx(0.0, abs=1e-12)
+    assert coarse["n_items"] == 32  # 4 of 8 columns x 8 rows of the finer facets
+    paths[1] = cube_result(tmp_path / "c.hdf5", 8, smooth, patch(0.75))  # the patch moved
+    coarse, _ = compare(paths, [metric | {"statistic": "rms", "interpolation": "cell"}])[("rms_cell_contact_pressure", "cartilage_bottom")]
+    assert coarse["n_items"] > 32 and coarse["field_rel_change_to_finer"] > 0.5
+
+
+def test_rms_snaps_items_just_outside_a_coarser_mesh(tmp_path):
+    """The finest mesh reaches beyond the coarser one (a curved boundary the coarser
+    faceting cuts off): items within `snap` x the coarser element size take its
+    closest point, the rest are unmapped and left out."""
+    paths = [cube_result(tmp_path / "a.hdf5", 4, smooth), cube_result(tmp_path / "b.hdf5", 8, smooth, size=1.25)]
+    metric = {"variable": "stress", "measure": "principal_1", "statistic": "rms"}
+    coarse, fine = compare(paths, [metric])[("rms_principal_1_stress", "cartilage")]
+    points, hexes, _ = cube(8, 1.25)
+    outside = np.linalg.norm(np.maximum(points[hexes].mean(1) - 1.0, 0.0), axis=1)
+    assert coarse["n_unmapped"] == (outside > 0.5 * 0.25 + 1e-9).sum() > 0 and fine["n_unmapped"] == 0
+    assert 0 < coarse["max_snap_distance"] <= 0.125
+    assert coarse["n_items"] == len(hexes) - coarse["n_unmapped"]
+
+
+def test_relative_threshold_leaves_out_low_values_relative_to_the_reference_p99(tmp_path):
+    """One cut-off per region from the finest level's 99th percentile of |value|, for
+    every level; on top of the absolute threshold."""
+
+    def ramp(c):
+        return 10.0 * c[:, 0]
+
+    paths = [cube_result(tmp_path / "a.hdf5", 4, ramp), cube_result(tmp_path / "b.hdf5", 8, ramp)]
+    metric = {"variable": "stress", "measure": "principal_1", "statistic": "rms", "interpolation": "cell"}
+    coarse, fine = compare(paths, [metric], relative_threshold=0.5)[("rms_cell_principal_1_stress", "cartilage")]
+    values = ramp(cube(8)[0][cube(8)[1]].mean(1))
+    cutoff = 0.5 * np.percentile(values, 99)
+    assert coarse["cutoff"] == fine["cutoff"] == pytest.approx(cutoff) and coarse["relative_threshold"] == 0.5
+    # compared where either level is >= the cut-off (cell values of the coarse level reach lower x)
+    coarse_at_fine = np.repeat(np.repeat(np.repeat(ramp(cube(4)[0][cube(4)[1]].mean(1)).reshape(4, 4, 4), 2, 0), 2, 1), 2, 2).ravel()
+    assert coarse["n_items"] == ((values >= cutoff) | (coarse_at_fine >= cutoff)).sum() < len(values)
+    # the metric's own value wins, max as the reference, and an absolute threshold above it wins
+    (row, _) = compare(paths, [metric | {"relative_threshold": 0.2}], relative_threshold=0.5, relative_to=100)[
+        ("rms_cell_principal_1_stress", "cartilage")
+    ]
+    assert row["cutoff"] == pytest.approx(0.2 * values.max())
+    (row, _) = compare(paths, [metric], relative_threshold=0.01, thresholds={"stress": 3.0})[("rms_cell_principal_1_stress", "cartilage")]
+    assert row["cutoff"] == 3.0
+    with pytest.raises(ValidationError, match="relative_threshold is for rms"):
+        FieldMetric(variable="stress", measure="principal_1", statistic="max", relative_threshold=0.1)

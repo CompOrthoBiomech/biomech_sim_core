@@ -6,25 +6,33 @@ built, solved and converted exactly like the production model, and
 `verification` activity whose inputs are every level's meshes and results, so a
 `CredibilityEvidence` record can point straight at it.
 
-QoIs (`FieldMetric`) are tail statistics, over the items of a domain (elements,
-`element_data`) or a surface (facets, `surface_data`), of one measure of an FEBio plot
-variable: a principal value of a symmetric tensor, its effective (von Mises
-equivalent) value, or a scalar's value. Each metric can name its own `regions`, so
-e.g. isotropic tissues can be judged by effective and 3rd principal values,
-fibre-reinforced ones by 1st and 3rd principal values, and contact surfaces by contact
-pressure (`nonzero_only`: over the contact patch, not the whole surface; `sum_copies`:
-the total over every interface acting on a surface). The defaults
-are, for Cauchy stress and Green-Lagrange strain on every domain:
+QoIs (`FieldMetric`) are measures of an FEBio plot variable over the items of a domain
+(elements, `element_data`) or a surface (facets, `surface_data`): a principal value of a
+symmetric tensor, its effective (von Mises equivalent) value, or a scalar's value. Each
+metric can name its own `regions`, so e.g. isotropic tissues can be judged by effective
+and 3rd principal values, fibre-reinforced ones by 1st and 3rd principal values, and
+contact surfaces by contact pressure (`nonzero_only`: over the contact patch, not the
+whole surface; `sum_copies`: the total over every interface acting on a surface).
 
-  * the 1st (largest) principal value's upper tail - tension
-  * the 3rd (smallest) principal value's lower tail - compression
+Two kinds of statistic:
 
-each as the 99th and 95th percentile ("max_p99" = exceeded by 1% of the domain's
-elements; "min_p1" = the 1st percentile, configured as percentile 99 of the lower tail), plus the single-element peak (max / min).
-Peaks are reported but not assessed by default: at contact edges, rigid attachments
-and other stress concentrations they grow with refinement and need not converge even
-when the model does. Percentiles are over items, not volume- or area-weighted, so they
-assume roughly uniform element sizes within a domain.
+  * "rms" (assessed by default): a pointwise comparison of the fields. Every level is
+    interpolated to the items of the finest level with vtkProbeFilter
+    (`biomech_sim_core.io.transfer`; element values averaged to the nodes and
+    interpolated, or piecewise constant), and the change between two levels is the
+    volume- (area-) weighted RMS of their difference over the items loaded in either,
+    relative to the finer level's RMS there. It sees a hot spot that moves or changes
+    shape, which the tail statistics of each level alone can miss.
+  * "max" / "min" (reported by default): a tail statistic of each level on its own, the
+    99th / 95th percentile ("max_p99" = exceeded by 1% of the domain's elements;
+    "min_p1" = the 1st percentile, configured as percentile 99 of the lower tail) or
+    the single-item peak. Peaks at contact edges, rigid attachments and other stress
+    concentrations grow with refinement and need not converge even when the model
+    does. Percentiles are over items, not volume- or area-weighted.
+
+The defaults, for Cauchy stress and Green-Lagrange strain on every domain, are the RMS
+change of the 1st (tension) and 3rd (compression) principal values, plus each one's
+99th / 95th percentile tails and peak, reported only.
 
 Meniscal horns: `horn_exclusion` leaves out each listed meniscus's elements within
 `fraction` of the horn-to-horn arc length of either horn end, measured along each
@@ -47,17 +55,21 @@ stay small (a load step on an already-seated joint).
 
 `n_elements` is the size of the domain (elements) or surface (facets) in the result
 file; `n_items` is how many of them a QoI was computed over (after horn exclusion and
-`nonzero_only`). A QoI with no items (e.g. no contact) is null and not assessed. A
-level's size (`n_elements` in the summary) counts the elements of the compared
-domains only.
+`nonzero_only`; for rms metrics, items of the finest level compared with the next finer
+level). rms rows also report `n_unmapped` (finest-level items outside this level's mesh
+by more than `snap` x its element size, left out), `max_snap_distance` and the absolute
+`rms_diff_to_finer` / `rms_diff_to_finest` (in the QoI's unit). A QoI with no items
+(e.g. no contact) is null and not assessed. A level's size (`n_elements` in the summary)
+counts the elements of the compared domains only.
 
 Tensor measures are in `biomech_sim_core.fields` (FEBio's component order is
 xx, yy, zz, xy, yz, xz).
 
 Criterion: for each assessed QoI, region and time point, the relative change from a
-level to the next finer one, |q_finer - q| / |q_finer|, must be <= `tolerance`. A level
-passes when all its assessed QoIs do. The production level (the mesh the study actually uses) is
-"converged" when it passes and every level's FEBio run terminated normally. The
+level to the next finer one must be <= `tolerance`: for rms metrics the RMS of the
+difference relative to the finer level's RMS (above); for tail statistics
+|q_finer - q| / |q_finer|. A level passes when all its assessed QoIs do. The
+production level (the mesh the study actually uses) is "converged" when it passes and every level's FEBio run terminated normally. The
 relative difference to the finest level is reported as well. Values with
 |q_finer| <= `abs_floor` (e.g. rigid or unloaded domains) are not assessed.
 """
@@ -76,6 +88,7 @@ import polars as pl
 from pydantic import Field, JsonValue, model_validator
 
 from ..fields import effective_values, principal_values, tensor_kind
+from ..io.febio_result import FebioResult
 from ..knee.meniscus import near_horns
 from ..models import FileFormat, GenericMeta, SimulationResultMeta, TableMeta, UnitSystem
 from ..models.common import BioSimModel
@@ -94,7 +107,13 @@ class FieldMetric(BioSimModel):
     #: (sqrt(3/2 s:s) of the deviator s for stress, sqrt(2/3 e:e) for strain); value = a
     #: scalar variable.
     measure: Measure
-    statistic: Literal["max", "min"]  # which tail
+    #: "max" / "min": a tail statistic of each level on its own. "rms": a pointwise
+    #: comparison - every level's field is interpolated to the reference (finest)
+    #: level's items (`biomech_sim_core.io.transfer`) and the volume- (area-) weighted
+    #: RMS difference to the next finer level, relative to that level's RMS, is the
+    #: change. It sees a hot spot that moves or changes shape, which a tail statistic
+    #: of each level alone can miss.
+    statistic: Literal["max", "min", "rms"]
     #: None = the single-item extreme. q in (50, 100) = the q-th percentile for "max",
     #: the (100 - q)-th for "min": the value only (100 - q)% of items go beyond.
     percentile: float | None = Field(default=None, gt=50, lt=100)
@@ -120,12 +139,24 @@ class FieldMetric(BioSimModel):
     #: ones. Absolute, not relative to the peak: peaks don't converge, so a relative
     #: cut-off would move the region between levels for numerical reasons.
     threshold: float | None = Field(default=None, ge=0)
+    #: rms only: also leave out items whose |value| is below this fraction of the
+    #: reference (finest) level's `relative_to` percentile of |value| over the region
+    #: (its items above `threshold`). Low-value items have large relative changes that
+    #: matter little: e.g. 0.1 compares only where the field is >= 10% of its p99. One
+    #: cut-off per region and time, from the reference level, for every level. A
+    #: percentile rather than the max, because peaks at stress concentrations do not
+    #: converge and would move the cut-off. None = the study's `relative_threshold`.
+    relative_threshold: float | None = Field(default=None, ge=0, lt=1)
     #: Surface metrics: each region is a surface (e.g. a kneemesh face set) whose
     #: per-interface copies, <region>@<other surface>, are plotted separately; their
     #: values are summed facet by facet first (the copies have the same facets). For
     #: contact pressure this is the total pressure on the surface, as FEBio Studio
     #: shows it on the original surface. None regions = every such surface plotted.
     sum_copies: bool = False
+    #: rms only: "point" = the coarser field averaged to its nodes and interpolated
+    #: with the shape functions (as FEBio Studio shows it), "cell" = the value of the
+    #: coarser element containing the target (piecewise constant).
+    interpolation: Literal["point", "cell"] = "point"
     #: "pressure" (the result's pressure unit), "1" (dimensionless), or a literal unit.
     #: Inferred when the variable name contains "stress", "pressure" or "strain".
     unit: str | None = None
@@ -136,9 +167,13 @@ class FieldMetric(BioSimModel):
             raise ValueError("sum_copies is for surface metrics (location: surface)")
         if self.unit is None and self._kind is None:
             raise ValueError(f"set `unit` for plot variable {self.variable!r} (it can't be inferred)")
+        if self.statistic != "rms" and self.relative_threshold is not None:
+            raise ValueError("relative_threshold is for rms metrics (tail statistics use the absolute threshold)")
+        if self.statistic == "rms" and self.percentile is not None:
+            raise ValueError("percentile is for tail statistics (max, min), not rms")
         if self.measure == "effective":
-            if self.statistic != "max":
-                raise ValueError("an effective value is >= 0: only its upper tail (statistic: max) is meaningful")
+            if self.statistic == "min":
+                raise ValueError("an effective value is >= 0: only its upper tail (statistic: max) or rms is meaningful")
             if self._kind not in ("stress", "strain"):
                 raise ValueError(f"effective value of {self.variable!r}: needs a stress or strain variable")
         return self
@@ -159,7 +194,10 @@ class FieldMetric(BioSimModel):
     def name(self) -> str:
         """e.g. max_p99_principal_1_stress, min_p5_principal_3_stress: the percentile in
         the name is the one taken (the 5th for a compressive tail), not `percentile`."""
-        tail = self.statistic if self.percentile is None else f"{self.statistic}_p{self.tail_percentile:g}"
+        if self.statistic == "rms":
+            tail = "rms" if self.interpolation == "point" else "rms_cell"
+        else:
+            tail = self.statistic if self.percentile is None else f"{self.statistic}_p{self.tail_percentile:g}"
         measure = "" if self.measure == "value" else f"_{self.measure}"
         return f"{tail}{measure}_{self.variable.replace(' ', '_')}"
 
@@ -190,11 +228,16 @@ class FieldMetric(BioSimModel):
 
 
 _TAILS: tuple[tuple[Measure, Literal["max", "min"]], ...] = (("principal_1", "max"), ("principal_3", "min"))
+#: Assessed: the pointwise RMS change of the 1st and 3rd principal values. Reported
+#: only: each level's peak and 99th / 95th percentile tails.
 DEFAULT_METRICS = [
-    FieldMetric(variable=variable, measure=measure, statistic=statistic, percentile=q, assess=q is not None)
-    for variable in ("stress", "Lagrange strain")
-    for measure, statistic in _TAILS
-    for q in (None, 99.0, 95.0)
+    *(FieldMetric(variable=variable, measure=measure, statistic="rms") for variable in ("stress", "Lagrange strain") for measure, _ in _TAILS),
+    *(
+        FieldMetric(variable=variable, measure=measure, statistic=statistic, percentile=q, assess=False)
+        for variable in ("stress", "Lagrange strain")
+        for measure, statistic in _TAILS
+        for q in (None, 99.0, 95.0)
+    ),
 ]
 
 
@@ -234,7 +277,17 @@ class MeshConvergenceParams(BioSimModel):
     #: Plot variable -> near-zero threshold in its unit, for metrics without their own
     #: `threshold` (see FieldMetric.threshold), e.g. {stress: 0.05, Lagrange strain: 0.001}.
     thresholds: dict[str, float] = Field(default_factory=dict)
+    #: rms metrics without their own `relative_threshold` (see FieldMetric); None = off.
+    relative_threshold: float | None = Field(default=None, ge=0, lt=1)
+    #: The reference value of relative thresholds: this percentile of |value| on the
+    #: reference level (100 = the max, sensitive to stress concentrations).
+    relative_to: float = Field(default=99.0, gt=50, le=100)
     horn_exclusion: HornExclusion | None = None
+    #: rms metrics: an item of the reference level outside a coarser level's mesh (a
+    #: cell centre beyond its faceted boundary, a facet centre off its surface) takes
+    #: the value at the closest point of that mesh when it is within `snap` x the
+    #: coarser level's element size; further away, it is unmapped and left out.
+    snap: float = Field(default=0.5, ge=0)
 
     @model_validator(mode="after")
     def _production_is_a_level(self) -> MeshConvergenceParams:
@@ -360,6 +413,8 @@ def field_extremes(h5: h5py.File, p: MeshConvergenceParams) -> list[dict[str, An
         if key == base_key:
             raise ValueError(f"time point {time_point} is the baseline state itself")
         for metric in p.metrics:
+            if metric.statistic == "rms":
+                continue  # field_differences
             for region in metric.regions or default_regions(key, metric):
                 names = sources(key, metric, region)
                 d = data(key, metric, names)
@@ -402,17 +457,222 @@ def field_extremes(h5: h5py.File, p: MeshConvergenceParams) -> list[dict[str, An
     return rows
 
 
+def _state_index(result: FebioResult, time: float | None, tol: float) -> int:
+    if time is None:
+        return result.n_states - 1
+    i = result.state_at(time)
+    if abs(result.times[i] - time) > tol:
+        raise ValueError(f"{result.path.name}: no state at time {time} (nearest {result.times[i]}); use must points, or set time_tolerance")
+    return i
+
+
+def _wrms(values: np.ndarray, weights: np.ndarray, use: np.ndarray) -> float | None:
+    """Weighted RMS of values[use]; None if no items."""
+    w = weights[use]
+    if w.size == 0 or w.sum() <= 0:
+        return None
+    return float(np.sqrt(np.sum(w * values[use] ** 2) / w.sum()))
+
+
+def field_differences(results: Sequence[FebioResult], p: MeshConvergenceParams) -> list[list[dict[str, Any]]]:
+    """rms metrics: every level's field interpolated to the items (cell centres) of the
+    reference level, `results[-1]` (the finest), and compared there. One list of rows
+    per level, one row per (time point, metric, region).
+
+    On the reference items: a level's `value` is the RMS of its measure over its loaded
+    items; the change to another level is the RMS of the difference over the items
+    loaded in either level (so a hot spot that moves counts in both places), relative
+    to the other level's RMS over the same items. Loaded = |value| >= threshold and
+    >= relative_threshold x the reference level's `relative_to` percentile (and
+    nonzero before the baseline, with `nonzero_only`). RMS values are weighted by the
+    reference items' volume (area), i.e. the L2 norm over the region. Horn exclusion
+    applies to the reference items."""
+    from ..io.transfer import block, centres_and_sizes, probe
+
+    metrics = [m for m in p.metrics if m.statistic == "rms"]
+    if not metrics:
+        return [[] for _ in results]
+    ref = results[-1]
+    element_masks, kept_nodes = _included(ref.h5, p)
+    blocks: dict[tuple[int, str, str], Any] = {}
+    targets: dict[tuple[str, str], tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
+    probed: dict[tuple, tuple[np.ndarray, np.ndarray, np.ndarray, float]] = {}
+
+    def keys_of(r: FebioResult, metric: FieldMetric, region: str) -> tuple[str, list[str]]:
+        """-> (block name, datasets that make up `region`)"""
+        if metric.location == "element":
+            if region not in r.domains:
+                raise KeyError(f"{r.path.name}: no domain {region!r} (has {sorted(r.domains)})")
+            return region, [r.domains[region].dataset]
+        base = region if metric.sum_copies else region.split("@")[0]
+        if base not in r.surfaces:
+            raise KeyError(f"{r.path.name}: no surface {base!r} (has {sorted(r.surfaces)})")
+        copies = sorted(r.surfaces[base].copies)
+        if not metric.sum_copies:
+            return base, [region]
+        if not (copies := [c for c in copies if "@" in c]):
+            raise KeyError(f"sum_copies: surface {base!r} has no per-interface copies {base}@... in {r.path.name}")
+        return base, copies
+
+    def vtk_block(i: int, location: str, name: str) -> Any:
+        if (i, location, name) not in blocks:
+            r = results[i]
+            if location == "element":
+                d = r.domains[name]
+                blocks[i, location, name] = block(r.points, d.connectivity, d.vtk_type)
+            else:
+                blocks[i, location, name] = block(r.points, r.surfaces[name].facets)
+        return blocks[i, location, name]
+
+    def reference_items(metric: FieldMetric, name: str, datasets: list[str]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Reference cell centres, weights and the horn-exclusion mask (True = use)."""
+        if (metric.location, name) not in targets:
+            centres, weights = centres_and_sizes(vtk_block(len(results) - 1, metric.location, name))
+            use = np.ones(len(centres), dtype=bool)
+            if metric.location == "element" and name in element_masks:
+                use = element_masks[name]
+            elif metric.location == "surface" and (owner := next((d for d in kept_nodes if name.startswith(f"{d}_")), None)):
+                use = _surface_mask(ref.h5, datasets[0], kept_nodes[owner])
+            targets[metric.location, name] = (centres, weights, use)
+        return targets[metric.location, name]
+
+    def field(i: int, metric: FieldMetric, region: str, t: float | None) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
+        """Level i's tensors/scalars at the reference items: (values, nonzero, mapped,
+        max snap distance)."""
+        cache = (i, metric.location, metric.variable, region, metric.sum_copies, metric.interpolation, t)
+        if cache in probed:
+            return probed[cache]
+        r = results[i]
+        name, datasets = keys_of(r, metric, region)
+        index = _state_index(r, t, p.time_tolerance)
+        base = None if p.baseline_time is None else _state_index(r, p.baseline_time, p.time_tolerance)
+        if base == index:
+            raise ValueError(f"time point {t} is the baseline state itself")
+        now, delta = [], []
+        for key in datasets:
+            a, b = r.raw(index, metric.location, metric.variable, key), r.raw(index, metric.location, metric.variable, key, base)
+            if a is None or b is None:
+                raise KeyError(
+                    f"{metric.location} plot variable {metric.variable!r} has no data for {key!r} in {r.path.name}: add it to febio.model.plot_variables"
+                )
+            now.append(a)
+            delta.append(b)
+        values = np.sum(delta, axis=0).reshape(len(delta[0]), -1)
+        nonzero = np.any(np.sum(now, axis=0).reshape(len(now[0]), -1) != 0, axis=1)
+        centres, _, _ = reference_items(metric, *keys_of(ref, metric, region))
+        if i == len(results) - 1 and metric.interpolation == "cell":  # its own items: the values themselves
+            out = (values, nonzero, np.ones(len(values), dtype=bool), 0.0)
+        else:  # the reference too, so every level is smoothed the same way
+            pr = probe(vtk_block(i, metric.location, name), np.column_stack([values, nonzero]), centres, metric.interpolation, p.snap)
+            out = (pr.values[:, :-1], pr.values[:, -1] > 0, pr.mapped, pr.max_snap_distance)
+        probed[cache] = out
+        return out
+
+    def default_regions(metric: FieldMetric) -> list[str]:
+        if metric.location == "element":
+            if p.regions:
+                return p.regions
+            return [n for n, d in ref.domains.items() if ref.raw(ref.n_states - 1, "element", metric.variable, d.dataset) is not None]
+        names = [k for s in ref.surfaces.values() for k in s.copies if ref.raw(ref.n_states - 1, "surface", metric.variable, k) is not None]
+        return sorted({n.split("@")[0] for n in names if "@" in n}) if metric.sum_copies else sorted(names)
+
+    times: list[tuple[str, float | None]] = [("final", None)] if p.times is None else [(f"{t:g}", t) for t in p.times]
+    rows: list[list[dict[str, Any]]] = [[] for _ in results]
+    last = len(results) - 1
+    for time_point, t in times:
+        for metric in metrics:
+            threshold = metric.threshold if metric.threshold is not None else p.thresholds.get(metric.variable)
+            for region in metric.regions or default_regions(metric):
+                _, weights, include = reference_items(metric, *keys_of(ref, metric, region))
+                levels = []
+                for i in range(len(results)):
+                    values, nonzero, mapped, snap = field(i, metric, region, t)
+                    v = metric.measure_of(np.where(mapped[:, None], values, 0.0))
+                    loaded = mapped.copy()
+                    if threshold is not None:
+                        loaded &= np.abs(v) >= threshold
+                    if metric.nonzero_only:
+                        loaded &= nonzero
+                    levels.append((v, loaded, mapped, snap))
+                cutoff = threshold
+                relative = metric.relative_threshold if metric.relative_threshold is not None else p.relative_threshold
+                v_ref, loaded_ref = levels[last][0], levels[last][1]
+                if relative and (pool := np.abs(v_ref[include & loaded_ref])).size:
+                    reference = float(pool.max() if p.relative_to == 100 else np.percentile(pool, p.relative_to))
+                    cutoff = max(cutoff or 0.0, relative * reference)
+                    levels = [(v, loaded & (np.abs(v) >= cutoff), m, sn) for v, loaded, m, sn in levels]
+
+                for i, (v, loaded, mapped, snap) in enumerate(levels):
+                    finer = (
+                        _compare(levels[i], levels[i + 1], weights, include, p.abs_floor) if i < last else (None, None, int((include & loaded).sum()))
+                    )
+                    finest = _compare(levels[i], levels[last], weights, include, p.abs_floor) if i < last else (None, None, 0)
+                    rows[i].append(
+                        {
+                            "time_point": time_point,
+                            "state": _state_index(results[i], t, p.time_tolerance),
+                            "time": results[i].times[_state_index(results[i], t, p.time_tolerance)],
+                            "baseline_time": p.baseline_time,
+                            "metric": metric.name,
+                            "variable": metric.variable,
+                            "measure": metric.measure,
+                            "location": metric.location,
+                            "statistic": metric.statistic,
+                            "percentile": None,
+                            "assessed": metric.assess,
+                            "region": region,
+                            "n_elements": _n_items(results[i], metric, region, keys_of),
+                            "n_items": finer[2],
+                            "threshold": threshold,
+                            "relative_threshold": relative,
+                            "cutoff": cutoff,  # the |value| below which items were left out
+                            "sources": keys_of(results[i], metric, region)[1],
+                            "value": _wrms(v, weights, include & loaded),
+                            "interpolation": metric.interpolation,
+                            "n_unmapped": int((include & ~mapped).sum()),
+                            "max_snap_distance": snap,
+                            "rms_diff_to_finer": finer[0],
+                            "rms_diff_to_finest": finest[0],
+                            "field_rel_change_to_finer": finer[1],
+                            "field_rel_diff_to_finest": finest[1],
+                        }
+                    )
+    return rows
+
+
+def _compare(a: tuple, b: tuple, weights: np.ndarray, include: np.ndarray, abs_floor: float) -> tuple[float | None, float | None, int]:
+    """Two levels' (measure, loaded, mapped, _) at the reference items -> (RMS of the
+    difference, relative to b's RMS, items compared): over the items loaded in either."""
+    (va, la, ma, _), (vb, lb, mb, _) = a, b
+    use = include & ma & mb & (la | lb)
+    diff, norm = _wrms(va - vb, weights, use), _wrms(vb, weights, use)
+    rel = None if diff is None or norm is None or norm <= abs_floor else diff / norm
+    return diff, rel, int(use.sum())
+
+
+def _n_items(r: FebioResult, metric: FieldMetric, region: str, keys_of: Any) -> int:
+    """Items of `region` in the level's own mesh."""
+    name, _ = keys_of(r, metric, region)
+    return len(r.domains[name].connectivity) if metric.location == "element" else len(r.surfaces[name].facets)
+
+
 def _relative_changes(df: pl.DataFrame, abs_floor: float) -> pl.DataFrame:
+    """Tail statistics: from each level's value. rms metrics: the pointwise changes
+    computed by `field_differences`."""
     key = ["metric", "region", "time_point"]
     df = df.sort([*key, "level_index"])
+    for column in ("field_rel_change_to_finer", "field_rel_diff_to_finest"):
+        if column not in df.columns:
+            df = df.with_columns(pl.lit(None, dtype=pl.Float64).alias(column))
 
     def rel(ref: pl.Expr) -> pl.Expr:
         return pl.when(ref.abs() > abs_floor).then((ref - pl.col("value")).abs() / ref.abs())
 
+    rms = pl.col("statistic") == "rms"
     return df.with_columns(
-        rel(pl.col("value").shift(-1).over(key)).alias("rel_change_to_finer"),
-        rel(pl.col("value").last().over(key)).alias("rel_diff_to_finest"),
-    )
+        pl.when(rms).then(pl.col("field_rel_change_to_finer")).otherwise(rel(pl.col("value").shift(-1).over(key))).alias("rel_change_to_finer"),
+        pl.when(rms).then(pl.col("field_rel_diff_to_finest")).otherwise(rel(pl.col("value").last().over(key))).alias("rel_diff_to_finest"),
+    ).drop("field_rel_change_to_finer", "field_rel_diff_to_finest")
 
 
 def _summary(df: pl.DataFrame, levels: list[dict[str, Any]], p: MeshConvergenceParams) -> dict[str, Any]:
@@ -475,16 +735,32 @@ def mesh_convergence(
         parameters=p.model_dump(mode="json"),
         code_ref=f"{__name__}:mesh_convergence",
     ) as act:
-        frames, levels = [], []
-        for i, (level, mesh_h, result_h) in enumerate(zip(p.levels, read_handles(mesh_handles), read_handles(hdf5_handles), strict=True)):
+        metas, paths = [], []
+        for level, mesh_h, result_h in zip(p.levels, read_handles(mesh_handles), read_handles(hdf5_handles), strict=True):
             for structure, art in mesh_h.artifacts.items():
                 act.use(art, role=f"mesh:{level}:{structure}", materialize=False)
             result = result_h.one("hdf5")
             meta = result.metadata
             if not isinstance(meta, SimulationResultMeta):
                 raise TypeError(f"level {level}: expected a simulation_result artifact, got kind={meta.kind!r}")
-            with h5py.File(act.use(result, role=f"result:{level}")) as f:
-                rows = field_extremes(f, p)
+            metas.append(meta)
+            paths.append(act.use(result, role=f"result:{level}"))
+        extremes = []
+        for path in paths:
+            with h5py.File(path) as f:
+                extremes.append(field_extremes(f, p))
+        differences: list[list[dict[str, Any]]] = [[] for _ in paths]
+        if any(m.statistic == "rms" for m in p.metrics):  # needs every level's mesh at once
+            results: list[FebioResult] = []
+            try:
+                results.extend(FebioResult(path) for path in paths)
+                differences = field_differences(results, p)
+            finally:
+                for r in results:
+                    r.close()
+        frames, levels = [], []
+        for i, (level, meta) in enumerate(zip(p.levels, metas, strict=True)):
+            rows = extremes[i] + differences[i]
             units = {m.name: m.unit_for(meta.units) for m in p.metrics}
             for r in rows:
                 r.update(level=level, level_index=i, unit=units[r["metric"]], solver_converged=meta.converged)
@@ -499,7 +775,7 @@ def mesh_convergence(
                     "n_elements": sum(n_elements.values()),
                 }
             )
-        df = _relative_changes(pl.concat(frames, how="vertical_relaxed"), p.abs_floor)
+        df = _relative_changes(pl.concat(frames, how="diagonal_relaxed"), p.abs_floor)
         df = df.with_columns(
             (pl.col("rel_change_to_finer") <= p.tolerance).alias("within_tolerance"),
             pl.lit(subject).alias("subject"),

@@ -29,6 +29,25 @@ FEBio must be on `PATH` (or set `febio.executable`). Snakemake re-runs a step wh
 input handles or config section change, but not when Python code changes: after editing
 `model_definition.py`, add `--forcerun build_febio_model`.
 
+{% if mesh_convergence -%}
+## Mesh convergence
+
+`workflows/mesh_convergence.smk` with `config/mesh_convergence.yaml` (ADR-0012,
+ADR-0017) meshes each subject at three refinement levels around the production mesh,
+solves each like production, and compares the stress, strain and contact-pressure
+fields on the finest mesh (pointwise RMS change, within 5% at the production level).
+Its results show in the dashboard (from a biomech_sim_core checkout:
+`uv run biomech-sim-dashboard <path to this repo>`).
+
+```bash
+uv run snakemake -s workflows/mesh_convergence.smk --profile profiles/local -n
+uv run snakemake -s workflows/mesh_convergence.smk --profile profiles/kamiak
+```
+
+It reuses the production segmentation and B-rep handles. Changing only the
+comparison settings re-runs only the comparison, not FEBio. The `.smk` is
+template-owned (`copier update` delivers fixes); the config is the study's.
+{% endif %}
 ## Kamiak (production)
 
 ```bash
