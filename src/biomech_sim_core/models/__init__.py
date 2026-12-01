@@ -35,7 +35,7 @@ from .provenance import (
     WorkflowRun,
     run_standing,
 )
-from .study import HEAD_NECK_REGIONS, Release, Study, Subject
+from .study import HEAD_NECK_REGIONS, Release, ReleaseSignature, Study, Subject
 
 __all__ = [
     "HEAD_NECK_REGIONS",
@@ -63,6 +63,7 @@ __all__ = [
     "ModelRisk",
     "PhiLevel",
     "Release",
+    "ReleaseSignature",
     "SegmentationMeta",
     "SimulationResultMeta",
     "SoftwareEnvironment",

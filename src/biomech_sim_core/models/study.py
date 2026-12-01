@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 
 from pydantic import Field, JsonValue, model_validator
 
-from .common import BioSimModel, PhiLevel, Slug, utcnow
+from .common import BioSimModel, Digest, PhiLevel, Slug, utcnow
 
 #: Regions where imaging/derived geometry may be face-recognisable (ADR-0006).
 HEAD_NECK_REGIONS = frozenset({"head", "face", "skull", "jaw", "tmj", "neck", "cervical_spine", "shoulder_with_neck"})
@@ -70,3 +70,25 @@ class Release(BioSimModel):
     artifact_ids: frozenset[UUID]
     pin_upstream: bool = True
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class ReleaseSignature(BioSimModel):
+    """A person's SSH signature over a release manifest (ADR-0016).
+
+    The manifest (`catalog.signing.release_manifest`) lists the release and every
+    record it cites: artifacts with their content digests, the activities that made
+    them, their workflow runs and software environments. Signing its digest vouches
+    for all of them at once. Append-only: a release may carry several signatures
+    (e.g. author and PI); none is ever edited or removed.
+    """
+
+    release_id: UUID
+    #: Digest of the canonical manifest bytes that were signed.
+    manifest_digest: Digest
+    #: Principal as listed in the study's `allowed_signers` file (e.g. an email).
+    signer: str
+    #: SSH public-key fingerprint, e.g. "SHA256:...".
+    key_fingerprint: str
+    #: Armored `ssh-keygen -Y sign` output ("-----BEGIN SSH SIGNATURE-----...").
+    signature: str
+    signed_at: datetime = Field(default_factory=utcnow)

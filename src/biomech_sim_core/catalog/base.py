@@ -17,6 +17,7 @@ from ..models import (
     Artifact,
     Blob,
     Release,
+    ReleaseSignature,
     SoftwareEnvironment,
     Study,
     Subject,
@@ -59,6 +60,9 @@ class Catalog(CatalogWriter, Protocol):
     """Full catalog: writes plus releases, queries and GC support."""
 
     def add_release(self, release: Release) -> None: ...
+    def add_release_signature(self, signature: ReleaseSignature) -> None:
+        """Append-only (ADR-0016); refuses a signature over a different manifest."""
+        ...
 
     # --- queries
     def get_artifact(self, artifact_id: UUID) -> Artifact: ...

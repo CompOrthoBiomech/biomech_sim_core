@@ -178,6 +178,16 @@ CREATE TABLE release_member (
     artifact_id uuid NOT NULL REFERENCES artifact(id),
     PRIMARY KEY (release_id, artifact_id)
 );
+-- Signatures over a release manifest (ADR-0016). Append-only, like everything else.
+CREATE TABLE release_signature (
+    release_id      uuid NOT NULL REFERENCES release(id),
+    manifest_digest text NOT NULL CHECK (manifest_digest ~ '^sha256:[0-9a-f]{64}$'),
+    signer          text NOT NULL,      -- principal in the study's allowed_signers file
+    key_fingerprint text NOT NULL,      -- e.g. SHA256:...
+    signature       text NOT NULL,      -- armored `ssh-keygen -Y sign` output
+    signed_at       timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (release_id, key_fingerprint)
+);
 
 -- ---------------------------------------------------------------- V&V40 credibility (ADR-0007)
 CREATE TABLE context_of_use (
@@ -226,6 +236,12 @@ BEGIN
 END $$;
 CREATE TRIGGER audit_no_update BEFORE UPDATE OR DELETE ON audit_event
     FOR EACH ROW EXECUTE FUNCTION audit_append_only();
+CREATE FUNCTION signature_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'release_signature is append-only (ADR-0016)';
+END $$;
+CREATE TRIGGER release_signature_no_update BEFORE UPDATE OR DELETE ON release_signature
+    FOR EACH ROW EXECUTE FUNCTION signature_append_only();
 
 -- ---------------------------------------------------------------- lineage queries
 -- Everything an artifact was derived from (transitively).

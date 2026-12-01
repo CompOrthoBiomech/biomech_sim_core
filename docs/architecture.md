@@ -17,6 +17,7 @@ Agent ──wasAssociatedWith── Activity ──used(role)──► Artifact
 Activity ──ranIn──► SoftwareEnvironment (content-addressed: packages, tools, container, git)
 Artifact ──digest──► Blob (bytes in store)
 Release ──pins──► Artifact (+ upstream)
+ReleaseSignature ──signs──► Release manifest (ADR-0016)
 ```
 
 ## Typical pipeline

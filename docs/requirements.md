@@ -26,7 +26,7 @@ multibody/physics work (Newton).
   parameter sweeps.
 - R3 **Reusable core:** the same schemas/library deploy per study, at lab scale first.
 - R4 **Analytics:** cross-run/cross-subject queries over results in polars.
-- R5 **Publication/sharing:** freeze a release; export RO-Crate.
+- R5 **Publication/sharing:** freeze a release; sign it (ADR-0016); export RO-Crate.
 - R6 **Storage hygiene:** bounded growth with *safe*, understandable GC.
 - R7 **Hard to misuse:** no manual sync steps that can be forgotten.
 

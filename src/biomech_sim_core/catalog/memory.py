@@ -11,11 +11,13 @@ from ..models import (
     Artifact,
     Blob,
     Release,
+    ReleaseSignature,
     SoftwareEnvironment,
     Study,
     Subject,
     WorkflowRun,
 )
+from ..models.common import digest_bytes
 
 
 class InMemoryCatalog:
@@ -26,6 +28,7 @@ class InMemoryCatalog:
         self.environments: dict[str, SoftwareEnvironment] = {}
         self.workflow_runs: dict[UUID, WorkflowRun] = {}
         self.releases: dict[UUID, Release] = {}
+        self.release_signatures: dict[UUID, list[ReleaseSignature]] = {}
         self.activities: dict[UUID, Activity] = {}
         self.blobs: dict[str, Blob] = {}
         self.artifacts: dict[UUID, Artifact] = {}
@@ -54,6 +57,20 @@ class InMemoryCatalog:
 
         check_citable(self, release.artifact_ids, upstream=release.pin_upstream)
         self.releases[release.id] = release
+
+    def add_release_signature(self, signature: ReleaseSignature) -> None:
+        """Append a signature (ADR-0016). Refused if the release is unknown, the
+        signature is over a different manifest than the catalog's, or this key
+        already signed the release."""
+        from .signing import SignatureError, manifest_bytes
+
+        release = self.releases[signature.release_id]  # KeyError: unknown release
+        if digest_bytes(manifest_bytes(self, release)) != signature.manifest_digest:
+            raise SignatureError(f"signature by {signature.signer} is not over release '{release.name}' as recorded")
+        sigs = self.release_signatures.setdefault(release.id, [])
+        if any(s.key_fingerprint == signature.key_fingerprint for s in sigs):
+            raise ValueError(f"key {signature.key_fingerprint} already signed release '{release.name}'")
+        sigs.append(signature)
 
     # --- provenance
     def record_activity(self, activity: Activity, blobs: Iterable[Blob], outputs: Iterable[Artifact]) -> None:
