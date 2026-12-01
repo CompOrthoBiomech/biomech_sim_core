@@ -10,7 +10,7 @@ from kneemesh.config import BONE_STRUCTURES, BrepMesh, LabelMapBrep
 from kneemesh.pipeline import run_brep, run_mesh
 
 from ..io.mesh import describe_surface
-from ..models import CadMeta, CoordinateFrame, FileFormat, MeshMeta, SegmentationMeta
+from ..models import Artifact, CadMeta, CoordinateFrame, FileFormat, MeshMeta, SegmentationMeta
 from ..workflow import ArtifactHandle, WorkflowContext
 
 #: kneemesh works in SimpleITK's LPS physical space, in mm.
@@ -56,7 +56,7 @@ def brep(ctx: WorkflowContext, subject: str, seg_handle: Path, params: dict[str,
             }
         )
         run_brep(cfg)
-        arts = {}
+        arts: dict[str, Artifact] = {}
         for structure in cfg.structures:
             path = cfg.output_path(structure)
             if structure in BONE_STRUCTURES:

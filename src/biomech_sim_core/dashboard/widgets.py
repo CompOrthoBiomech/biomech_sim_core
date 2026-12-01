@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -18,7 +18,7 @@ def enable_static(server: Any) -> None:
 
 
 @contextmanager
-def hinted(classes: str = "", style: str = "", **kwargs: Any) -> Iterator[None]:
+def hinted(classes: str = "", style: str = "", **kwargs: Any) -> Generator[None]:
     """A horizontally scrolling box that shows a shaded edge with a chevron on each side
     that has content cut off (click it to scroll). `kwargs` go to the outer box (e.g.
     v_if); `classes` and `style` to the scrolling box."""

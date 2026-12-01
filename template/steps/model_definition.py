@@ -160,14 +160,14 @@ def _outward(faces: NDArray[np.int64], solid: NDArray[np.int64], solid_type: str
     corners = solid[:, : 4 if shape == "tet" else 8]
     owner = {}
     for e, element in enumerate(corners):
-        for face in element[_CORNER_FACES[shape]]:
+        for face in element[_CORNER_FACES[shape]]:  # ty: ignore[invalid-argument-type]  # numpy stubs: rows of a 2-D array
             owner[tuple(sorted(face))] = e
     normals = _normals(faces, points)
     centroids = points[_corners(faces)].mean(1)
     out = faces.copy()
     flip = _FLIP[faces.shape[1]]
     for i, face in enumerate(_corners(faces)):
-        e = owner.get(tuple(sorted(face)))
+        e = owner.get(tuple(sorted(face)))  # ty: ignore[invalid-argument-type]
         if e is None:
             raise ValueError(f"face {faces[i].tolist()} is not a face of any {solid_type} element")
         if normals[i] @ (centroids[i] - points[corners[e]].mean(0)) < 0:
@@ -325,7 +325,7 @@ def _control(time_steps: int, step_size: float, solver: dict[str, Any], plot_lev
     return feb.control.Control(
         time_steps=time_steps,
         step_size=step_size,
-        plot_level=plot_level,  # type: ignore[arg-type]  # validated by pyfebio
+        plot_level=plot_level,  # ty: ignore[invalid-argument-type]  # validated by pyfebio
         solver=feb.control.SolidSolver(qn_method=_QN_METHODS[method](), lsiter=10),
         time_stepper=feb.control.TimeStepper(dtmax=feb.control.TimeStepValue(lc=4), max_retries=int(solver["max_retries"])),
     )
@@ -390,7 +390,7 @@ def build_model(mesh_paths: dict[str, Path], params: dict[str, Any]) -> feb.mode
                 _check_circumferential_edge(part)
             model.material_.add_material(_material(name, params["material_model"], params["materials"][name]))
             model.meshdomains_.add_solid_domain(feb.meshdomains.SolidDomain(name=name, mat=name))
-        model.mesh_.add_element_domain(feb.mesh.numpy_to_elements(elements, etype, name=name, offset=elem_offset))  # type: ignore[arg-type]
+        model.mesh_.add_element_domain(feb.mesh.numpy_to_elements(elements, etype, name=name, offset=elem_offset))  # ty: ignore[invalid-argument-type]
         elem_offset += len(elements)
         mat_ids[name] = len(model.material_.all_materials)
         for set_name, local in part.node_sets.items():

@@ -32,7 +32,7 @@ biomech-sim-dashboard = "biomech_sim_core.dashboard.app:main"
 [dependency-groups]
 # The core dev env installs every extra so all of src/ type-checks and tests run.
 # Study/workflow environments install only the extras they need (see workflows/*/pyproject.toml).
-dev = ["biomech-sim-core[all]", "pytest>=8", "ruff>=0.6", "mypy>=1.11"]
+dev = ["biomech-sim-core[all]", "pytest>=8", "ruff>=0.6", "ty>=1.0"]
 
 [build-system]
 requires = ["uv_build>=0.8.13,<0.10"]
@@ -49,22 +49,12 @@ extend-select = ["I"]
 [tool.ruff.lint.isort]
 known-first-party = ["biomech_sim_core", "steps"]
 
-[tool.basedpyright]
-# Core code is checked against the root .venv (`uv sync --group dev`).
-# Each workflow has its own uv env; point its execution environment at that venv's
-# site-packages so editors opened at the repo root resolve kneemesh, pyfebio, etc.
-# Add one entry per reference workflow (study repos have their own config).
-venvPath = "."
-venv = ".venv"
-pythonVersion = "3.13"
-# "standard" = real bugs only. basedpyright's default ("recommended") also demands full
-# annotations and flags every untyped value from h5py/vtk/SimpleITK/meshio and Any-typed configs.
+[tool.ty]
+# ty finds the root .venv (`uv sync --group dev`, which installs every extra) and reads
+# python-version from requires-python, so no environment config is needed. The reference
+# workflows also resolve against the root env; `cd workflows/<name> && uvx ty check`
+# checks one against its own pinned env. Default rule severities = real bugs only.
 # A project config overrides editor settings, so this is what Neovim, Zed and CI all see.
-typeCheckingMode = "standard"
-executionEnvironments = [
-    { root = "workflows/knee_fe", extraPaths = ["workflows/knee_fe/.venv/lib/python3.13/site-packages"] },
-    { root = "workflows/knee_contact", extraPaths = ["workflows/knee_contact/.venv/lib/python3.13/site-packages"] },
-]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

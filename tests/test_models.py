@@ -78,4 +78,4 @@ def test_environment_is_content_addressed():
 def test_vv_and_calibration_activity_types(activity_type):
     assert Activity(study_id=uuid4(), name="x", activity_type=activity_type).activity_type == activity_type
     with pytest.raises(ValidationError):
-        Activity(study_id=uuid4(), name="x", activity_type="fitting")  # pyright: ignore[reportArgumentType]  # invalid on purpose
+        Activity(study_id=uuid4(), name="x", activity_type="fitting")  # ty: ignore[invalid-argument-type]  # invalid on purpose

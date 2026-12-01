@@ -21,7 +21,7 @@ import shutil
 import socket
 import tempfile
 import traceback
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Literal, overload
@@ -171,7 +171,7 @@ class Tracker:
         parameters: Mapping[str, Any] | None = None,
         subject_id: UUID | None = None,
         code_ref: str | None = None,
-    ) -> Iterator[ActivityContext]:
+    ) -> Generator[ActivityContext]:
         # Typed loosely so plain config dicts type-check; validated as JSON here, before
         # any work runs, so a bad value fails fast rather than after a long solve.
         params = _PARAMS.validate_python(dict(parameters or {}))

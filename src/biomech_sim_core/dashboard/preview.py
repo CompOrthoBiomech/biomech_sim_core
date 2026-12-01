@@ -160,7 +160,8 @@ def segmentation_surfaces(path: Path, labels: dict[int, str], fmt: FileFormat = 
 
 
 def _rgb(hex_colour: str) -> tuple[float, float, float]:
-    return tuple(int(hex_colour[i : i + 2], 16) / 255 for i in (1, 3, 5))  # type: ignore[return-value]
+    r, g, b = (int(hex_colour[i : i + 2], 16) / 255 for i in (1, 3, 5))
+    return r, g, b
 
 
 class PreviewPanel:

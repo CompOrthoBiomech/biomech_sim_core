@@ -40,7 +40,7 @@ def build_model(ctx: WorkflowContext, subject: str, mesh_handle: Path, febio_cfg
         "model_build",
         subject_id=ctx.subject_id(subject),
         parameters={"model": params, "units": units.model_dump()},
-        code_ref=f"{build.__module__}:{build.__qualname__}",
+        code_ref=f"{build.__module__}:{getattr(build, '__qualname__', type(build).__qualname__)}",
     ) as act:
         paths = {s: act.use(a, role=f"mesh:{s}") for s, a in meshes.items() if s != "assembled"}
         model = build(paths, params)

@@ -66,6 +66,7 @@ Read before designing anything: `docs/requirements.md`, `docs/architecture.md`,
 - `uv sync --group dev` - install
 - `uv run pytest` - tests
 - `uv run ruff check . && uv run ruff format .`
+- `uv run ty check` - type check (ty; config in `[tool.ty]`, defaults = real bugs only)
 - `docker compose up -d` - local PostgreSQL
 - Workflow (own uv env): `cd workflows/knee_fe && uv sync &&
   uv run snakemake --profile profiles/local` (FEBio on PATH; demo input via

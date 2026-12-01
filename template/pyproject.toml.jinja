@@ -30,10 +30,6 @@ extend-select = ["I"]
 [tool.ruff.lint.isort]
 known-first-party = ["biomech_sim_core", "steps"]
 
-[tool.basedpyright]
-venvPath = "."
-venv = ".venv"
-pythonVersion = "3.13"
-# "standard" = real bugs only (the "recommended" default flags every untyped value
-# from h5py/vtk/SimpleITK/meshio). Overrides editor settings (Neovim, Zed, CI).
-typeCheckingMode = "standard"
+[tool.ty]
+# ty uses this directory's .venv and requires-python automatically; default rules
+# report real bugs only. Overrides editor settings (Neovim, Zed, CI).

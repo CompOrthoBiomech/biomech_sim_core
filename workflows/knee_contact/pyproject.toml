@@ -15,12 +15,6 @@ package = false
 [tool.uv.sources]
 biomech-sim-core = { git = "ssh://git@github.com/CompOrthoBiomech/biomech_sim_core.git", rev = "7042e24e48974bdce8a7840503f934aa233fae95" }
 
-[tool.basedpyright]
-# Used when the editor opens this workflow directory as its own project.
-venvPath = "."
-venv = ".venv"
-pythonVersion = "3.13"
-# "standard" = real bugs only. basedpyright's default ("recommended") also demands full
-# annotations and flags every untyped value from h5py/vtk/SimpleITK/meshio and Any-typed configs.
-# A project config overrides editor settings, so this is what Neovim, Zed and CI all see.
-typeCheckingMode = "standard"
+[tool.ty]
+# ty uses this directory's .venv and requires-python automatically; default rules
+# report real bugs only. Overrides editor settings (Neovim, Zed, CI).
