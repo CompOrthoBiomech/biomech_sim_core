@@ -6,7 +6,10 @@ XML, JSON, YAML) and 3-D views of meshes and segmentations.
     panel.load(path, artifact)         # or None to clear
 
 Meshes are shown one actor per block (kneemesh's multi-block VTKHDF: one per
-structure), optionally coloured by a point or cell array. Segmentations are shown as
+structure), optionally coloured by a point or cell array. Signed arrays (below zero and
+above, e.g. mesh-convergence differences) get a diverging scale centred on zero, and
+"Hide below" leaves only the cells with large |values|, inside the mesh too, in a
+transparent outline of their block. Segmentations are shown as
 one smoothed surface per label, in the image's physical frame (origin, spacing and
 direction applied), so they overlay the meshes built from them.
 """
@@ -35,6 +38,7 @@ IMAGE_FORMATS = {FileFormat.NRRD, FileFormat.NIFTI, FileFormat.MHA}
 #: past the eighth are grey (their names are in the block list).
 PALETTE = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"]
 _GREY = "#a0a09a"
+_NAN = (0.82, 0.82, 0.8)  # cells without a value
 
 
 def preview_kind(artifact: Artifact) -> str | None:
@@ -181,8 +185,10 @@ class PreviewPanel:
         interactor.SetRenderWindow(self.render_window)
         interactor.SetInteractorStyle(vtk.vtkInteractorStyleTrackballCamera())
         self.lut = vtk.vtkLookupTable()
-        self.lut.SetHueRange(0.667, 0.0)
-        self.lut.Build()
+        self.lut.SetNumberOfTableValues(256)
+        self.lut.SetNanColor(*_NAN, 1.0)
+        self._diverging: bool | None = None
+        self._colours(False)
         self.bar = vtk.vtkScalarBarActor()
         self.bar.SetLookupTable(self.lut)
         self.bar.SetWidth(0.08)
@@ -197,9 +203,24 @@ class PreviewPanel:
         self.renderer.AddViewProp(self.bar)
         self.blocks: dict[str, vtk.vtkDataSet] = {}
         self.actors: dict[str, vtk.vtkActor] = {}
+        self.outlines: dict[str, vtk.vtkActor] = {}  # the whole block, when low values are hidden
+        self.surfaces: dict[str, vtk.vtkGeometryFilter] = {}
         self._view: Any = None
-        self._set(loaded=False, blocks=[], visible=[], arrays=[], array=self.NONE, edges=False, opacity=1.0, message="")
-        self.state.change(*(self.k(n) for n in ("visible", "array", "edges", "opacity")))(lambda **_: self.update())
+        self._set(
+            loaded=False,
+            blocks=[],
+            visible=[],
+            arrays=[],
+            array=self.NONE,
+            edges=False,
+            opacity=1.0,
+            hide_below=0,
+            can_hide=False,
+            robust=True,
+            focus="",
+            message="",
+        )
+        self.state.change(*(self.k(n) for n in ("visible", "array", "edges", "opacity", "hide_below", "robust")))(lambda **_: self.update())
 
     def k(self, name: str) -> str:
         return self.p + name
@@ -211,9 +232,10 @@ class PreviewPanel:
         self.state.update({self.k(n): v for n, v in values.items()})
 
     def load(self, path: Path | None, artifact: Artifact | None = None) -> None:
-        for actor in self.actors.values():
+        for actor in (*self.actors.values(), *self.outlines.values()):
             self.renderer.RemoveActor(actor)
-        self.actors, self.blocks = {}, {}
+        self.actors, self.outlines, self.surfaces, self.blocks = {}, {}, {}, {}
+        self._set(hide_below=0, can_hide=False, focus="")
         if path is None or artifact is None:
             self._set(loaded=False, blocks=[], visible=[], arrays=[], message="")
             self.bar.VisibilityOff()
@@ -241,7 +263,19 @@ class PreviewPanel:
             actor.SetMapper(mapper)
             actor.GetProperty().SetColor(*_rgb(PALETTE[i] if i < len(PALETTE) else _GREY))
             self.renderer.AddActor(actor)
-            self.actors[name] = actor
+            self.actors[name], self.surfaces[name] = actor, surface
+            whole = vtk.vtkGeometryFilter()
+            whole.SetInputData(ds)
+            outline_mapper = vtk.vtkPolyDataMapper()
+            outline_mapper.SetInputConnection(whole.GetOutputPort())
+            outline_mapper.ScalarVisibilityOff()
+            outline = vtk.vtkActor()
+            outline.SetMapper(outline_mapper)
+            outline.GetProperty().SetColor(0.5, 0.5, 0.5)
+            outline.GetProperty().SetOpacity(0.12)
+            outline.VisibilityOff()
+            self.renderer.AddActor(outline)
+            self.outlines[name] = outline
         arrays = sorted(
             {
                 f"{where}:{data.GetArrayName(j)}"
@@ -267,21 +301,66 @@ class PreviewPanel:
         self.update()
         self.reset_camera()
 
+    def _colours(self, diverging: bool) -> None:
+        """Blue - light grey - red for signed arrays, else blue to red through the hues."""
+        if diverging == self._diverging:
+            return
+        self._diverging = diverging
+        n = self.lut.GetNumberOfTableValues()
+        ramp = vtk.vtkColorTransferFunction()
+        if diverging:
+            ramp.SetColorSpaceToLab()
+            for x, colour in ((0.0, "#104281"), (0.25, "#2a78d6"), (0.5, "#f0efec"), (0.75, "#e34948"), (1.0, "#7d1a1a")):
+                ramp.AddRGBPoint(x, *_rgb(colour))
+        else:
+            ramp.SetColorSpaceToHSV()
+            ramp.HSVWrapOff()
+            ramp.AddHSVPoint(0.0, 0.667, 1.0, 1.0)
+            ramp.AddHSVPoint(1.0, 0.0, 1.0, 1.0)
+        for i in range(n):
+            self.lut.SetTableValue(i, *ramp.GetColor(i / (n - 1)), 1.0)
+
+    def _values(self, block: str) -> np.ndarray | None:
+        """The shown array of a block (magnitude of vectors), NaN where it has no value."""
+        from vtkmodules.util import numpy_support as ns
+
+        where, _, name = (self.get("array") or self.NONE).partition(":")
+        data = self.blocks[block].GetPointData() if where == "point" else self.blocks[block].GetCellData()
+        arr = data.GetArray(name) if name else None
+        if arr is None:
+            return None
+        v = ns.vtk_to_numpy(arr).astype(float)
+        return v if v.ndim == 1 else np.linalg.norm(v, axis=1)
+
     def update(self) -> None:
         visible = set(self.get("visible") or [])
-        array = self.get("array") or self.NONE
-        where, _, name = array.partition(":")
-        lo, hi = np.inf, -np.inf
+        where, _, name = (self.get("array") or self.NONE).partition(":")
+        values = {block: v for block in self.actors if (v := self._values(block)) is not None}
+        shown = [v[np.isfinite(v)] for block, v in values.items() if block in visible]
+        pool = np.concatenate(shown) if shown else np.empty(0)
+        limit = 0.0
+        if pool.size:
+            signed = bool(pool.min() < 0 < pool.max())
+            robust = bool(self.get("robust"))
+            if signed:
+                hi = float(np.percentile(np.abs(pool), 99) if robust else np.abs(pool).max()) or 1.0
+                lo = -hi
+            else:
+                lo, hi = (float(x) for x in (np.percentile(pool, (1, 99)) if robust else (pool.min(), pool.max())))
+            self._colours(signed)
+            self.lut.SetTableRange(lo, hi if hi > lo else lo + 1)
+            limit = max(abs(lo), abs(hi)) * float(self.get("hide_below") or 0) / 100
         for block, actor in self.actors.items():
+            hiding = limit > 0 and where == "cell" and block in values
+            self.surfaces[block].SetInputData(self._above(block, values[block], limit) if hiding else self.blocks[block])
+            self.outlines[block].SetVisibility(block in visible and hiding)
             actor.SetVisibility(block in visible)
             prop = actor.GetProperty()
             prop.SetEdgeVisibility(bool(self.get("edges")))
             prop.SetEdgeColor(0.25, 0.25, 0.25)
             prop.SetOpacity(float(self.get("opacity") or 1.0))
             mapper = actor.GetMapper()
-            data = self.blocks[block].GetPointData() if where == "point" else self.blocks[block].GetCellData()
-            arr = data.GetArray(name) if array != self.NONE else None
-            if arr is None:
+            if block not in values:
                 mapper.ScalarVisibilityOff()
                 continue
             mapper.ScalarVisibilityOn()
@@ -290,18 +369,30 @@ class PreviewPanel:
                 mapper.SetScalarModeToUsePointFieldData()
             else:
                 mapper.SetScalarModeToUseCellFieldData()
-            if arr.GetNumberOfComponents() > 1:
-                self.lut.SetVectorModeToMagnitude()
-            if block in visible:
-                r = arr.GetRange(-1 if arr.GetNumberOfComponents() > 1 else 0)
-                lo, hi = min(lo, r[0]), max(hi, r[1])
-        if np.isfinite(lo):
-            self.lut.SetTableRange(lo, hi if hi > lo else lo + 1)
-            self.bar.SetTitle(name)
-            self.bar.VisibilityOn()
-        else:
-            self.bar.VisibilityOff()
+            self.lut.SetVectorModeToMagnitude()  # no effect on scalars
+        self._set(can_hide=where == "cell" and bool(values))
+        self.bar.SetTitle("relative difference" if name.startswith("rel_diff_") else name)  # long names do not fit
+        self.bar.SetVisibility(bool(pool.size))
         self._render()
+
+    def _above(self, block: str, values: np.ndarray, limit: float) -> vtk.vtkDataSet:
+        """The block's cells with |value| >= limit (cells without a value are left out)."""
+        ids = vtk.vtkIdList()
+        for i in np.flatnonzero(np.abs(values) >= limit):  # NaN compares False
+            ids.InsertNextId(int(i))
+        extract = vtk.vtkExtractCells()
+        extract.SetInputData(self.blocks[block])
+        extract.SetCellList(ids)
+        extract.Update()
+        return extract.GetOutput()
+
+    def focus(self, block: str, array: str, label: str = "") -> None:
+        """Show one block coloured by one array ("cell:<name>" / "point:<name>")."""
+        if block not in self.blocks or array not in (self.get("arrays") or []):
+            return
+        self._set(visible=[block], array=array, hide_below=0, focus=label)
+        self.update()
+        self.reset_camera()
 
     def reset_camera(self) -> None:
         self.renderer.ResetCamera()
@@ -315,9 +406,14 @@ class PreviewPanel:
         k = self.k
         with html.Div():
             html.Div(f"{{{{ {k('message')} }}}}", classes="text-caption mb-2")
+            v3.VAlert(f"{{{{ {k('focus')} }}}}", v_if=k("focus"), density="compact", type="info", variant="tonal", classes="mb-2 text-caption")
             with html.Div(v_show=(k("loaded"),)):
                 v3.VBtn(icon="mdi-crop-free", click=self.reset_camera, variant="tonal", size="small", classes="mb-2")
                 v3.VSelect(label="Colour by", v_model=(k("array"),), items=(k("arrays"),), density="compact")
+                with html.Div(v_show=(k("can_hide"),)):
+                    html.Div(f"Hide cells below {{{{ {k('hide_below')} }}}}% of the colour range", classes="text-caption")
+                    v3.VSlider(v_model=(k("hide_below"),), min=0, max=100, step=5, density="compact", hide_details=True)
+                v3.VSwitch(label="Robust range (99th percentile)", v_model=(k("robust"),), density="compact", hide_details=True)
                 v3.VSwitch(label="Edges", v_model=(k("edges"),), density="compact", hide_details=True)
                 v3.VSlider(label="Opacity", v_model=(k("opacity"),), min=0.1, max=1.0, step=0.1, density="compact", hide_details=True)
                 v3.VSelect(

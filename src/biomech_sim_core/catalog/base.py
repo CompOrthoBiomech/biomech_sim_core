@@ -8,6 +8,7 @@ authoritative. There are no pointer files to keep in sync (cf. DVC .dvc files).
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
@@ -18,6 +19,7 @@ from ..models import (
     Blob,
     Release,
     ReleaseSignature,
+    RunOutcome,
     SoftwareEnvironment,
     Study,
     Subject,
@@ -38,6 +40,10 @@ class CatalogWriter(Protocol):
     def upsert_agent(self, agent: Agent) -> None: ...
     def upsert_environment(self, env: SoftwareEnvironment) -> None: ...
     def add_workflow_run(self, run: WorkflowRun) -> None: ...
+    def end_workflow_run(self, run_id: UUID, outcome: RunOutcome, ended_at: datetime, note: str | None = None) -> None:
+        """Record how a run ended (ADR-0019), once: the first ending stands.
+        Raises KeyError for an unknown run."""
+        ...
 
     # --- provenance
     def record_activity(self, activity: Activity, blobs: Iterable[Blob], outputs: Iterable[Artifact]) -> None:

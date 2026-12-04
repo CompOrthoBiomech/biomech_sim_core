@@ -35,9 +35,16 @@ input handles or config section change, but not when Python code changes: after 
 `workflows/mesh_convergence.smk` with `config/mesh_convergence.yaml` (ADR-0012,
 ADR-0017) meshes each subject at three refinement levels around the production mesh,
 solves each like production, and compares the stress, strain and contact-pressure
-fields on the finest mesh (pointwise RMS change, within 5% at the production level).
+fields on the finest mesh (pointwise RMS change, within 5% at the production level; the
+gamma index is reported alongside).
+
+When a rigid body is free to settle (here the femur's `free_translations`), its rest
+position depends on the mesh. `mesh_convergence.replay` then prescribes the finest
+level's path on the coarser levels, so all are compared in the same pose. Keep it in step
+with `free_translations`: list the free image axes, or set it to `{}` if none are free.
 Its results show in the dashboard (from a biomech_sim_core checkout:
-`uv run biomech-sim-dashboard <path to this repo>`).
+`uv run biomech-sim-dashboard <path to this repo>`); the map button of a QoI there shows
+where the levels differ, on the finest mesh.
 
 ```bash
 uv run snakemake -s workflows/mesh_convergence.smk --profile profiles/local -n
@@ -48,6 +55,20 @@ It reuses the production segmentation and B-rep handles. Changing only the
 comparison settings re-runs only the comparison, not FEBio. The `.smk` is
 template-owned (`copier update` delivers fixes); the config is the study's.
 {% endif %}
+## Solving on another machine
+
+```bash
+uv run snakemake --profile profiles/remote
+```
+
+Runs FEBio on the Windows machine in `config/remote.yaml` (an alias in your `~/.ssh/config`)
+and everything else here (ADR-0018). Keep this computer awake until it ends. A dropped
+connection is fine; Ctrl-C stops the remote solves too.
+
+If you stop a run (Ctrl-C) or it is killed, nothing it made is used: the next run starts from
+the results before it. To continue from its finished steps instead, for a draft, add
+`--config provenance='{resume_aborted: true}'`.
+
 ## Kamiak (production)
 
 ```bash

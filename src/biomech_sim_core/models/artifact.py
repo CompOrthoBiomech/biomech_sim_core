@@ -113,6 +113,9 @@ class ModelDefinitionMeta(BioSimModel):
     analysis_type: str | None = None  # "quasi-static", "dynamic", ...
     #: Free-form, solver-specific summary (materials, n_steps, contact pairs ...)
     summary: dict[str, JsonValue] = Field(default_factory=dict)
+    #: Of the meshes it was built from; None = not recorded, or they differ
+    frame: CoordinateFrame | None = None
+    contains_facial_surface: bool = False
 
 
 class SimulationResultMeta(BioSimModel):
@@ -122,6 +125,9 @@ class SimulationResultMeta(BioSimModel):
     converged: bool
     n_time_steps: int | None = None
     wallclock_s: float | None = None
+    #: The model's (`ModelDefinitionMeta`): results contain its geometry
+    frame: CoordinateFrame | None = None
+    contains_facial_surface: bool = False
 
 
 class TableMeta(BioSimModel):

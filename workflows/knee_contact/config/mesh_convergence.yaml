@@ -3,34 +3,49 @@
 
 mesh_convergence:
   # Refinement levels, coarse -> fine (order matters). Each is deep-merged into
-  # kneemesh.mesh; {} is the production mesh (h0_7, since 2026-11-30; h1_0 was the
-  # production mesh before, so it now lists its sizes). Here every size is scaled by
-  # ~1/sqrt(2) per level: soft tissue from 1.0 mm (cartilage elements_through stays at
-  # the production 4, so only the in-plane size varies), and the rigid tri3 bone shells
-  # from kneemesh's default 2.0 mm (they are contact surfaces for the menisci). The bone
-  # geometry (B-rep: 1 mm triangles) is shared by every level; only its discretization
-  # changes. Soft-tissue elements grow ~2.5x per level.
+  # kneemesh.mesh; {} is the production mesh (h0_7). Every size is scaled by ~1/sqrt(2)
+  # per level: cartilage from 1.0 mm (elements_through stays at the production 4, so
+  # only the in-plane size varies), the rigid tri3 bone shells from kneemesh's default
+  # 2.0 mm (they are contact surfaces for the menisci), and the menisci one step finer
+  # than the cartilage (level names give the cartilage size). The menisci were the
+  # same size as the cartilage until 2026-12-01; their compressive stress was then the
+  # only QoI above 5% at h0_7 (5.8-5.9%). 0.6 mm menisci on kneemesh 0.2.5 (fewer
+  # elements than 0.7 mm on 0.2.4) changed 8.5%, so production went to 0.5 mm. The bone geometry (B-rep: 1 mm triangles) is shared by every level; only its
+  # discretization changes. Soft-tissue elements grow ~2.5x per level.
   levels:
     h1_4:
       cartilage: {element_size: 1.4}
       femoral_cartilage: {element_size: 1.4}
-      meniscus: {transverse_size: 1.4, circumferential_size: 1.4}
+      meniscus: {transverse_size: 1.0, circumferential_size: 1.0}
       femur: {element_size: 2.8}
       tibia: {element_size: 2.8}
     h1_0:
       cartilage: {element_size: 1.0}
       femoral_cartilage: {element_size: 1.0}
-      meniscus: {transverse_size: 1.0, circumferential_size: 1.0}
+      meniscus: {transverse_size: 0.7, circumferential_size: 0.7}
       femur: {element_size: 2.0}
       tibia: {element_size: 2.0}
-    h0_7: {}
+    h0_7: {}                  # production: cartilage 0.7, menisci 0.5, bones 1.4
     h0_5:
       cartilage: {element_size: 0.5}
       femoral_cartilage: {element_size: 0.5}
-      meniscus: {transverse_size: 0.5, circumferential_size: 0.5}
+      meniscus: {transverse_size: 0.35, circumferential_size: 0.35}
       femur: {element_size: 1.0}
       tibia: {element_size: 1.0}
   production_level: h0_7
+  # The femur's x/y translations are free in the load step (grood_suntay.free_translations),
+  # and where it settles depends on the mesh. So the finest level settles freely and its
+  # path is prescribed on the coarser levels along these axes (image axes); the fields are
+  # then compared in the same pose. Every coarser level is also solved free: its settled
+  # position is reported (settled_translation), and so is the force that holds a level on
+  # the path (replay_force). Keep this whenever a rigid body has free translations; {}
+  # when all are held (the levels then share the same pose anyway).
+  replay: {femur: [x, y]}
+  # Gamma index, reported next to each RMS change: the volume fraction where the levels
+  # agree within `value` (of the finest level's `relative_to` percentile) or a shift of
+  # `distance` (mm). The distance is from knee_contact's change of the settled position
+  # at its finest levels (0.04 mm), not from the element size, which would hide mesh error.
+  gamma: {distance: 0.05, value: 0.05}
   # QoIs by tissue model, each a measure over a region's items (elements or facets)
   # of Cauchy stress ("stress"), Green-Lagrange strain ("Lagrange strain") or
   # contact pressure (all must be in febio.model.plot_variables):
@@ -53,6 +68,13 @@ mesh_convergence:
   # difference to the next finer level, relative to that level's RMS, must be within
   # `tolerance`. Unlike a tail statistic of each level alone, it sees a hot spot that
   # moves or changes shape between levels.
+  #   variable: FEBio writes "stress" and "Lagrange strain" as one value per element. The
+  #     assessed metrics use "nodal stress" / "nodal strain" (Green-Lagrange) instead,
+  #     which FEBio extrapolates from the integration points to each element's nodes with
+  #     the shape functions; they are averaged at the nodes within a domain. Averaging
+  #     centroid values to the nodes instead misses the stress at free surfaces
+  #     (ADR-0017). Tail statistics are over elements, so they keep the centroid variables.
+  #     The centroid variables' RMS changes are reported too, for comparison.
   #   interpolation: point (default) -> element values averaged to the nodes within the
   #     domain and interpolated with the shape functions (as FEBio Studio shows them),
   #     on every level including the finest, so all are smoothed alike. cell -> the
@@ -89,6 +111,8 @@ mesh_convergence:
   thresholds:
     stress: 0.05            # MPa
     Lagrange strain: 0.001
+    nodal stress: 0.05
+    nodal strain: 0.001
   # rms QoIs: also leave out items below this fraction of the finest level's 99th
   # percentile of |value| (`relative_to`; 100 = the max, which follows stress
   # concentrations), so the comparison is over the loaded tissue rather than its fringe.
@@ -101,10 +125,14 @@ mesh_convergence:
   relative_to: 99
   metrics:
     # isotropic
-    - {variable: stress, measure: effective, statistic: rms, regions: &isotropic [femoral_cartilage, lateral_tibial_cartilage, medial_tibial_cartilage]}
-    - {variable: stress, measure: principal_3, statistic: rms, regions: *isotropic}
-    - {variable: Lagrange strain, measure: effective, statistic: rms, regions: *isotropic}
-    - {variable: Lagrange strain, measure: principal_3, statistic: rms, regions: *isotropic}
+    - {variable: nodal stress, measure: effective, statistic: rms, regions: &isotropic [femoral_cartilage, lateral_tibial_cartilage, medial_tibial_cartilage]}
+    - {variable: nodal stress, measure: principal_3, statistic: rms, regions: *isotropic}
+    - {variable: nodal strain, measure: effective, statistic: rms, regions: *isotropic}
+    - {variable: nodal strain, measure: principal_3, statistic: rms, regions: *isotropic}
+    - {variable: stress, measure: effective, statistic: rms, regions: *isotropic, assess: false}
+    - {variable: stress, measure: principal_3, statistic: rms, regions: *isotropic, assess: false}
+    - {variable: Lagrange strain, measure: effective, statistic: rms, regions: *isotropic, assess: false}
+    - {variable: Lagrange strain, measure: principal_3, statistic: rms, regions: *isotropic, assess: false}
     - {variable: stress, measure: effective, statistic: max, regions: *isotropic, assess: false}
     - {variable: stress, measure: effective, statistic: max, regions: *isotropic, percentile: 99, assess: false}
     - {variable: stress, measure: effective, statistic: max, regions: *isotropic, percentile: 95, assess: false}
@@ -118,10 +146,21 @@ mesh_convergence:
     - {variable: Lagrange strain, measure: principal_3, statistic: min, regions: *isotropic, percentile: 99, assess: false}
     - {variable: Lagrange strain, measure: principal_3, statistic: min, regions: *isotropic, percentile: 95, assess: false}
     # fibre-reinforced
-    - {variable: stress, measure: principal_1, statistic: rms, regions: &anisotropic [lateral_meniscus, medial_meniscus]}
-    - {variable: stress, measure: principal_3, statistic: rms, regions: *anisotropic}
-    - {variable: Lagrange strain, measure: principal_1, statistic: rms, regions: *anisotropic}
-    - {variable: Lagrange strain, measure: principal_3, statistic: rms, regions: *anisotropic}
+    # Meniscal stress has its own tolerance, 7.5% instead of 5% (owner, 2026-12-03): at h0_7
+    # it changes 5.7-5.9% to the next finer level (tensile 5.9% lateral; compressive 5.7%
+    # lateral and medial; kneemesh 0.2.6, free solves). Accepted because the change about
+    # halves per level (10-12% from h1_0), >= 97.6% of the compared volume is within the
+    # gamma limits, and strains, cartilage and contact pressure pass at 5%. Meeting 5% would
+    # take finer menisci in every production solve. So: don't read differences in meniscal
+    # stress below about 7.5% as more than mesh error.
+    - {variable: nodal stress, measure: principal_1, statistic: rms, regions: &anisotropic [lateral_meniscus, medial_meniscus], tolerance: 0.075}
+    - {variable: nodal stress, measure: principal_3, statistic: rms, regions: *anisotropic, tolerance: 0.075}
+    - {variable: nodal strain, measure: principal_1, statistic: rms, regions: *anisotropic}
+    - {variable: nodal strain, measure: principal_3, statistic: rms, regions: *anisotropic}
+    - {variable: stress, measure: principal_1, statistic: rms, regions: *anisotropic, assess: false}
+    - {variable: stress, measure: principal_3, statistic: rms, regions: *anisotropic, assess: false}
+    - {variable: Lagrange strain, measure: principal_1, statistic: rms, regions: *anisotropic, assess: false}
+    - {variable: Lagrange strain, measure: principal_3, statistic: rms, regions: *anisotropic, assess: false}
     - {variable: stress, measure: principal_1, statistic: max, regions: *anisotropic, assess: false}
     - {variable: stress, measure: principal_1, statistic: max, regions: *anisotropic, percentile: 99, assess: false}
     - {variable: stress, measure: principal_1, statistic: max, regions: *anisotropic, percentile: 95, assess: false}
@@ -167,4 +206,4 @@ mesh_convergence:
   # Earlier steps only initialize the model. Judge only the load step: QoIs are of
   # the change since its start (t = 1.0; 2.0 with distract).
   baseline_time: 1.0
-  tolerance: 0.05             # max relative (RMS) change to the next finer level, assessed QoIs
+  tolerance: 0.05             # max relative (RMS) change to the next finer level, assessed QoIs without their own

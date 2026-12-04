@@ -7,6 +7,7 @@ xx, yy, zz, xy, yz, xz; pyfebio's HDF5 keeps that order (shape (n, 6)).
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 import numpy as np
@@ -45,3 +46,31 @@ def tensor_kind(variable: str) -> Literal["stress", "strain"] | None:
     if "stress" in variable or "pressure" in variable:
         return "stress"
     return "strain" if "strain" in variable else None
+
+
+#: Element data given at each element's own nodes: extrapolated from its integration
+#: points with the shape functions. "nodal strain" is the Green-Lagrange strain.
+ELEMENT_NODAL = ("nodal stress", "nodal strain")
+
+
+def is_spr(variable: str) -> bool:
+    """FEBio's superconvergent patch recovery variables ("SPR stress", "SPR-P1 stress", ...)."""
+    return variable.startswith(("SPR ", "SPR-"))
+
+
+def is_nodal(variable: str) -> bool:
+    """Element plot variables with values at nodes instead of one per element: per
+    element node (`ELEMENT_NODAL`) or per node of the domain (`is_spr`)."""
+    return variable in ELEMENT_NODAL or is_spr(variable)
+
+
+def difference_array(
+    kind: Literal["value", "diff", "rel_diff", "gamma"], metric: str, time_point: str, level: str, finer: str | None = None, unit: str = "1"
+) -> str:
+    """Array name in a mesh-convergence difference map (`steps.verification`), e.g.
+    `value_principal_3_stress_h0_7_t2_MPa`, `rel_diff_principal_3_stress_h0_7_to_h0_5_t2`.
+    Letters, digits and underscores only, so ParaView's calculator can use it."""
+    parts = [kind, metric.removeprefix("rms_"), level if finer is None else f"{level}_to_{finer}", f"t{time_point}"]
+    if unit != "1" and kind not in ("rel_diff", "gamma"):
+        parts.append(unit)
+    return re.sub(r"[^A-Za-z0-9]+", "_", "_".join(parts))

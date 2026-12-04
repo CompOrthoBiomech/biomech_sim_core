@@ -3,7 +3,7 @@
 One subject is meshed at several refinement levels (coarse -> fine), each level is
 built, solved and converted exactly like the production model, and
 `mesh_convergence` compares the levels' quantities of interest. It is a
-`verification` activity whose inputs are every level's meshes and results, so a
+`verification` activity whose inputs are every level's results (which lead back to its model and meshes), so a
 `CredibilityEvidence` record can point straight at it.
 
 QoIs (`FieldMetric`) are measures of an FEBio plot variable over the items of a domain
@@ -31,7 +31,7 @@ Two kinds of statistic:
     does. Percentiles are over items, not volume- or area-weighted.
 
 The defaults, for Cauchy stress and Green-Lagrange strain on every domain, are the RMS
-change of the 1st (tension) and 3rd (compression) principal values, plus each one's
+change ("nodal stress", "nodal strain") of the 1st (tension) and 3rd (compression) principal values, plus each one's
 99th / 95th percentile tails and peak, reported only.
 
 Meniscal horns: `horn_exclusion` leaves out each listed meniscus's elements within
@@ -62,11 +62,50 @@ by more than `snap` x its element size, left out), `max_snap_distance` and the a
 (e.g. no contact) is null and not assessed. A level's size (`n_elements` in the summary)
 counts the elements of the compared domains only.
 
+Nodal variables (`fields.is_nodal`): FEBio writes "stress" and "Lagrange strain" as one
+value per element, so comparing them point by point needs an average to the nodes, which
+misses the values at free surfaces (ADR-0017). "nodal stress" and "nodal strain"
+(Green-Lagrange) are extrapolated by FEBio from each element's integration points to its
+nodes with the shape functions; they are averaged at the nodes within a domain and
+interpolated with the shape functions. They are for rms metrics; tail statistics are over
+elements. The SPR variables ("SPR stress", ...) work too, but fit a patch of elements
+around each node: less certain where the tissue is thin, and wrong for tet4 domains
+(FEBio 4.13), which are refused.
+
+Replayed motion (`replay`): when a rigid body has free translations (it settles on the
+contact surfaces), where it settles depends on the mesh, so the levels are loaded in
+slightly different poses and a point-by-point comparison mixes that with the error of the
+fields. With `replay`, the finest level settles freely, `rigid_motion` records its path,
+and every coarser level is solved again with the path prescribed on those axes. The
+fields are compared between the replayed levels and the finest. The free solves are
+compared on their own: `settled_translation` (reported, not assessed) is each level's free
+displacement along the replayed axes, and its change in the length unit is in
+`rms_diff_to_finer`. `replay_force` is the force needed to keep a level on the path
+(zero in the finest): small against the load when the poses are nearly equilibrium ones.
+
+Gamma index (`gamma`; reported, not assessed): as in radiotherapy dose comparison, each
+item may differ by `value` (a fraction of the finest level's `relative_to` percentile) or
+be displaced by `distance`, combined in quadrature. With the field's gradient g, the
+smallest combined distance has the closed form
+gamma = |difference| / sqrt(value^2 + (distance g)^2) (Bakai et al. 2003), valid for a
+distance well below the element size. `gamma_pass_to_finer` is the volume (area) fraction
+of the compared items with gamma <= 1 and `value_pass_to_finer` the same with no distance
+allowed, so their difference is what a small shift explains.
+
+Difference maps (`DifferenceMaps`; `difference_maps: true`): to see *where* the levels
+differ, rms comparisons are also written on the finest mesh as a multi-block VTKHDF
+artifact, one block per domain or surface, undeformed (the finest level's `displacement`
+is there to warp by). Cell arrays per QoI: `value_*` (each level's field as compared),
+`diff_*` (finer minus coarser, signed, in the QoI's unit) and `rel_diff_*` (that
+difference over the finer level's RMS). The volume- (area-) weighted RMS of a
+`rel_diff_*` array is exactly the QoI's relative change (and `gamma_*`, see above), so cells well above the
+`tolerance` are what drives it. Items left out of the comparison are NaN.
+
 Tensor measures are in `biomech_sim_core.fields` (FEBio's component order is
 xx, yy, zz, xy, yz, xz).
 
 Criterion: for each assessed QoI, region and time point, the relative change from a
-level to the next finer one must be <= `tolerance`: for rms metrics the RMS of the
+level to the next finer one must be <= `tolerance` (the study's, or the metric's own): for rms metrics the RMS of the
 difference relative to the finer level's RMS (above); for tail statistics
 |q_finer - q| / |q_finer|. A level passes when all its assessed QoIs do. The
 production level (the mesh the study actually uses) is "converged" when it passes and every level's FEBio run terminated normally. The
@@ -87,10 +126,10 @@ import numpy as np
 import polars as pl
 from pydantic import Field, JsonValue, model_validator
 
-from ..fields import effective_values, principal_values, tensor_kind
+from ..fields import difference_array, effective_values, is_nodal, is_spr, principal_values, tensor_kind
 from ..io.febio_result import FebioResult
 from ..knee.meniscus import near_horns
-from ..models import FileFormat, GenericMeta, SimulationResultMeta, TableMeta, UnitSystem
+from ..models import CoordinateFrame, FileFormat, GenericMeta, MeshMeta, SimulationResultMeta, TableMeta, UnitSystem
 from ..models.common import BioSimModel
 from ..workflow import ArtifactHandle, WorkflowContext, read_handles
 
@@ -119,6 +158,9 @@ class FieldMetric(BioSimModel):
     percentile: float | None = Field(default=None, gt=50, lt=100)
     #: False = reported in the table but not part of the verdict.
     assess: bool = True
+    #: Max relative change to the next finer level for this metric; None = the study's
+    #: `tolerance`. Say in the config why a metric has its own.
+    tolerance: float | None = Field(default=None, gt=0)
     #: "element" (element_data, per domain) or "surface" (surface_data, per surface,
     #: e.g. contact pressure).
     location: Literal["element", "surface"] = "element"
@@ -165,6 +207,8 @@ class FieldMetric(BioSimModel):
     def _consistent(self) -> FieldMetric:
         if self.sum_copies and self.location != "surface":
             raise ValueError("sum_copies is for surface metrics (location: surface)")
+        if is_nodal(self.variable) and (self.statistic != "rms" or self.location != "element" or self.interpolation != "point"):
+            raise ValueError(f"{self.variable!r} has nodal values: only for rms metrics on elements with interpolation: point")
         if self.unit is None and self._kind is None:
             raise ValueError(f"set `unit` for plot variable {self.variable!r} (it can't be inferred)")
         if self.statistic != "rms" and self.relative_threshold is not None:
@@ -231,7 +275,7 @@ _TAILS: tuple[tuple[Measure, Literal["max", "min"]], ...] = (("principal_1", "ma
 #: Assessed: the pointwise RMS change of the 1st and 3rd principal values. Reported
 #: only: each level's peak and 99th / 95th percentile tails.
 DEFAULT_METRICS = [
-    *(FieldMetric(variable=variable, measure=measure, statistic="rms") for variable in ("stress", "Lagrange strain") for measure, _ in _TAILS),
+    *(FieldMetric(variable=variable, measure=measure, statistic="rms") for variable in ("nodal stress", "nodal strain") for measure, _ in _TAILS),
     *(
         FieldMetric(variable=variable, measure=measure, statistic=statistic, percentile=q, assess=False)
         for variable in ("stress", "Lagrange strain")
@@ -248,6 +292,17 @@ class HornExclusion(BioSimModel):
     regions: list[str] = Field(min_length=1)
     #: Fraction of the horn-to-horn arc length excluded at each end.
     fraction: float = Field(ge=0, lt=0.5)
+
+
+class GammaCriterion(BioSimModel):
+    """Tolerances of the gamma index (see the module docstring)."""
+
+    #: Allowed displacement of the field, in the mesh's length unit. From the expected
+    #: shift between levels, not the element size: a larger one hides mesh error.
+    distance: float = Field(ge=0)
+    #: Allowed difference, as a fraction of the finest level's `relative_to` percentile of
+    #: |value| over the region.
+    value: float = Field(default=0.05, gt=0)
 
 
 class MeshConvergenceParams(BioSimModel):
@@ -270,7 +325,7 @@ class MeshConvergenceParams(BioSimModel):
     #: None = absolute values.
     baseline_time: float | None = None
     time_tolerance: float = 1e-6
-    #: Max relative change to the next finer level.
+    #: Max relative change to the next finer level, for metrics without their own `tolerance`.
     tolerance: float = Field(default=0.05, gt=0)
     #: |q_finer| at or below this is treated as zero: the change is not assessed.
     abs_floor: float = Field(default=1e-12, ge=0)
@@ -288,6 +343,15 @@ class MeshConvergenceParams(BioSimModel):
     #: the value at the closest point of that mesh when it is within `snap` x the
     #: coarser level's element size; further away, it is unmapped and left out.
     snap: float = Field(default=0.5, ge=0)
+    #: Rigid body -> its free global axes, e.g. {femur: [x, y]}: the finest level's motion
+    #: along them is prescribed on the coarser levels. Use it whenever a body's rest
+    #: position is an outcome of the solution. Rotations must be held. {} = off.
+    replay: dict[str, list[Literal["x", "y", "z"]]] = Field(default_factory=dict)
+    #: Report the gamma index of the rms metrics; None = off.
+    gamma: GammaCriterion | None = None
+    #: Also write the rms metrics' fields and level-to-level differences on the finest
+    #: mesh (`DifferenceMaps`), to see where the levels differ.
+    difference_maps: bool = True
 
     @model_validator(mode="after")
     def _production_is_a_level(self) -> MeshConvergenceParams:
@@ -446,6 +510,7 @@ def field_extremes(h5: h5py.File, p: MeshConvergenceParams) -> list[dict[str, An
                         "statistic": metric.statistic,
                         "percentile": metric.percentile,
                         "assessed": metric.assess,
+                        "tolerance": metric.tolerance if metric.tolerance is not None else p.tolerance,
                         "region": region,
                         "n_elements": n_total,
                         "n_items": len(values),
@@ -474,7 +539,80 @@ def _wrms(values: np.ndarray, weights: np.ndarray, use: np.ndarray) -> float | N
     return float(np.sqrt(np.sum(w * values[use] ** 2) / w.sum()))
 
 
-def field_differences(results: Sequence[FebioResult], p: MeshConvergenceParams) -> list[list[dict[str, Any]]]:
+class DifferenceMaps:
+    """Collects what `field_differences` compares as cell arrays on the reference
+    (finest) level's domains and surfaces (see the module docstring)."""
+
+    def __init__(self, units: UnitSystem) -> None:
+        self.units = units
+        self.blocks: dict[str, Any] = {}
+        self.cell_types: set[str] = set()
+
+    def _block(self, ref: FebioResult, location: str, name: str, p: MeshConvergenceParams) -> Any:
+        from ..io.transfer import add_array, block
+
+        if name not in self.blocks:
+            if location == "element":
+                conn, vtk_type = ref.domains[name].connectivity, ref.domains[name].vtk_type
+                self.cell_types.add(ref.domains[name].element_type)
+            else:
+                conn, vtk_type = ref.surfaces[name].facets, None
+                self.cell_types.add("tri3" if conn.shape[1] == 3 else "quad4")
+            nodes, inverse = np.unique(conn, return_inverse=True)  # only the block's own points
+            self.blocks[name] = block(ref.points[nodes], inverse.reshape(conn.shape), vtk_type)
+            for label, t in [("final", None)] if p.times is None else [(f"{t:g}", t) for t in p.times]:
+                u = ref.node_data(_state_index(ref, t, p.time_tolerance), "displacement")
+                if u is not None:
+                    add_array(self.blocks[name], f"displacement_t{label}".replace(".", "_"), u[nodes], "point")
+        return self.blocks[name]
+
+    def add(
+        self,
+        ref: FebioResult,
+        name: str,
+        metric: FieldMetric,
+        time_point: str,
+        levels: Sequence[tuple],
+        weights: np.ndarray,
+        include: np.ndarray,
+        p: MeshConvergenceParams,
+        gammas: Sequence[np.ndarray],
+    ) -> None:
+        from ..io.transfer import add_array
+
+        target = self._block(ref, metric.location, name, p)
+        unit, names = metric.unit_for(self.units), list(p.levels)
+
+        def put(kind: Literal["value", "diff", "rel_diff", "gamma"], values: np.ndarray, level: str, finer: str | None = None) -> None:
+            add_array(target, difference_array(kind, metric.name, time_point, level, finer, unit), values)
+
+        for level, (v, _, mapped, _) in zip(names, levels, strict=True):
+            put("value", np.where(mapped, v, np.nan), level)
+        for level, finer, gamma in zip(names, names[1:], gammas, strict=False):
+            put("gamma", gamma, level, finer)
+        for (level, a), (finer, b) in pairwise(zip(names, levels, strict=True)):
+            use = _compared(a, b, include)
+            diff = np.where(use, b[0] - a[0], np.nan)
+            put("diff", diff, level, finer)
+            norm = _wrms(b[0], weights, use)
+            if norm is not None and norm > p.abs_floor:
+                put("rel_diff", diff / norm, level, finer)
+
+    def write(self, path: Path, frame: CoordinateFrame, contains_facial_surface: bool = False) -> MeshMeta:
+        from ..io.transfer import write_blocks
+
+        write_blocks(path, self.blocks)
+        return MeshMeta(
+            n_points=sum(b.GetNumberOfPoints() for b in self.blocks.values()),
+            n_cells=sum(b.GetNumberOfCells() for b in self.blocks.values()),
+            cell_types=sorted(self.cell_types),
+            frame=frame,
+            structures=sorted(self.blocks),
+            contains_facial_surface=contains_facial_surface,
+        )
+
+
+def field_differences(results: Sequence[FebioResult], p: MeshConvergenceParams, maps: DifferenceMaps | None = None) -> list[list[dict[str, Any]]]:
     """rms metrics: every level's field interpolated to the items (cell centres) of the
     reference level, `results[-1]` (the finest), and compared there. One list of rows
     per level, one row per (time point, metric, region).
@@ -486,8 +624,8 @@ def field_differences(results: Sequence[FebioResult], p: MeshConvergenceParams) 
     >= relative_threshold x the reference level's `relative_to` percentile (and
     nonzero before the baseline, with `nonzero_only`). RMS values are weighted by the
     reference items' volume (area), i.e. the L2 norm over the region. Horn exclusion
-    applies to the reference items."""
-    from ..io.transfer import block, centres_and_sizes, probe
+    applies to the reference items. `maps` collects the compared fields for viewing."""
+    from ..io.transfer import block, centres_and_sizes, gradient_norm, probe
 
     metrics = [m for m in p.metrics if m.statistic == "rms"]
     if not metrics:
@@ -503,6 +641,8 @@ def field_differences(results: Sequence[FebioResult], p: MeshConvergenceParams) 
         if metric.location == "element":
             if region not in r.domains:
                 raise KeyError(f"{r.path.name}: no domain {region!r} (has {sorted(r.domains)})")
+            if is_spr(metric.variable) and r.domains[region].element_type == "tet4":
+                raise ValueError(f"{metric.variable!r} on {region!r}: FEBio's SPR is wrong for tet4; use 'nodal stress' / 'nodal strain'")
             return region, [r.domains[region].dataset]
         base = region if metric.sum_copies else region.split("@")[0]
         if base not in r.surfaces:
@@ -563,7 +703,10 @@ def field_differences(results: Sequence[FebioResult], p: MeshConvergenceParams) 
         if i == len(results) - 1 and metric.interpolation == "cell":  # its own items: the values themselves
             out = (values, nonzero, np.ones(len(values), dtype=bool), 0.0)
         else:  # the reference too, so every level is smoothed the same way
-            pr = probe(vtk_block(i, metric.location, name), np.column_stack([values, nonzero]), centres, metric.interpolation, p.snap)
+            data, location = np.column_stack([values, nonzero]), "cell"
+            if is_nodal(metric.variable):
+                data, location = r.domains[name].to_nodes(metric.variable, data, len(r.points)), "point"
+            pr = probe(vtk_block(i, metric.location, name), data, centres, metric.interpolation, p.snap, location)
             out = (pr.values[:, :-1], pr.values[:, -1] > 0, pr.mapped, pr.max_snap_distance)
         probed[cache] = out
         return out
@@ -601,6 +744,17 @@ def field_differences(results: Sequence[FebioResult], p: MeshConvergenceParams) 
                     reference = float(pool.max() if p.relative_to == 100 else np.percentile(pool, p.relative_to))
                     cutoff = max(cutoff or 0.0, relative * reference)
                     levels = [(v, loaded & (np.abs(v) >= cutoff), m, sn) for v, loaded, m, sn in levels]
+                gammas: list[np.ndarray] = []  # per pair of levels, NaN where not compared
+                passes: list[tuple[float | None, float | None]] = []
+                if p.gamma is not None and (pool := np.abs(v_ref[include & loaded_ref])).size:
+                    allowed = p.gamma.value * float(pool.max() if p.relative_to == 100 else np.percentile(pool, p.relative_to))
+                    target = vtk_block(last, metric.location, keys_of(ref, metric, region)[0])
+                    for a, b in pairwise(levels):
+                        use = _compared(a, b, include)
+                        gammas.append(np.where(use, gamma_index(a[0], b[0], gradient_norm(target, b[0]), p.gamma.distance, allowed), np.nan))
+                        passes.append((_fraction(gammas[-1] <= 1, weights, use), _fraction(np.abs(a[0] - b[0]) <= allowed, weights, use)))
+                if maps is not None:
+                    maps.add(ref, keys_of(ref, metric, region)[0], metric, time_point, levels, weights, include, p, gammas)
 
                 for i, (v, loaded, mapped, snap) in enumerate(levels):
                     finer = (
@@ -620,6 +774,7 @@ def field_differences(results: Sequence[FebioResult], p: MeshConvergenceParams) 
                             "statistic": metric.statistic,
                             "percentile": None,
                             "assessed": metric.assess,
+                            "tolerance": metric.tolerance if metric.tolerance is not None else p.tolerance,
                             "region": region,
                             "n_elements": _n_items(results[i], metric, region, keys_of),
                             "n_items": finer[2],
@@ -633,6 +788,8 @@ def field_differences(results: Sequence[FebioResult], p: MeshConvergenceParams) 
                             "max_snap_distance": snap,
                             "rms_diff_to_finer": finer[0],
                             "rms_diff_to_finest": finest[0],
+                            "gamma_pass_to_finer": passes[i][0] if i < len(passes) else None,
+                            "value_pass_to_finer": passes[i][1] if i < len(passes) else None,
                             "field_rel_change_to_finer": finer[1],
                             "field_rel_diff_to_finest": finest[1],
                         }
@@ -640,11 +797,132 @@ def field_differences(results: Sequence[FebioResult], p: MeshConvergenceParams) 
     return rows
 
 
+def gamma_index(a: np.ndarray, b: np.ndarray, gradient: np.ndarray, distance: float, value: float) -> np.ndarray:
+    """Smallest combined distance, in units of the tolerances, between `b` and a field `a`
+    that may be shifted: min over d of sqrt((|d| / distance)^2 + ((a - b + g d) / value)^2)
+    = |a - b| / sqrt(value^2 + (distance |g|)^2)."""
+    return np.abs(a - b) / np.sqrt(value**2 + (distance * gradient) ** 2)
+
+
+def _fraction(passed: np.ndarray, weights: np.ndarray, use: np.ndarray) -> float | None:
+    total = float(weights[use].sum())
+    return None if total <= 0 else float(weights[use & passed].sum() / total)
+
+
+def body_path(result: FebioResult, body: str, axes: Sequence[str], tol: float = 1e-3) -> dict[str, list[float]]:
+    """A rigid body's displacement along global axes at every plotted state:
+    {time: [...], axis: [...]}. Translation only (all its nodes move alike, within `tol`)."""
+    if body not in result.domains:
+        raise KeyError(f"replay: no body {body!r} in {result.path.name} (has {sorted(result.domains)})")
+    nodes = result.domains[body].nodes
+    path: dict[str, list[float]] = {"time": list(result.times), **{a: [] for a in axes}}
+    for i in range(result.n_states):
+        u = result.node_data(i, "displacement")
+        if u is None:
+            raise KeyError(f"replay: {result.path.name} has no displacement: add it to febio.model.plot_variables")
+        if np.ptp(u[nodes], axis=0).max() > tol:
+            raise ValueError(f"replay: {body!r} rotates or deforms at t = {result.times[i]:g}; only held rotations are supported")
+        for a in axes:
+            path[a].append(float(u[nodes, "xyz".index(a)].mean()))
+    return path
+
+
+def motion_rows(settled: Sequence[FebioResult], compared: Sequence[FebioResult], p: MeshConvergenceParams) -> list[list[dict[str, Any]]]:
+    """`settled_translation` and `replay_force` per level, replayed body and time point.
+    Also checks that the compared levels follow the finest level's path."""
+    rows: list[list[dict[str, Any]]] = [[] for _ in settled]
+    last = len(settled) - 1
+    times: list[tuple[str, float | None]] = [("final", None)] if p.times is None else [(f"{t:g}", t) for t in p.times]
+    for body, axes in p.replay.items():
+        columns = ["xyz".index(a) for a in axes]
+        for time_point, t in times:
+
+            def moved(r: FebioResult, t: float | None = t, body: str = body, axes: list[Any] = axes) -> np.ndarray:
+                path = body_path(r, body, axes)
+                now = np.array([path[a][_state_index(r, t, p.time_tolerance)] for a in axes])
+                if p.baseline_time is None:
+                    return now
+                return now - np.array([path[a][_state_index(r, p.baseline_time, p.time_tolerance)] for a in axes])
+
+            free = [moved(r) for r in settled]
+            for i, r in enumerate(compared):
+                if (off := float(np.linalg.norm(moved(r) - free[last]))) > 1e-2:
+                    raise ValueError(
+                        f"replay: {body!r} is {off:.3g} off the finest level's path in {list(p.levels)[i]}: does the model use prescribed_motion?"
+                    )
+            size = float(np.linalg.norm(free[last]))
+            for i, r in enumerate(compared):
+                index = _state_index(r, t, p.time_tolerance)
+                base = {
+                    "time_point": time_point,
+                    "state": index,
+                    "time": r.times[index],
+                    "baseline_time": p.baseline_time,
+                    "location": "node",
+                    "statistic": "motion",
+                    "assessed": False,
+                    "tolerance": p.tolerance,
+                    "region": body,
+                    "n_elements": len(r.domains[body].connectivity),
+                    "n_items": 1,
+                    "sources": [f"{body}:{a}" for a in axes],
+                }
+                to_finer = float(np.linalg.norm(free[i] - free[i + 1])) if i < last else None
+                to_finest = float(np.linalg.norm(free[i] - free[last])) if i < last else None
+                norm = float(np.linalg.norm(free[i + 1])) if i < last else 0.0
+                rows[i].append(
+                    base
+                    | {
+                        "metric": "settled_translation",
+                        "variable": "displacement",
+                        "measure": "magnitude",
+                        "value": float(np.linalg.norm(free[i])),
+                        "rms_diff_to_finer": to_finer,
+                        "rms_diff_to_finest": to_finest,
+                        "field_rel_change_to_finer": None if to_finer is None or norm <= p.abs_floor else to_finer / norm,
+                        "field_rel_diff_to_finest": None if to_finest is None or size <= p.abs_floor else to_finest / size,
+                    }
+                )
+                force = r.raw(index, "element", "rigid force", r.domains[body].dataset)
+                if force is not None:
+                    value = float(np.linalg.norm(np.ravel(force)[columns]))
+                    rows[i].append(
+                        base | {"metric": "replay_force", "variable": "rigid force", "measure": "magnitude", "location": "element", "value": value}
+                    )
+    return rows
+
+
+def rigid_motion(ctx: WorkflowContext, subject: str, hdf5_handle: Path, replay: dict[str, list[str]], out: Path) -> None:
+    """Record rigid bodies' paths along their free axes from one (the finest level's)
+    result, to prescribe on other meshes (`febio.build_model`, `motion_handle`)."""
+    result = ArtifactHandle.read(hdf5_handle).one("hdf5")
+    meta = result.metadata
+    if not isinstance(meta, SimulationResultMeta):
+        raise TypeError(f"expected a simulation_result artifact, got kind={meta.kind!r}")
+    if not meta.converged:
+        raise ValueError("replay: the finest level's run did not terminate normally, so its path is incomplete")
+    with ctx.tracker().activity(
+        "rigid_motion", "postprocess", subject_id=ctx.subject_id(subject), parameters={"replay": replay}, code_ref=f"{__name__}:rigid_motion"
+    ) as act:
+        with FebioResult(act.use(result, role="result")) as r:
+            bodies = {body: body_path(r, body, axes) for body, axes in replay.items()}
+        motion = {"length_unit": meta.units.length, "time_unit": meta.units.time, "axes": "global, from the original pose", "bodies": bodies}
+        path = act.workdir / "rigid_motion.json"
+        path.write_text(json.dumps(motion, indent=2))
+        description = f"rigid-body displacement paths ({meta.units.length}) of {', '.join(replay)}"
+        art = act.produce(path, name="rigid_motion", format=FileFormat.JSON, metadata=GenericMeta(description=description, extra={"replay": replay}))
+    ArtifactHandle(activity_id=act.id, artifacts={"motion": art}).write(out)
+
+
+def _compared(a: tuple, b: tuple, include: np.ndarray) -> np.ndarray:
+    """The reference items two levels are compared on: mapped in both, loaded in either."""
+    return include & a[2] & b[2] & (a[1] | b[1])
+
+
 def _compare(a: tuple, b: tuple, weights: np.ndarray, include: np.ndarray, abs_floor: float) -> tuple[float | None, float | None, int]:
     """Two levels' (measure, loaded, mapped, _) at the reference items -> (RMS of the
     difference, relative to b's RMS, items compared): over the items loaded in either."""
-    (va, la, ma, _), (vb, lb, mb, _) = a, b
-    use = include & ma & mb & (la | lb)
+    va, vb, use = a[0], b[0], _compared(a, b, include)
     diff, norm = _wrms(va - vb, weights, use), _wrms(vb, weights, use)
     rel = None if diff is None or norm is None or norm <= abs_floor else diff / norm
     return diff, rel, int(use.sum())
@@ -668,7 +946,7 @@ def _relative_changes(df: pl.DataFrame, abs_floor: float) -> pl.DataFrame:
     def rel(ref: pl.Expr) -> pl.Expr:
         return pl.when(ref.abs() > abs_floor).then((ref - pl.col("value")).abs() / ref.abs())
 
-    rms = pl.col("statistic") == "rms"
+    rms = pl.col("statistic").is_in(["rms", "motion"])
     return df.with_columns(
         pl.when(rms).then(pl.col("field_rel_change_to_finer")).otherwise(rel(pl.col("value").shift(-1).over(key))).alias("rel_change_to_finer"),
         pl.when(rms).then(pl.col("field_rel_diff_to_finest")).otherwise(rel(pl.col("value").last().over(key))).alias("rel_diff_to_finest"),
@@ -681,15 +959,23 @@ def _summary(df: pl.DataFrame, levels: list[dict[str, Any]], p: MeshConvergenceP
         if rows.is_empty():
             info.update(within_tolerance=None, max_rel_change_to_finer=None, worst=None)
             continue
-        worst = rows.sort("rel_change_to_finer").row(-1, named=True)
+        # the one closest to (or furthest over) its own tolerance decides
+        worst = rows.sort(pl.col("rel_change_to_finer") / pl.col("tolerance")).row(-1, named=True)
         info.update(
-            within_tolerance=bool(worst["rel_change_to_finer"] <= p.tolerance),
-            max_rel_change_to_finer=worst["rel_change_to_finer"],
-            worst={k: worst[k] for k in ("metric", "region", "time_point", "value", "unit")},
+            within_tolerance=bool(worst["rel_change_to_finer"] <= worst["tolerance"]),
+            max_rel_change_to_finer=rows["rel_change_to_finer"].max(),
+            worst={k: worst[k] for k in ("metric", "region", "time_point", "value", "unit", "rel_change_to_finer", "tolerance")},
         )
     n = [info["n_elements"] for info in levels]
+    metric_tolerances: list[dict[str, Any]] = [
+        {"metric": m.name, "regions": m.regions, "tolerance": m.tolerance}
+        for m in p.metrics
+        if m.assess and m.tolerance is not None and m.tolerance != p.tolerance
+    ]
     summary: dict[str, Any] = {
         "tolerance": p.tolerance,
+        # assessed metrics judged against another tolerance than the study's
+        "metric_tolerances": metric_tolerances,
         "levels": levels,
         "monotonic_refinement": all(a < b for a, b in pairwise(n)),
         "production_level": p.production_level,
@@ -705,9 +991,12 @@ def _summary(df: pl.DataFrame, levels: list[dict[str, Any]], p: MeshConvergenceP
         if info["within_tolerance"] is None:
             verdict, reason = "not_assessed", "the production level needs a finer level to compare with"
         elif info["within_tolerance"]:
-            verdict, reason = "converged", f"every assessed QoI changes <= {p.tolerance:g} at the next finer level"
+            limit = f"{p.tolerance:g}" + (
+                f" (or its own tolerance, up to {max(m['tolerance'] for m in metric_tolerances):g})" if metric_tolerances else ""
+            )
+            verdict, reason = "converged", f"every assessed QoI changes <= {limit} at the next finer level"
         else:
-            verdict, reason = "not_converged", f"max relative change {info['max_rel_change_to_finer']:.3g} > {p.tolerance:g}"
+            verdict, reason = "not_converged", f"max relative change {info['worst']['rel_change_to_finer']:.3g} > {info['worst']['tolerance']:g}"
     summary.update(verdict=verdict, reason=reason)
     return summary
 
@@ -715,18 +1004,23 @@ def _summary(df: pl.DataFrame, levels: list[dict[str, Any]], p: MeshConvergenceP
 def mesh_convergence(
     ctx: WorkflowContext,
     subject: str,
-    mesh_handles: Sequence[Path],
     hdf5_handles: Sequence[Path],
     params: dict[str, Any],
     out: Path,
+    settled_handles: Sequence[Path] | None = None,
 ) -> None:
     """Compare one subject's QoIs across mesh refinement levels. Handles are given per
     level, in the order of `params["levels"]` (coarse -> fine). Produces a long table
     (one row per level, QoI, region and time point) and a summary with the verdict
-    (also stored in the summary artifact's metadata, so it is queryable)."""
+    (also stored in the summary artifact's metadata, so it is queryable), and with rms
+    metrics the difference maps on the finest mesh. With `replay`, `hdf5_handles` are the
+    levels that follow the finest level's path (the last one is the finest itself) and
+    `settled_handles` every level's free solve."""
     p = MeshConvergenceParams.model_validate(params)
-    if not len(mesh_handles) == len(hdf5_handles) == len(p.levels):
-        raise ValueError(f"need one mesh and one result handle per level {list(p.levels)}")
+    if len(hdf5_handles) != len(p.levels):
+        raise ValueError(f"need one result handle per level {list(p.levels)}")
+    if bool(p.replay) != (settled_handles is not None) or (settled_handles is not None and len(settled_handles) != len(p.levels)):
+        raise ValueError("replay needs the free solve of every level (settled_handles), and only replay does")
     tracker = ctx.tracker()
     with tracker.activity(
         "mesh_convergence",
@@ -736,36 +1030,46 @@ def mesh_convergence(
         code_ref=f"{__name__}:mesh_convergence",
     ) as act:
         metas, paths = [], []
-        for level, mesh_h, result_h in zip(p.levels, read_handles(mesh_handles), read_handles(hdf5_handles), strict=True):
-            for structure, art in mesh_h.artifacts.items():
-                act.use(art, role=f"mesh:{level}:{structure}", materialize=False)
+        for level, result_h in zip(p.levels, read_handles(hdf5_handles), strict=True):
             result = result_h.one("hdf5")
             meta = result.metadata
             if not isinstance(meta, SimulationResultMeta):
                 raise TypeError(f"level {level}: expected a simulation_result artifact, got kind={meta.kind!r}")
             metas.append(meta)
             paths.append(act.use(result, role=f"result:{level}"))
+        settled = [h.one("hdf5") for h in read_handles(settled_handles or [])]
+        settled_paths = [act.use(a, role=f"settled:{level}") for level, a in zip(p.levels, settled, strict=False)]
         extremes = []
         for path in paths:
             with h5py.File(path) as f:
                 extremes.append(field_extremes(f, p))
         differences: list[list[dict[str, Any]]] = [[] for _ in paths]
+        maps = DifferenceMaps(metas[-1].units) if p.difference_maps else None
         if any(m.statistic == "rms" for m in p.metrics):  # needs every level's mesh at once
             results: list[FebioResult] = []
             try:
                 results.extend(FebioResult(path) for path in paths)
-                differences = field_differences(results, p)
+                differences = field_differences(results, p, maps)
             finally:
                 for r in results:
                     r.close()
+        if p.replay:
+            opened: list[FebioResult] = []
+            try:
+                opened.extend(FebioResult(path) for path in (*settled_paths, *paths))
+                motion = motion_rows(opened[: len(paths)], opened[len(paths) :], p)
+            finally:
+                for r in opened:
+                    r.close()
+            differences = [d + m for d, m in zip(differences, motion, strict=True)]
         frames, levels = [], []
         for i, (level, meta) in enumerate(zip(p.levels, metas, strict=True)):
             rows = extremes[i] + differences[i]
-            units = {m.name: m.unit_for(meta.units) for m in p.metrics}
+            units = {m.name: m.unit_for(meta.units) for m in p.metrics} | {"settled_translation": meta.units.length, "replay_force": meta.units.force}
             for r in rows:
                 r.update(level=level, level_index=i, unit=units[r["metric"]], solver_converged=meta.converged)
             frames.append(pl.DataFrame(rows, infer_schema_length=None))
-            n_elements = {r["region"]: r["n_elements"] for r in rows if r["location"] == "element"}
+            n_elements = {r["region"]: r["n_elements"] for r in rows if r["location"] == "element" and r["statistic"] != "motion"}
             levels.append(
                 {
                     "level": level,
@@ -777,7 +1081,7 @@ def mesh_convergence(
             )
         df = _relative_changes(pl.concat(frames, how="diagonal_relaxed"), p.abs_floor)
         df = df.with_columns(
-            (pl.col("rel_change_to_finer") <= p.tolerance).alias("within_tolerance"),
+            (pl.col("rel_change_to_finer") <= pl.col("tolerance")).alias("within_tolerance"),
             pl.lit(subject).alias("subject"),
         ).sort(["level_index", "metric", "region", "time_point"])
         summary = _summary(df, levels, p)
@@ -798,5 +1102,10 @@ def mesh_convergence(
             format=FileFormat.JSON,
             metadata=GenericMeta(description="mesh convergence summary", extra=summary),
         )
+        arts = {"table": table, "summary": summary_art}
+        if maps is not None and maps.blocks:
+            hdf = act.workdir / "mesh_convergence_differences.vtkhdf"
+            meta = maps.write(hdf, metas[-1].frame or CoordinateFrame(), metas[-1].contains_facial_surface)
+            arts["differences"] = act.produce(hdf, name="mesh_convergence_differences", format=FileFormat.VTKHDF, metadata=meta)
     print(f"mesh convergence {subject}: {summary['verdict']} ({summary['reason']})")
-    ArtifactHandle(activity_id=act.id, artifacts={"table": table, "summary": summary_art}).write(out)
+    ArtifactHandle(activity_id=act.id, artifacts=arts).write(out)

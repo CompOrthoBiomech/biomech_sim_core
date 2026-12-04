@@ -23,6 +23,7 @@ from trame.widgets import html
 from trame.widgets import vuetify3 as v3
 
 from ..catalog.browse import Browser, Node, Run, stage_graph
+from ..fields import difference_array
 from ..models import Artifact
 from .convergence import ConvergencePanel, is_convergence, load_convergence
 from .graph import to_svg
@@ -39,6 +40,7 @@ _RUN_STATE = {
     "current": ("#0ca30c", "mdi-check-circle"),
     "superseded": ("#8a8984", "mdi-history"),
     "failed": ("#d03b3b", "mdi-alert-circle"),
+    "aborted": ("#8a8984", "mdi-cancel"),
     "running": ("#fab219", "mdi-progress-clock"),
 }
 
@@ -92,7 +94,7 @@ class Dashboard:
         self.browser: Browser = studies.browser()
         self.panel = ResultPanel(self.server)
         self.preview = PreviewPanel(self.server)
-        self.convergence = ConvergencePanel(self.server, self.open_qoi)
+        self.convergence = ConvergencePanel(self.server, self.open_qoi, self.open_difference)
         self._paths: dict[str, tuple[str, ...]] = {}
         self._nodes: dict[str, Node] = {}
         self._scope: Scope | None = None
@@ -126,6 +128,7 @@ class Dashboard:
                 "graph_svg": "",
                 "graph_title": "",
                 "graph_vertical": True,
+                "graph_history": False,  # only what the current results depend on
                 "runs": [],
                 "runs_n": 0,
                 "runs_failed_n": 0,
@@ -136,7 +139,7 @@ class Dashboard:
             }
         )
         s.change("query", "superseded", "record_only")(lambda **_: self.refresh())
-        s.change("graph_vertical")(lambda **_: self._show_scope(self._scope) if self.state.main == "graph" and self._scope else None)
+        s.change("graph_vertical", "graph_history")(lambda **_: self._show_scope(self._scope) if self.state.main == "graph" and self._scope else None)
         s.change("runs_failed_only")(lambda **_: self._list_runs())
         # An empty tree selection (e.g. a stage opened from the graph that has no tree
         # node) keeps what is shown.
@@ -234,6 +237,7 @@ class Dashboard:
             "icon": _ICONS["artifact"],
             "current": current is not None,
             "draft": b.standing(art)[0] == "draft",
+            "outcome": b.outcome(act),
             "id": str(art.id),
             "download": present,
         }
@@ -250,6 +254,9 @@ class Dashboard:
         ]
         standing, reasons = b.standing(art)
         rows.insert(2, ["standing", "record (citable)" if standing == "record" else f"draft: {'; '.join(reasons)}"])
+        rows.insert(3, ["workflow run", b.outcome(act)])
+        if aborted := b.aborted_upstream(art):
+            rows.insert(4, ["built on", f"{len(aborted)} artifact(s) of an aborted run (cannot be cited)"])
         if act is not None:
             took = (act.ended_at - act.started_at).total_seconds() if act.ended_at else None
             rows += [
@@ -294,17 +301,18 @@ class Dashboard:
         self._scope = scope
         s.detail_params = s.detail_metadata = ""
         s.upstream, s.downstream, s.upstream_n, s.downstream_n = [], [], 0, 0
-        graph = stage_graph(self.browser, scope.study_id, scope.workflow)
+        graph = stage_graph(self.browser, scope.study_id, scope.workflow, history=bool(s.graph_history))
         self._show("graph")
         s.graph_svg = to_svg(graph, selected=scope.stage, vertical=bool(s.graph_vertical))
         study = self.studies.catalog.studies.get(scope.study_id)
-        s.graph_title = f"pipeline of {scope.workflow or 'all workflows'} ({study.slug if study else scope.study_id})"
+        what = "every recorded run" if s.graph_history else "what the current results depend on"
+        s.graph_title = f"{what}: pipeline of {scope.workflow or 'all workflows'} ({study.slug if study else scope.study_id})"
         self._runs = self.browser.runs(scope.study_id, scope.workflow, scope.subject, scope.stage)
         n = Counter(r.state for r in self._runs)
         drafts = sum(r.standing == "draft" for r in self._runs)
         s.runs_summary = (
             f"{len(self._runs)} runs: "
-            + ", ".join(f"{n[k]} {k}" for k in ("current", "superseded", "failed", "running") if n[k])
+            + ", ".join(f"{n[k]} {k}" for k in ("current", "superseded", "failed", "aborted", "running") if n[k])
             + f" · {len(self._runs) - drafts} record, {drafts} draft"
         )
         s.runs_n, s.runs_failed_n = len(self._runs), n["failed"]
@@ -340,6 +348,7 @@ class Dashboard:
                 for x in (
                     self.browser.run_workflow(act),
                     r.subject,
+                    f"workflow run {r.outcome}" if r.outcome != "not recorded" else "",
                     act.host or "",
                     f"{took:.1f} s" if took is not None else "",
                     f"{r.discarded} output(s) discarded" if r.discarded else "",
@@ -387,16 +396,16 @@ class Dashboard:
             return
         production = data.summary.get("production_level")
         selected = self.state.selected
+        candidates = {
+            self.studies.current[a.id]: a
+            for a in self.studies.catalog.artifacts.values()
+            if a.id in self.studies.current
+            and (data.subject is None or data.subject in self.studies.current[a.id])
+            and self.studies.result_entry(a) is not None
+        }
+        # the solve that was compared: with replayed motion, <level>/replay
         target = next(
-            (
-                a
-                for a in self.studies.catalog.artifacts.values()
-                if a.id in self.studies.current
-                and self.studies.current[a.id].split("/")[-1] == production
-                and (data.subject is None or data.subject in self.studies.current[a.id])
-                and self.studies.result_entry(a) is not None
-            ),
-            None,
+            (a for end in (f"/{production}/replay", f"/{production}") for label, a in candidates.items() if f"/{label}".endswith(end)), None
         )
         if target is None or selected is None:
             return
@@ -420,6 +429,22 @@ class Dashboard:
             )
             + " Horn exclusions, if configured, are not applied in this view.",
             near_zero=row.get("threshold"),
+        )
+
+    def open_difference(self, row: dict[str, Any]) -> None:
+        """From the convergence table: where an rms QoI's production level differs from
+        the next finer one, on the finest mesh."""
+        data, selected = self.convergence.data, self.state.selected
+        if data is None or data.differences is None or data.finer_level is None or selected is None:
+            return
+        production, finer = str(data.summary["production_level"]), data.finer_level
+        array = difference_array("rel_diff", row["metric"], row["time_point"], production, finer)
+        self.reveal(f"artifact:{data.differences.id}", {"node": selected, "title": "back to the convergence table"})
+        self.preview.focus(
+            row["region"].split("@")[0],
+            f"cell:{array}",
+            label=f"{row['metric']} · {row['region']} at t = {row['time']:g}: ({finer} - {production}) / RMS of {finer}, on the finest mesh. "
+            f"Its weighted RMS is the QoI's change, {row['change_label'] or 'n/a'}. Grey: not compared (low values, excluded horns).",
         )
 
     def _refs(self, artifacts: list[Artifact]) -> list[dict[str, str]]:
@@ -560,6 +585,15 @@ class Dashboard:
                                 classes="text-caption text-medium-emphasis",
                             )
                             v3.VSpacer()
+                            v3.VSwitch(
+                                label="Full history",
+                                v_model=("graph_history",),
+                                density="compact",
+                                hide_details=True,
+                                classes="flex-grow-0 flex-shrink-0 mr-3 text-no-wrap",
+                                title="Off: only the steps the current results depend on. On: every step ever recorded, "
+                                "also failed, aborted and replaced ones",
+                            )
                             v3.VBtn(
                                 icon=("graph_vertical ? 'mdi-arrow-right-bold-box-outline' : 'mdi-arrow-down-bold-box-outline'",),
                                 click="graph_vertical = !graph_vertical",
@@ -601,6 +635,14 @@ class Dashboard:
             html.Span("{{ detail.title }}", classes="text-h6", style="overflow-wrap: anywhere; min-width: 0")
             v3.VChip("current", v_if="detail.current", color="success", size="small")
             v3.VChip("draft", v_if="detail.draft", size="small", variant="outlined", title="Not citable: see 'standing' in Details (ADR-0015)")
+            v3.VChip(
+                "aborted run",
+                v_if="detail.outcome == 'aborted'",
+                color="error",
+                size="small",
+                variant="outlined",
+                title="Its workflow run was stopped or killed: nothing it made is used or citable (ADR-0019)",
+            )
             # A plain <a download>: trame's VBtn drops `download`, and clicking a plain
             # link starts a navigation, which closes the app's websocket.
             with html.A(

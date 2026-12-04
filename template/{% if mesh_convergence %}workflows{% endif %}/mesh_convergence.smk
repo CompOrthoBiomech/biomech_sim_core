@@ -5,6 +5,10 @@
 # same FEBio settings), then compares the levels' stress, strain and contact-pressure
 # fields on the finest mesh (pointwise RMS change; ADR-0017). Changing only the
 # comparison settings re-runs only the comparison, not FEBio.
+#
+# With mesh_convergence.replay (a rigid body settles freely), every coarser level is
+# solved a second time in <level>/replay, following the finest level's path, and those
+# solves are compared; the free ones give each level's settled position.
 # Run from the study root - it shares the study's config, data, blob store and spool,
 # and reuses the production workflow's segmentation and B-rep handles:
 #
@@ -30,16 +34,22 @@ configfile: "config/mesh_convergence.yaml"
 
 
 CTX = WorkflowContext.from_config(config, workflow_name=f"{config['workflow_name']}_mesh_convergence", repo=ROOT)
+CTX.prepare()  # after an aborted run: start from the results before it (ADR-0019)
 SUBJECTS = list(config["subjects"])
 MC = config["mesh_convergence"]
 LEVELS = list(MC["levels"])  # coarse -> fine
 H = config.get("handles_dir", "handles")
-L = f"{H}/mesh_convergence/{{subject}}/{{level}}"
+S = f"{H}/mesh_convergence/{{subject}}"
+L = f"{S}/{{level}}"
+R = f"{S}/{{run}}"  # a solve: <level>, or <level>/replay
+REPLAY = MC.get("replay") or {}
+COMPARED = [f"{lv}/replay" if REPLAY and lv != LEVELS[-1] else lv for lv in LEVELS]
 
 
 wildcard_constraints:
     subject="[^/]+",
     level="|".join(LEVELS),
+    run="(" + "|".join(LEVELS) + ")(/replay)?",
 
 
 def subject_cfg(w):
@@ -52,7 +62,12 @@ onstart:
 
 
 onsuccess:
+    CTX.end_run(success=True)
     print(f"Done. Summaries: {H}/mesh_convergence/<subject>/mesh_convergence.json")
+
+
+onerror:  # a step failed, or the run was stopped (Ctrl-C)
+    CTX.end_run(success=False)
 
 
 rule all:
@@ -112,11 +127,39 @@ rule build_febio_model:
                           Path(output[0]), build=model_definition.build_model)
 
 
+# The finest level's path along the replayed axes, and the coarser levels following it.
+rule rigid_motion:
+    input:
+        f"{S}/{LEVELS[-1]}/hdf5.json",
+    output:
+        f"{S}/rigid_motion.json",
+    params:
+        replay=REPLAY,
+    localrule: True
+    run:
+        verification.rigid_motion(CTX, wildcards.subject, Path(input[0]), dict(params.replay),
+                                  Path(output[0]))
+
+
+rule build_replay_model:
+    input:
+        mesh=f"{L}/mesh.json",
+        motion=f"{S}/rigid_motion.json",
+    output:
+        f"{L}/replay/model.json",
+    params:
+        febio=config["febio"],
+    run:
+        febio.build_model(CTX, wildcards.subject, Path(input.mesh), dict(params.febio),
+                          Path(output[0]), build=model_definition.build_model,
+                          motion_handle=Path(input.motion))
+
+
 rule run_febio:
     input:
-        f"{L}/model.json",
+        f"{R}/model.json",
     output:
-        f"{L}/run.json",
+        f"{R}/run.json",
     params:
         febio=config["febio"],
     threads: 4
@@ -127,23 +170,23 @@ rule run_febio:
 
 rule xplt_to_hdf5:
     input:
-        f"{L}/run.json",
+        f"{R}/run.json",
     output:
-        f"{L}/hdf5.json",
+        f"{R}/hdf5.json",
     run:
         febio.convert(CTX, wildcards.subject, Path(input[0]), Path(output[0]))
 
 
 rule mesh_convergence:
     input:
-        meshes=expand(f"{L}/mesh.json", level=LEVELS, allow_missing=True),
-        results=expand(f"{L}/hdf5.json", level=LEVELS, allow_missing=True),
+        results=expand(f"{R}/hdf5.json", run=COMPARED, allow_missing=True),
+        settled=expand(f"{L}/hdf5.json", level=LEVELS, allow_missing=True) if REPLAY else [],
     output:
         f"{H}/mesh_convergence/{{subject}}/mesh_convergence.json",
     params:
         mesh_convergence=MC,
     localrule: True
     run:
-        verification.mesh_convergence(CTX, wildcards.subject, [Path(p) for p in input.meshes],
-                                      [Path(p) for p in input.results], dict(params.mesh_convergence),
-                                      Path(output[0]))
+        verification.mesh_convergence(CTX, wildcards.subject, [Path(p) for p in input.results],
+                                      dict(params.mesh_convergence), Path(output[0]),
+                                      [Path(p) for p in input.settled] or None)

@@ -17,6 +17,7 @@ from ..catalog.browse import Browser
 from ..catalog.memory import InMemoryCatalog
 from ..catalog.spool import ingest_spool
 from ..models import Artifact, FileFormat, SimulationResultMeta, UnitSystem
+from ..runs import handle_files, journals
 from ..storage.local import LocalBlobStore
 from ..workflow import ArtifactHandle
 
@@ -69,15 +70,15 @@ def study_storage(study_root: Path) -> LocalBlobStore:
 def current_artifacts(study_root: Path | str) -> dict[UUID, tuple[str, Artifact]]:
     """Artifact id -> (handle label, artifact) for every artifact in the study's handles.
     The label is the handle's directory below handles/, plus the key when a handle has
-    several artifacts."""
+    several artifacts. After a run that died, they are the ones from before it (ADR-0019)."""
     study_root = Path(study_root)
     out: dict[UUID, tuple[str, Artifact]] = {}
-    for handle_path in sorted((study_root / "handles").rglob("*.json")):
+    for name, path in handle_files(study_root).items():
         try:
-            handle = ArtifactHandle.read(handle_path)
+            handle = ArtifactHandle.read(path)
         except ValueError:
             continue  # not an artifact handle (e.g. some other JSON)
-        label = str(handle_path.parent.relative_to(study_root / "handles"))
+        label = str(Path(name).parent)
         for key, art in handle.artifacts.items():
             out[art.id] = (f"{label} ({key})" if len(handle.artifacts) > 1 else label, art)
     return out
@@ -101,6 +102,7 @@ class Studies:
     catalog: InMemoryCatalog = field(default_factory=InMemoryCatalog)
     current: dict[UUID, str] = field(default_factory=dict)
     stores: dict[UUID, LocalBlobStore] = field(default_factory=dict)  # study id -> store
+    running: set[UUID] = field(default_factory=set)  # workflow runs that are alive
 
     @classmethod
     def load(cls, roots: list[Path | str]) -> Studies:
@@ -116,11 +118,15 @@ class Studies:
             store = study_storage(root)
             for study_id in set(out.catalog.studies) - before:
                 out.stores[study_id] = store
+            for journal in journals(root):
+                state = journal.read()
+                if state.state == "running" and journal.alive() is not False:  # None: on another machine
+                    out.running.add(state.run_id)
             out.current |= {i: label for i, (label, _) in current_artifacts(root).items()}
         return out
 
     def browser(self) -> Browser:
-        return Browser(self.catalog, self.current)
+        return Browser(self.catalog, self.current, self.running)
 
     def result_entry(self, artifact: Artifact) -> ResultEntry | None:
         store = self.stores.get(artifact.study_id)

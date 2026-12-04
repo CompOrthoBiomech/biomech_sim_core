@@ -83,7 +83,12 @@ CREATE TABLE workflow_run (
     -- ADR-0015: why it ran, and why it is a draft ('{}' = record run; NULL = recorded
     -- before ADR-0015, treated as a draft). Only record runs' outputs may be cited.
     purpose          text CHECK (purpose IN ('production', 'verification', 'calibration', 'validation', 'exploratory')),
-    draft_reasons    text[]
+    draft_reasons    text[],
+    -- ADR-0019: how it ended, for everything the run made. records_outcome and no outcome:
+    -- still running or killed. Nothing of an aborted or unfinished run may be cited.
+    records_outcome  boolean NOT NULL DEFAULT false,
+    outcome          text CHECK (outcome IN ('completed', 'failed', 'aborted')),
+    outcome_note     text
 );
 
 CREATE TABLE activity (

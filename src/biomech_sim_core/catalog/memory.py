@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import datetime
 from uuid import UUID
 
 from ..models import (
@@ -12,6 +13,7 @@ from ..models import (
     Blob,
     Release,
     ReleaseSignature,
+    RunOutcome,
     SoftwareEnvironment,
     Study,
     Subject,
@@ -50,6 +52,9 @@ class InMemoryCatalog:
 
     def add_workflow_run(self, run: WorkflowRun) -> None:
         self.workflow_runs[run.id] = run
+
+    def end_workflow_run(self, run_id: UUID, outcome: RunOutcome, ended_at: datetime, note: str | None = None) -> None:
+        self.workflow_runs[run_id] = self.workflow_runs[run_id].ended(outcome, ended_at, note)
 
     def add_release(self, release: Release) -> None:
         """Releases cite record artifacts only (ADR-0015; raises DraftCitationError)."""

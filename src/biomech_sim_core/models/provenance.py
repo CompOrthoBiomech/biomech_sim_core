@@ -135,6 +135,9 @@ class Activity(BioSimModel):
 
 
 RunPurpose = Literal["production", "verification", "calibration", "validation", "exploratory"]
+#: "failed": a step failed and the workflow stopped by itself; steps that finished count.
+#: "aborted": it was stopped or killed; nothing it made counts (ADR-0019).
+RunOutcome = Literal["completed", "failed", "aborted"]
 
 
 class WorkflowRun(BioSimModel):
@@ -155,6 +158,18 @@ class WorkflowRun(BioSimModel):
     #: run, whose outputs may be cited (releases, credibility evidence). None: recorded
     #: before ADR-0015, treated as a draft. See `run_standing`.
     draft_reasons: list[str] | None = None
+    #: The run promised to record how it ended (ADR-0019), so no `outcome` means it is
+    #: still running or was killed. False: recorded before that, its outcome is unknown.
+    records_outcome: bool = False
+    #: How it ended; applies to every activity and artifact of the run.
+    outcome: RunOutcome | None = None
+    outcome_note: str | None = None
+
+    def ended(self, outcome: RunOutcome, ended_at: datetime, note: str | None = None) -> WorkflowRun:
+        """This run with its ending. The first recorded ending stands."""
+        if self.outcome is not None:
+            return self
+        return self.model_copy(update={"outcome": outcome, "ended_at": ended_at, "outcome_note": note})
 
 
 LEGACY_DRAFT = "recorded before draft/record runs (ADR-0015)"
@@ -162,7 +177,8 @@ LEGACY_DRAFT = "recorded before draft/record runs (ADR-0015)"
 
 def run_standing(run: WorkflowRun | None) -> tuple[Literal["record", "draft"], list[str]]:
     """("record", []) or ("draft", reasons). A run without assessed reasons (older
-    records) and work outside any workflow run are drafts."""
+    records) and work outside any workflow run are drafts; so is everything of an aborted
+    or unfinished run (ADR-0019)."""
     if run is None:
         return "draft", ["not part of a workflow run"]
     if run.draft_reasons is None:
@@ -170,4 +186,9 @@ def run_standing(run: WorkflowRun | None) -> tuple[Literal["record", "draft"], l
         if (run.workflow_version or "").endswith("-dirty"):
             reasons.append("uncommitted changes")
         return "draft", reasons
-    return ("draft", list(run.draft_reasons)) if run.draft_reasons else ("record", [])
+    reasons = list(run.draft_reasons)
+    if run.outcome == "aborted":
+        reasons.insert(0, "aborted run")
+    elif run.records_outcome and run.outcome is None:
+        reasons.insert(0, "the run has not finished")
+    return ("draft", reasons) if reasons else ("record", [])

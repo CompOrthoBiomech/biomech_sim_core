@@ -23,6 +23,7 @@ configfile: "config/config.yaml"
 
 
 CTX = WorkflowContext.from_config(config, workflow_name=config["workflow_name"], repo=Path(workflow.basedir))
+CTX.prepare()  # after an aborted run: start from the results before it (ADR-0019)
 SUBJECTS = list(config["subjects"])
 H = config.get("handles_dir", "handles")
 
@@ -39,7 +40,12 @@ onstart:
 
 
 onsuccess:
+    CTX.end_run(success=True)
     print(f"Done. Inspect provenance: uv run python -m biomech_sim_core.catalog.spool show {CTX.storage.spool_dir}")
+
+
+onerror:  # a step failed, or the run was stopped (Ctrl-C)
+    CTX.end_run(success=False)
 
 
 rule all:

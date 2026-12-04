@@ -34,6 +34,7 @@ from ..models import (
     Agent,
     Artifact,
     Blob,
+    RunOutcome,
     SoftwareEnvironment,
     Study,
     Subject,
@@ -68,6 +69,16 @@ class WorkflowRunRecord(BioSimModel):
     workflow_run: WorkflowRun
 
 
+class WorkflowRunEndRecord(BioSimModel):
+    """How a run ended (ADR-0019); covers everything the run made."""
+
+    type: Literal["workflow_run_end"] = "workflow_run_end"
+    run_id: UUID
+    outcome: RunOutcome
+    ended_at: datetime
+    note: str | None = None
+
+
 class ActivityRecord(BioSimModel):
     type: Literal["activity"] = "activity"
     activity: Activity
@@ -93,7 +104,15 @@ class TombstoneRecord(BioSimModel):
 
 
 SpoolRecord = Annotated[
-    StudyRecord | SubjectRecord | AgentRecord | EnvironmentRecord | WorkflowRunRecord | ActivityRecord | PrimaryArtifactRecord | TombstoneRecord,
+    StudyRecord
+    | SubjectRecord
+    | AgentRecord
+    | EnvironmentRecord
+    | WorkflowRunRecord
+    | WorkflowRunEndRecord
+    | ActivityRecord
+    | PrimaryArtifactRecord
+    | TombstoneRecord,
     Field(discriminator="type"),
 ]
 
@@ -136,6 +155,9 @@ class SpoolCatalog:
     def add_workflow_run(self, run: WorkflowRun) -> None:
         self._write(WorkflowRunRecord(workflow_run=run))
 
+    def end_workflow_run(self, run_id: UUID, outcome: RunOutcome, ended_at: datetime, note: str | None = None) -> None:
+        self._write(WorkflowRunEndRecord(run_id=run_id, outcome=outcome, ended_at=ended_at, note=note))
+
     def record_activity(self, activity: Activity, blobs: Iterable[Blob], outputs: Iterable[Artifact]) -> None:
         self._write(ActivityRecord(activity=activity, blobs=list(blobs), outputs=list(outputs)))
 
@@ -164,6 +186,8 @@ def _apply(rec: SpoolRecord, catalog: Catalog) -> None:
             catalog.upsert_environment(rec.environment)
         case WorkflowRunRecord():
             catalog.add_workflow_run(rec.workflow_run)
+        case WorkflowRunEndRecord():
+            catalog.end_workflow_run(rec.run_id, rec.outcome, rec.ended_at, rec.note)
         case ActivityRecord():
             catalog.record_activity(rec.activity, rec.blobs, rec.outputs)
         case PrimaryArtifactRecord():

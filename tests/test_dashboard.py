@@ -233,3 +233,37 @@ def test_convergence_rows_by_region_keep_a_regions_tails_together():
         ("medial_meniscus", "min_p1"),
         ("medial_meniscus", "min_p5"),
     ]
+
+
+def test_preview_of_a_signed_array_hides_low_values(tmp_path):
+    pytest.importorskip("trame")
+    from biomech_sim_core.dashboard.preview import PreviewPanel
+    from biomech_sim_core.dashboard.viewer import make_server
+    from biomech_sim_core.io.transfer import add_array, block, write_blocks
+    from biomech_sim_core.models import Artifact, FileFormat, MeshMeta
+
+    quads = np.array([[i, i + 1, i + 7, i + 6] for i in range(5)])
+    points = np.array([[x, y, 0.0] for y in (0.0, 1.0) for x in range(6)])
+    blocks = {name: block(points, quads) for name in ("a", "b")}
+    add_array(blocks["a"], "rel_diff", np.array([-0.4, -0.1, np.nan, 0.1, 0.2]))
+    path = tmp_path / "maps.vtkhdf"
+    write_blocks(path, blocks)
+    art = Artifact(
+        study_id=UUID(int=1),
+        name="maps",
+        digest="sha256:" + "0" * 64,
+        size_bytes=1,
+        format=FileFormat.VTKHDF,
+        metadata=MeshMeta(n_points=12, n_cells=10, cell_types=["quad4"]),
+    )
+    panel = PreviewPanel(make_server("test_preview"))
+    panel.load(path, art)
+    panel.focus("a", "cell:rel_diff", label="where")
+    assert panel.get("visible") == ["a"] and panel.get("can_hide") and panel.get("focus") == "where"
+    panel._set(robust=False, hide_below=50)
+    panel.update()
+    assert panel.lut.GetTableRange() == pytest.approx((-0.4, 0.4))  # centred on zero
+    assert panel.surfaces["a"].GetInput().GetNumberOfCells() == 2  # |v| >= 0.2, not the NaN
+    assert panel.outlines["a"].GetVisibility() and not panel.outlines["b"].GetVisibility()
+    panel.load(None)
+    assert not panel.actors and panel.get("focus") == ""

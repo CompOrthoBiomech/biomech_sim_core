@@ -210,3 +210,41 @@ def test_find_results_lists_hdf5_results_in_the_blob_store(tmp_path, result_path
     [entry] = find_results(study)
     with entry.open() as f:
         assert entry.label == "s1" and f.read() == result_path.read_bytes() and entry.converged
+
+
+def test_spr_variables_are_nodal_per_domain_in_first_use_order(result_path):
+    from biomech_sim_core.dashboard.result_panel import is_nodal
+
+    assert is_nodal("SPR Lagrange strain") and is_nodal("SPR-P1 stress") and not is_nodal("stress")
+    order = [0, 1, 4, 3, 6, 7, 10, 9, 2, 5, 8, 11]  # as the two hexes first use their nodes
+    with h5py.File(result_path, "a") as f:
+        x = np.asarray(f["meshes/0/nodes"])["x"][order]
+        for i, t in enumerate((1.0, 2.0)):
+            f[f"states/{i}/element_data/SPR stress/block"] = np.column_stack([t * x, *np.zeros((5, 12))])
+    with FebioResult(result_path) as r:
+        assert r.domains["block"].nodes.tolist() == order
+        data = r.domain_node_data(1, "SPR stress", baseline=0)
+        assert set(data) == {"block"}
+        np.testing.assert_allclose(data["block"][:12, 0], r.points[:12, 0])  # (2 - 1) x at every node; 0 elsewhere
+        assert not data["block"][12:].any()
+        with pytest.raises(ValueError, match="domain_node_data"):
+            r.element_data(1, "SPR stress", "xx")
+        scene = FebioScene(r)
+        [variable] = [v for v in r.variables() if v.name == "SPR stress"]
+        shown = scene.color_by(1, variable, "xx")
+        assert set(shown) == {"domain:block"} and shown["domain:block"].max() == pytest.approx(4.0)
+        assert scene.domains["block"].GetPointData().HasArray(scene.ARRAY) and not scene.domains["block"].GetCellData().HasArray(scene.ARRAY)
+
+
+def test_nodal_stress_is_averaged_at_the_nodes_of_a_domain(result_path):
+    with h5py.File(result_path, "a") as f:
+        for i, t in enumerate((1.0, 2.0)):
+            v = np.zeros((16, 6))  # two hexes x 8 nodes
+            v[:8, 0], v[8:, 0] = t, 3 * t
+            f[f"states/{i}/element_data/nodal stress/block"] = v
+    with FebioResult(result_path) as r:
+        xx = r.domain_node_data(1, "nodal stress")["block"][:, 0]
+        x = r.points[:12, 0]
+        np.testing.assert_allclose(xx[:12], np.select([x == 0, x == 1], [2.0, 4.0], 6.0))  # shared nodes: the mean
+        with pytest.raises(ValueError, match="expected 16"):
+            r.domains["block"].to_nodes("nodal stress", np.zeros((2, 6)), len(r.points))

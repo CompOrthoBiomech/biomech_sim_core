@@ -8,7 +8,15 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 #: Files the template owns verbatim: a study gets them, and `copier update` changes them.
-SHARED = ["Snakefile", "profiles/kamiak/config.yaml", "config/kamiak.yaml", ".gitignore", "steps/__init__.py"]
+SHARED = [
+    "Snakefile",
+    "profiles/kamiak/config.yaml",
+    "config/kamiak.yaml",
+    "profiles/remote/config.yaml",
+    "config/remote.yaml",
+    ".gitignore",
+    "steps/__init__.py",
+]
 
 
 @pytest.mark.parametrize("workflow", ["knee_fe", "knee_contact"])
@@ -40,7 +48,7 @@ def render(tmp_path: Path, **answers) -> Path:
 
 
 @pytest.mark.filterwarnings("ignore::Warning")  # copier: dirty template, local checkout
-@pytest.mark.parametrize(("soft", "bone"), [("hex8", "tri3"), ("tet10", "tet4")])
+@pytest.mark.parametrize(("soft", "bone"), [("hex8", "tri3"), ("tet10", "tet4"), ("tet4", "tri3")])
 def test_generated_mesh_convergence_config_is_valid(tmp_path, soft, bone):
     import yaml
 
@@ -53,7 +61,12 @@ def test_generated_mesh_convergence_config_is_valid(tmp_path, soft, bone):
     assert any(m.statistic == "rms" and m.assess for m in p.metrics) and not any(m.statistic != "rms" and m.assess for m in p.metrics)
     assert (p.horn_exclusion is not None) == (soft == "hex8")  # horn arc length needs hex menisci
     mesh = yaml.safe_load((study / "config/config.yaml").read_text())["kneemesh"]["mesh"]
-    size = "max_size" if soft == "tet10" else "element_size"
+    tensors = {m.variable for m in p.metrics if m.assess and m.location == "element"}
+    assert tensors == {"nodal stress", "nodal strain"}
+    assert tensors <= set(yaml.safe_load((study / "config/config.yaml").read_text())["febio"]["model"]["plot_variables"]) & set(p.thresholds)
+    gs = yaml.safe_load((study / "config/config.yaml").read_text())["febio"]["model"]["grood_suntay"]
+    assert p.replay == {"femur": ["x", "y"]} and gs["free_translations"] == ["e1", "e2"] and p.gamma is not None
+    size = "max_size" if soft.startswith("tet") else "element_size"
     sizes = [deep_merge(mesh, lv)["femoral_cartilage"].get(size) for lv in p.levels.values()]
     assert sizes == [1.4, 1.0, 0.7]  # the production level is the production mesh
     assert (study / "workflows/mesh_convergence.smk").read_text() == (ROOT / "workflows/knee_contact/workflows/mesh_convergence.smk").read_text()

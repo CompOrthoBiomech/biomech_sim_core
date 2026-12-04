@@ -19,6 +19,11 @@ Interpolation:
   No smoothing, but a converged field still differs by about one coarse element's
   gradient.
 
+Data already at the source's nodes (FEBio's nodal and SPR variables, `location="point"`) are
+interpolated with the shape functions directly. Averaging centroid values to the nodes
+smooths the field and, at a free surface, gives the node a value from about half an
+element inside.
+
 Tensors are interpolated component by component; measures (principal, effective) are
 taken afterwards.
 
@@ -32,7 +37,9 @@ reported as unmapped.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
@@ -98,18 +105,29 @@ def centres_and_sizes(dataset: vtk.vtkDataSet) -> tuple[np.ndarray, np.ndarray]:
     return ns.vtk_to_numpy(centres.GetOutput().GetPoints().GetData()).astype(float), np.abs(size).astype(float)
 
 
-def probe(source: vtk.vtkDataSet, data: np.ndarray, targets: np.ndarray, interpolation: Interpolation = "point", snap: float = 0.5) -> Probed:
-    """Per-cell `data` (n_cells, k) or (n_cells,) of `source` at `targets` (n, 3)."""
+def probe(
+    source: vtk.vtkDataSet,
+    data: np.ndarray,
+    targets: np.ndarray,
+    interpolation: Interpolation = "point",
+    snap: float = 0.5,
+    location: Literal["cell", "point"] = "cell",
+) -> Probed:
+    """`data` (n, k) or (n,) of `source` at `targets` (n_targets, 3): one value per cell,
+    or per point of `source` with `location="point"` (then `interpolation` must be
+    "point")."""
+    if location == "point" and interpolation != "point":
+        raise ValueError("point data are interpolated with the shape functions (interpolation='point')")
     import vtk
     from vtkmodules.util import numpy_support as ns
 
-    d = np.asarray(data, dtype=float).reshape(source.GetNumberOfCells(), -1)
+    d = np.asarray(data, dtype=float).reshape(source.GetNumberOfCells() if location == "cell" else source.GetNumberOfPoints(), -1)
     src = source.NewInstance()
     src.ShallowCopy(source)
     arr = ns.numpy_to_vtk(np.ascontiguousarray(d), deep=True)
     arr.SetName(_ARRAY)
-    src.GetCellData().AddArray(arr)
-    if interpolation == "point":
+    (src.GetCellData() if location == "cell" else src.GetPointData()).AddArray(arr)
+    if location == "cell" and interpolation == "point":
         c2p = vtk.vtkCellDataToPointData()
         c2p.SetInputData(src)
         c2p.PassCellDataOff()
@@ -164,3 +182,64 @@ def probe(source: vtk.vtkDataSet, data: np.ndarray, targets: np.ndarray, interpo
             max_snap = max(max_snap, dist)
     values[~mapped] = np.nan
     return Probed(values, mapped, snapped, max_snap)
+
+
+def add_array(dataset: vtk.vtkDataSet, name: str, values: np.ndarray, location: Literal["cell", "point"] = "cell") -> None:
+    """Attach `values` (n,) or (n, k) as a float32 array."""
+    from vtkmodules.util import numpy_support as ns
+
+    arr = ns.numpy_to_vtk(np.ascontiguousarray(values, dtype=np.float32), deep=True)
+    arr.SetName(name)
+    (dataset.GetCellData() if location == "cell" else dataset.GetPointData()).AddArray(arr)
+
+
+def gradient_norm(dataset: vtk.vtkDataSet, values: np.ndarray) -> np.ndarray:
+    """(n_cells,) magnitude of the gradient of a per-cell scalar (per length unit; within
+    the surface for facets): a least-squares plane through each cell's value and those of
+    the cells around it, weighted by the points they share. Exact for a linear field at
+    free surfaces too, where averaging to the points first would halve it."""
+    import vtk
+    from vtkmodules.util import numpy_support as ns
+
+    solid = isinstance(dataset, vtk.vtkUnstructuredGrid)
+    source: Any = dataset  # vtkUnstructuredGrid or vtkPolyData
+    cells = source.GetCells() if solid else source.GetPolys()
+    conn = ns.vtk_to_numpy(cells.GetConnectivityArray()).reshape(dataset.GetNumberOfCells(), -1)
+    n_points = dataset.GetNumberOfPoints()
+
+    def around(q: np.ndarray) -> np.ndarray:
+        """Sum of a per-cell quantity over the cells sharing points with each cell."""
+        at_points = np.bincount(conn.ravel(), weights=np.repeat(q, conn.shape[1]), minlength=n_points)
+        return at_points[conn].sum(axis=1)
+
+    centres, _ = centres_and_sizes(dataset)
+    centres = centres - centres.mean(axis=0)
+    v = np.asarray(values, dtype=float)
+    v = v - v.mean()
+    n = around(np.ones(len(v)))
+    x = np.column_stack([around(c) for c in centres.T]) / n[:, None]
+    f = around(v) / n
+    xx = np.stack([np.stack([around(a * b) for b in centres.T], -1) for a in centres.T], -2) / n[:, None, None] - x[:, :, None] * x[:, None, :]
+    xf = np.column_stack([around(c * v) for c in centres.T]) / n[:, None] - x * f[:, None]
+    w, axes = np.linalg.eigh(xx)  # ascending
+    along = np.einsum("nij,ni->nj", axes, xf)
+    keep = w > 1e-6 * w[:, -1:]
+    if not solid:
+        keep[:, 0] = False  # the surface normal
+    return np.linalg.norm(np.divide(along, w, out=np.zeros_like(along), where=keep), axis=1)
+
+
+def write_blocks(path: Path, blocks: Mapping[str, vtk.vtkDataSet]) -> None:
+    """Named blocks -> one multi-block VTKHDF file (ParaView; `dashboard.preview`)."""
+    import vtk
+
+    multi = vtk.vtkMultiBlockDataSet()
+    for i, (name, dataset) in enumerate(blocks.items()):
+        multi.SetBlock(i, dataset)
+        multi.GetMetaData(i).Set(vtk.vtkCompositeDataSet.NAME(), name)
+    writer = vtk.vtkHDFWriter()
+    writer.SetInputData(multi)
+    writer.SetFileName(str(path))
+    writer.SetCompressionLevel(4)
+    if not writer.Write():
+        raise OSError(f"could not write {path}")

@@ -1,0 +1,13 @@
+# Solve on a remote Windows machine over SSH; everything else runs here (ADR-0018).
+#   uv run snakemake --profile profiles/remote
+# The machine is `remote_febio.host` in config/remote.yaml. Keep this process running (and
+# the computer awake) until it ends; a dropped connection is fine. Ctrl-C stops the solves.
+cores: 24                 # the remote machine's cores; kneemesh etc. use them here
+printshellcmds: true
+rerun-incomplete: true
+configfile:
+  - config/config.yaml
+  - config/remote.yaml
+
+set-threads:
+  run_febio: 12           # per solve, so two at a time

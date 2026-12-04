@@ -10,7 +10,7 @@
 - Reviewing pyfebio `xplt.py` (2026-11-18):
   - surface data **is** kept: `states/<n>/surface_data/<var>/<surface>`;
   - object sections (rigid bodies, connectors: point/line objects) are parsed
-    but **not written** to HDF5;
+    but **not written** to HDF5 (*written since pyfebio 0.3.2*);
   - state-level object data appears to have no entry in its variable lookup
     (`var_lut`), so files containing it may fail to convert. Needs a test with a
     rigid-body model (e.g. `three_cylinder_joint`);

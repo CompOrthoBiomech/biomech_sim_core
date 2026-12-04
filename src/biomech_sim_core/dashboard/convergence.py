@@ -1,6 +1,7 @@
 """Mesh-convergence panel (ADR-0012, ADR-0014): the verdict, the levels and the QoI
 table of a `mesh_convergence` activity; clicking a QoI opens the production level's
-result in the 3-D panel, showing that QoI's field, region, time and baseline.
+result in the 3-D panel, showing that QoI's field, region, time and baseline. An rms
+QoI's map button shows where it differs from the next finer level, on the finest mesh.
 
 `load_convergence` reads the activity's two outputs (summary JSON, long Parquet table)
 into a `Convergence`; the UI is built by `ConvergencePanel`.
@@ -36,6 +37,14 @@ class Convergence:
     rows: list[dict[str, Any]]  # one per (metric, region, time point), see `qoi_rows`
     levels: list[str]  # coarse to fine
     subject: str | None
+    differences: Artifact | None = None  # the difference maps (VTKHDF), if written
+
+    @property
+    def finer_level(self) -> str | None:
+        """The level the production level is judged against."""
+        production = self.summary.get("production_level")
+        i = self.levels.index(production) + 1 if production in self.levels else len(self.levels)
+        return self.levels[i] if i < len(self.levels) else None
 
 
 def is_convergence(artifact: Artifact, sibling_names: set[str]) -> bool:
@@ -53,7 +62,13 @@ def load_convergence(outputs: list[Artifact], store: LocalBlobStore) -> Converge
     df = pl.read_parquet(store.local_path(table_art.digest))
     levels = [r["level"] for r in sorted(summary["levels"], key=lambda r: r["level_index"])]
     subject = df["subject"][0] if "subject" in df.columns and len(df) else None
-    return Convergence(summary, qoi_rows(df, levels, summary.get("production_level")), levels, subject)
+    differences = next((a for a in outputs if a.name == "mesh_convergence_differences" and store.exists(a.digest)), None)
+    return Convergence(summary, qoi_rows(df, levels, summary.get("production_level")), levels, subject, differences)
+
+
+def _tolerance(value: float | None) -> str:
+    """e.g. 5%, 7.5%; "" for tables written before the column existed."""
+    return "" if value is None else f"{100 * value:g}%"
 
 
 def qoi_rows(df: Any, levels: list[str], production: str | None) -> list[dict[str, Any]]:
@@ -85,6 +100,8 @@ def qoi_rows(df: Any, levels: list[str], production: str | None) -> list[dict[st
                 "values": [_fmt(by_level.get(lv, {}).get("value")) for lv in levels],
                 "change": change,
                 "change_label": "" if change is None or (isinstance(change, float) and math.isnan(change)) else f"{100 * change:.1f}%",
+                "tolerance_label": _tolerance(first.get("tolerance")) if assessed else "",
+                "gamma_label": _percent(prod.get("gamma_pass_to_finer")),
                 "status": status,
                 "assessed": assessed,
             }
@@ -116,17 +133,36 @@ def sort_rows(rows: list[dict[str, Any]], by: str) -> list[dict[str, Any]]:
     return sorted(rows, key=lambda r: (r["region"], r["variable"], r["measure"], _tail_rank(r["metric"])))
 
 
+def _percent(v: Any) -> str:
+    return "" if v is None or (isinstance(v, float) and math.isnan(v)) else f"{100 * v:.1f}%"
+
+
 def _fmt(v: Any) -> str:
     return "" if v is None or (isinstance(v, float) and math.isnan(v)) else f"{v:.4g}"
 
 
 class ConvergencePanel:
-    """Verdict, levels and QoIs; `on_open(row)` is called when a QoI is clicked."""
+    """Verdict, levels and QoIs; `on_open(row)` is called when a QoI is clicked,
+    `on_difference(row)` when its difference-map button is."""
 
-    def __init__(self, server: Any, on_open: Callable[[dict[str, Any]], None], prefix: str = "cv_") -> None:
-        self.state, self.p, self.on_open = server.state, prefix, on_open
+    def __init__(
+        self, server: Any, on_open: Callable[[dict[str, Any]], None], on_difference: Callable[[dict[str, Any]], None], prefix: str = "cv_"
+    ) -> None:
+        self.state, self.p, self.on_open, self.on_difference = server.state, prefix, on_open, on_difference
+        server.trigger(self.k("difference"))(self.open_difference)
         self.data: Convergence | None = None
-        self._set(loaded=False, verdict={}, levels=[], level_names=[], rows=[], failing_only=False, assessed_only=True, n_rows=0, sort="region")
+        self._set(
+            loaded=False,
+            verdict={},
+            levels=[],
+            level_names=[],
+            rows=[],
+            has_maps=False,
+            failing_only=False,
+            assessed_only=True,
+            n_rows=0,
+            sort="region",
+        )
         self.state.change(self.k("failing_only"), self.k("assessed_only"), self.k("sort"))(lambda **_: self._filter())
 
     def k(self, name: str) -> str:
@@ -151,7 +187,7 @@ class ConvergencePanel:
                 "label": label,
                 "reason": s.get("reason") or "",
                 "production": production,
-                "tolerance": f"{100 * s.get('tolerance', 0):.0f}%",
+                "tolerance": _tolerance(s.get("tolerance", 0)) + (" (some QoIs have their own)" if s.get("metric_tolerances") else ""),
                 "subject": data.subject or "",
             },
             levels=[
@@ -165,6 +201,7 @@ class ConvergencePanel:
                 for r in sorted(s["levels"], key=lambda r: r["level_index"])
             ],
             level_names=data.levels,
+            has_maps=data.differences is not None and data.finer_level is not None,
         )
         self._filter()
 
@@ -180,7 +217,15 @@ class ConvergencePanel:
 
     def open(self, row_id: int) -> None:
         if self.data is not None:
-            self.on_open(self.data.rows[row_id] if self.data.rows[row_id]["id"] == row_id else next(r for r in self.data.rows if r["id"] == row_id))
+            self.on_open(self._row(row_id))
+
+    def open_difference(self, row_id: int) -> None:
+        if self.data is not None:
+            self.on_difference(self._row(row_id))
+
+    def _row(self, row_id: int) -> dict[str, Any]:
+        assert self.data is not None
+        return next(r for r in self.data.rows if r["id"] == row_id)
 
     def summary(self) -> None:
         """Verdict and levels (for a side column)."""
@@ -208,6 +253,11 @@ class ConvergencePanel:
                 "Click a QoI to see its field on the production mesh: the QoI's time, baseline and region.",
                 classes="text-caption text-medium-emphasis mt-3",
             )
+            html.Div(
+                "The map button of an rms QoI shows where the production level differs from the next finer one, on the finest mesh.",
+                v_if=k("has_maps"),
+                classes="text-caption text-medium-emphasis mt-1",
+            )
 
     def table(self) -> None:
         """The QoI table (for the main area)."""
@@ -222,17 +272,32 @@ class ConvergencePanel:
                     v3.VBtn("By change", value="change", size="small")
             with v3.VTable(density="compact", hover=True):
                 with html.Thead(), html.Tr():
-                    for h in ("", "QoI", "region", "t"):
+                    html.Th("")
+                    html.Th("", v_if=k("has_maps"))
+                    for h in ("QoI", "region", "t"):
                         html.Th(h)
                     html.Th("{{ name }}", v_for=f"name in {k('level_names')}", key="name", classes="text-right")
                     html.Th("change at production", classes="text-right")
+                    html.Th("limit", classes="text-right", title="The QoI's tolerance: the study's, or its own")
+                    html.Th("gamma pass", classes="text-right", title="Volume fraction within the value tolerance or a small shift (gamma <= 1)")
                 with html.Tbody(), html.Tr(v_for=f"r in {k('rows')}", key="r.id", click=(self.open, "[r.id]"), style="cursor: pointer"):
                     with html.Td():
                         v3.VIcon("mdi-close-circle", v_if="r.status == 'fail'", color="#d03b3b", size="small")
                         v3.VIcon("mdi-check-circle", v_if="r.status == 'pass'", color="#0ca30c", size="small")
                         v3.VIcon("mdi-information-outline", v_if="r.status == 'info'", size="small", title="reported, not assessed")
+                    with html.Td(v_if=k("has_maps")):
+                        v3.VBtn(
+                            icon="mdi-map-search-outline",
+                            v_if="r.metric.startsWith('rms_')",
+                            size="x-small",
+                            variant="text",
+                            title="Where it differs from the next finer level",
+                            raw_attrs=[f"@click.stop=\"trigger('{k('difference')}', [r.id])\""],  # not the row's click
+                        )
                     html.Td("{{ r.metric }}", classes="text-no-wrap")
                     html.Td("{{ r.region }}")
                     html.Td("{{ r.time_point }}")
                     html.Td("{{ v }}", v_for="(v, i) in r.values", key="i", classes="text-right")
                     html.Td("{{ r.change_label }}{{ r.status == 'fail' ? ' ✗' : '' }}", classes="text-right text-no-wrap")
+                    html.Td("{{ r.tolerance_label }}", classes="text-right")
+                    html.Td("{{ r.gamma_label }}", classes="text-right")

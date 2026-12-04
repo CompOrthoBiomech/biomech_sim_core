@@ -63,11 +63,13 @@ kneemesh:
     # on the overclosure-free B-reps: at 0.1 neighbouring meshes overlapped by up to
     # 0.13 mm, at 0.01 by 0.02 mm (< contact gaptol), with almost the same quality.
     # Sizes are the h0_7 level of the mesh convergence study (config/mesh_convergence.yaml):
-    # it changed <= 3.2% against the next finer level (h0_5); the earlier 1.0 mm mesh (h1_0)
-    # changed up to 9.6%. Soft tissue 0.7 mm; the rigid tri3 bone shells 1.4 mm.
-    # (Those are percentile tails. By the pointwise RMS field change, the default since
-    # 2026-12-01 (ADR-0017), h0_7 changes <= 4.2% except meniscal compression, 5.9-6.5%.)
-    meniscus: {transverse_size: 0.7, circumferential_size: 0.7, optimize: true, surface_deviation: 0.01}
+    # cartilage 0.7 mm, the rigid tri3 bone shells 1.4 mm, and the menisci one step finer,
+    # 0.5 mm (since 2026-12-01). Compare element counts, not nominal sizes, across kneemesh
+    # versions: 0.2.5 meshes the menisci with far fewer elements (51,852 at 0.5 mm; 26,372
+    # at 0.6 mm) than 0.2.4 did (45,475 at 0.7 mm). Meniscal compressive stress changed
+    # 5.8-5.9% at 0.7 mm (0.2.4) and 8.5% at 0.6 mm (0.2.5) against the next finer level
+    # (the RMS criterion, ADR-0017); cartilage and contact pressure stayed <= 3.7%.
+    meniscus: {transverse_size: 0.5, circumferential_size: 0.5, optimize: true, surface_deviation: 0.01}
     # quad_algorithm: frontal_delaunay is deterministic (bit-identical meshes on re-runs).
     # quasi_structured aligns quads with the knee's typical motion directions but is
     # NOT reproducible: gmsh's algorithm moves nodes run to run (along the surface by up
@@ -96,15 +98,21 @@ febio:
     #                              meshes and contact pairs). The deviatoric/volumetric split
     #                              is less prone to hex8 volumetric locking near v = 0.5.
     material_model: uncoupled-Mooney-Rivlin
+    # 2026-12-02: cartilage E 15 -> 10 and meniscal ground substance E 20 -> 5 MPa (the high
+    # end of reported instantaneous moduli, 0.5-6 MPa; the low ones are from slower tests).
+    # v stays 0.49: 0.47 was tried against volumetric locking and did not change the mesh
+    # convergence (7.8 -> 7.9%); 0.49 is closer to the nearly incompressible fast response.
     materials:
-      femoral_cartilage: {E: 15.0, v: 0.49}
-      lateral_tibial_cartilage: {E: 15.0, v: 0.49}
-      medial_tibial_cartilage: {E: 15.0, v: 0.49}
+      femoral_cartilage: {E: 10.0, v: 0.49}
+      lateral_tibial_cartilage: {E: 10.0, v: 0.49}
+      medial_tibial_cartilage: {E: 10.0, v: 0.49}
       # Menisci: transversely isotropic. E, v of the ground substance; `fibers` adds
       # tension-only circumferential fibers (fiber-pow-linear-uncoupled: linear modulus
       # E (MPa) beyond the toe region, which ends at stretch lam0 with power beta >= 2).
-      lateral_meniscus: {E: 40.0, v: 0.49, fibers: {E: 100.0, beta: 2.0, lam0: 1.01}}
-      medial_meniscus: {E: 40.0, v: 0.49, fibers: {E: 100.0, beta: 2.0, lam0: 1.01}}
+      # 2026-12-01: E 40 -> 20, fibers 100 -> 120 (meniscal strains were too low); the
+      # mesh convergence numbers quoted before then (ADR-0012, ADR-0017) used 40 / 100.
+      lateral_meniscus: {E: 5.0, v: 0.49, fibers: {E: 120.0, beta: 2.0, lam0: 1.01}}
+      medial_meniscus: {E: 5.0, v: 0.49, fibers: {E: 120.0, beta: 2.0, lam0: 1.01}}
     # Grood & Suntay joint coordinate system in the image (LPS) frame, from pyfebio's
     # examples/openknee_elastic.py (Open Knee(s) model 003, same geometry; e1/e2 for a
     # left knee). Chain of cylindrical joints: tibia -e3- tibiaGhost -e2- femurGhost
@@ -153,8 +161,14 @@ febio:
     # Bone "surface" is the whole rigid tri3 shell (wound outward).
     contact:
       # Augmented Lagrangian on the gap only: augment until the largest gap is <= gaptol
-      # (mm); tolerance: 0 disables the relative (Lagrange multiplier norm) test.
-      settings: {laugon: AUGLAG, penalty: 10.0, gaptol: 0.05, tolerance: 0, two_pass: 1, search_radius: 2.0, symmetric_stiffness: 0, fric_coeff: 0.0}
+      # (mm); tolerance: 0 disables the relative (Lagrange multiplier norm) test. 0.1 mm
+      # since 2026-12-01: at 0.05 with smooth_aug most of the solve was augmentations.
+      # smooth_aug: 1 = update the Lagrange multipliers from the element stress projected
+      # onto the contact face instead of the gap alone, so the contact pressure is as
+      # smooth as the stress below it (fewer hot spots). A flag, not a count (FEBio
+      # manual, contact footnote 7); hex8, tet4 and tet10 only, not hex20/hex27.
+      # maxaug: at most 10 augmentations per step (FEBio's default, written out).
+      settings: {laugon: AUGLAG, penalty: 10.0, gaptol: 0.1, tolerance: 0, two_pass: 1, search_radius: 2.0, symmetric_stiffness: 0, fric_coeff: 0.0, smooth_aug: 1, maxaug: 10}
       # Defined once at model level, active in every step, and plotted in every step
       # (FEBio plots a step-level interface's contact data only in the first step
       # defining it). Step-level `pairs` (compress and load only) are needed only with
@@ -193,8 +207,13 @@ febio:
     # plot_level (steps without their own): PLOT_MUST_POINTS writes only the must points;
     # PLOT_MAJOR_ITRS writes every converged step. To debug a run that fails before the
     # load step, remove the PLOT_NEVERs above and use PLOT_MAJOR_ITRS.
-    solver: {qn_method: full-Newton, plot_level: PLOT_MAJOR_ITRS, max_retries: 10}
-    plot_variables: [displacement, stress, Lagrange strain, contact pressure, contact gap, rigid force]
+    # max_refs: stiffness reformations allowed per time step (FEBio's default is 15). Full Newton
+    # reforms at every iteration, so it needs more than quasi-Newton: with 15, steps that were
+    # still converging steadily were cut off near full load (2026-12-03; 22 needed at h0_7, about 35 at h0_5).
+    solver: {qn_method: full-Newton, plot_level: PLOT_MAJOR_ITRS, max_refs: 50, max_retries: 10}
+    # nodal stress / strain (Green-Lagrange): extrapolated from the integration points to
+    # each element's nodes, for mesh convergence. 8 values per hex8, so larger files.
+    plot_variables: [displacement, stress, Lagrange strain, nodal stress, nodal strain, contact pressure, contact gap, rigid force]
 
 qoi:
   table: knee_contact_qois        # Delta table under storage.delta_root

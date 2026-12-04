@@ -23,6 +23,8 @@ Read before designing anything: `docs/requirements.md`, `docs/architecture.md`,
 - Infrastructure: WSU Kamiak HPC (Slurm, no DB hosting) and CougShare (campus SMB share); no cloud
   budget. Postgres host TBD (WSU ITS VM preferred; see ADR-0008).
   Compute nodes may lack DB access -> `catalog/spool.py` (ADR-0008).
+- Remote Windows compute machine (`win-compute`, over SSH); details: @~/.claude/context/win-compute.md
+  Studies solve FEBio there with `--profile profiles/remote` (`biomech_sim_core.remote`, ADR-0018).
 - Past pain with DVC: unbounded remote growth (scary GC) and git/.dvc pointer
   files drifting out of sync. Designs must not depend on humans remembering to
   run sync commands. See ADR-0003.
@@ -86,3 +88,6 @@ Read before designing anything: `docs/requirements.md`, `docs/architecture.md`,
 - Runs are *draft* (dirty tree, local core install, exploratory) or *record*; only
   record artifacts may be released/cited (ADR-0015). Try-outs:
   `--config provenance='{purpose: exploratory}'`.
+- Runs end as completed, failed or aborted. After an aborted run the next one starts from
+  the results before it; to continue from its finished steps instead (draft only):
+  `--config provenance='{resume_aborted: true}'` (ADR-0019).

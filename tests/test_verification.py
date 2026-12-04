@@ -14,7 +14,7 @@ from pydantic import ValidationError
 from biomech_sim_core.catalog import InMemoryCatalog
 from biomech_sim_core.catalog.spool import ingest_spool
 from biomech_sim_core.knee.meniscus import near_horns
-from biomech_sim_core.models import FileFormat, GenericMeta, MeshMeta, SimulationResultMeta, SolverRef, UnitSystem
+from biomech_sim_core.models import CoordinateFrame, FileFormat, GenericMeta, MeshMeta, SimulationResultMeta, SolverRef, UnitSystem
 from biomech_sim_core.steps.verification import (
     FieldMetric,
     MeshConvergenceParams,
@@ -63,18 +63,9 @@ def ctx(tmp_path, monkeypatch) -> WorkflowContext:
 
 
 def make_level(ctx, tmp_path: Path, level: str, n_cells: int, stress: tuple[float, float], strain: tuple[float, float], converged: bool = True):
-    """Mesh + HDF5-result handles for one level: femoral_cartilage (deformable, `n_cells`
+    """HDF5-result handle for one level: femoral_cartilage (deformable, `n_cells`
     elements in the result) and femur (rigid, 7 elements, zero)."""
-    sid = ctx.subject_id("s1")
-    with ctx.tracker().activity("mesh", "meshing", subject_id=sid) as act:
-        arts = {}
-        for s, n in (("femoral_cartilage", n_cells), ("femur", 7)):
-            (act.workdir / f"{s}.vtu").write_bytes(f"{level}{s}".encode())
-            meta = MeshMeta(n_points=1, n_cells=n, cell_types=["hex8"])
-            arts[s] = act.produce(act.workdir / f"{s}.vtu", name=f"{s}_mesh", format=FileFormat.VTU, metadata=meta)
-    mesh_h = tmp_path / "handles" / level / "mesh.json"
-    ArtifactHandle(activity_id=act.id, artifacts=arts).write(mesh_h)
-
+    tmp_path.mkdir(exist_ok=True)
     h5 = tmp_path / f"{level}.hdf5"
     with h5py.File(h5, "w") as f:
         for state, t, frac in (("0", 0.5, 0.5), ("1", 1.0, 1.0)):
@@ -83,12 +74,15 @@ def make_level(ctx, tmp_path: Path, level: str, n_cells: int, stress: tuple[floa
             for var, (p1, p3) in (("stress", stress), ("Lagrange strain", strain)):
                 g[f"element_data/{var}/femoral_cartilage"] = tensors(frac * p1, frac * p3, n=n_cells)
                 g[f"element_data/{var}/femur"] = np.zeros((7, 6))
-    return mesh_h, result_handle(ctx, tmp_path, level, h5, converged)
+    return result_handle(ctx, tmp_path, level, h5, converged)
+
+
+FRAME = CoordinateFrame(name="scan 2", convention="RAS")
 
 
 def result_handle(ctx, tmp_path: Path, level: str, h5: Path, converged: bool = True) -> Path:
     with ctx.tracker().activity("convert", "conversion", subject_id=ctx.subject_id("s1")) as act:
-        meta = SimulationResultMeta(solver=SolverRef(name="febio", version="4.13.0"), converged=converged)
+        meta = SimulationResultMeta(solver=SolverRef(name="febio", version="4.13.0"), converged=converged, frame=FRAME)
         art = act.produce(h5, name="febio_result_hdf5", format=FileFormat.HDF5, metadata=meta)
     hdf5_h = tmp_path / "handles" / level / "hdf5.json"
     ArtifactHandle(activity_id=act.id, artifacts={"hdf5": art}).write(hdf5_h)
@@ -98,7 +92,7 @@ def result_handle(ctx, tmp_path: Path, level: str, h5: Path, converged: bool = T
 def run(ctx, tmp_path, levels: dict[str, tuple], params: dict) -> tuple[pl.DataFrame, dict, ArtifactHandle]:
     handles = [make_level(ctx, tmp_path, name, *spec) for name, spec in levels.items()]
     out = tmp_path / "handles" / "mesh_convergence.json"
-    mesh_convergence(ctx, "s1", [m for m, _ in handles], [h for _, h in handles], params, out)
+    mesh_convergence(ctx, "s1", handles, params, out)
     handle = ArtifactHandle.read(out)
     with ctx.tracker().activity("read", "analysis") as act:
         df = pl.read_parquet(act.use(handle.one("table"), role="table"))
@@ -119,9 +113,9 @@ def test_default_metrics_assess_the_rms_change_of_principal_stress_and_strain():
     p = MeshConvergenceParams.model_validate({"levels": LEVELS})
     names = {m.name: m.assess for m in p.metrics}
     assert len(names) == 16
-    for var in ("stress", "Lagrange_strain"):
+    for var, nodal in (("stress", "nodal_stress"), ("Lagrange_strain", "nodal_strain")):
         for tail, principal in (("max", 1), ("min", 3)):
-            assert names[f"rms_principal_{principal}_{var}"] is True  # pointwise field change: assessed
+            assert names[f"rms_principal_{principal}_{nodal}"] is True  # pointwise field change: assessed
             assert names[f"{tail}_principal_{principal}_{var}"] is False  # peaks: reported only
             hi, lo = ("p99", "p95") if tail == "max" else ("p1", "p5")  # names state the percentile taken
             assert names[f"{tail}_{hi}_principal_{principal}_{var}"] is False  # tails: reported only
@@ -167,8 +161,7 @@ def test_converged_production_level(ctx, tmp_path):
     assert handle.activity_id is not None
     act = cat.get_activity(handle.activity_id)
     assert act.activity_type == "verification"
-    roles = {u.role for u in act.inputs}
-    assert {"result:coarse", "result:fine", "mesh:medium:femoral_cartilage"} <= roles
+    assert {u.role for u in act.inputs} == {"result:coarse", "result:medium", "result:fine"}  # meshes only through the results
 
 
 def test_not_converged_and_not_assessed(ctx, tmp_path):
@@ -232,6 +225,38 @@ def test_percentiles_take_the_matching_tail():
     assert p99_max.name == "max_p99_principal_1_stress" and p95_min.name == "min_p5_principal_3_stress" and p95_min.tail_percentile == 5
     with pytest.raises(ValidationError):
         FieldMetric(variable="stress", measure="principal_1", statistic="max", percentile=100)
+
+
+def test_a_metric_can_have_its_own_tolerance(ctx, tmp_path):
+    """Stress changes 7%, strain 1%: only the stress metric's own tolerance lets it pass."""
+    levels = {
+        "coarse": (100, (8.0, -20.0), (0.100, -0.200)),
+        "medium": (300, (9.3, -20.0), (0.104, -0.208)),
+        "fine": (900, (10.0, -20.0), (0.105, -0.210)),
+    }
+    metrics: list[dict] = [
+        {"variable": "stress", "measure": "principal_1", "statistic": "max", "tolerance": 0.075},
+        {"variable": "Lagrange strain", "measure": "principal_1", "statistic": "max"},
+    ]
+    params = {"levels": LEVELS, "production_level": "medium", "regions": ["femoral_cartilage"], "metrics": metrics}
+    df, summary, _ = run(ctx, tmp_path, levels, params)
+    medium = {r["metric"]: r for r in df.filter(pl.col("level") == "medium").iter_rows(named=True)}
+    assert {m: r["tolerance"] for m, r in medium.items()} == {"max_principal_1_stress": 0.075, "max_principal_1_Lagrange_strain": 0.05}
+    assert summary["verdict"] == "converged" and "0.075" in summary["reason"]
+    assert summary["metric_tolerances"] == [{"metric": "max_principal_1_stress", "regions": None, "tolerance": 0.075}]
+
+    del metrics[0]["tolerance"]
+    (tmp_path / "strict").mkdir()
+    _, summary, _ = run(ctx, tmp_path / "strict", levels, params)
+    assert summary["verdict"] == "not_converged" and "> 0.05" in summary["reason"]
+
+    # the deciding QoI is the one furthest over its own tolerance, not the largest change
+    metrics[0]["tolerance"], metrics[1]["tolerance"] = 0.075, 0.005
+    (tmp_path / "strain").mkdir()
+    _, summary, _ = run(ctx, tmp_path / "strain", levels, params)
+    assert summary["verdict"] == "not_converged" and "> 0.005" in summary["reason"]
+    assert summary["levels"][1]["worst"]["metric"] == "max_principal_1_Lagrange_strain"
+    np.testing.assert_allclose(summary["levels"][1]["max_rel_change_to_finer"], 0.07)
 
 
 def test_unassessed_metrics_do_not_decide_the_verdict(ctx, tmp_path):
@@ -552,9 +577,7 @@ def test_rms_change_of_a_smooth_field_falls_with_refinement(ctx, tmp_path):
     handles = []
     for name, n in levels.items():
         h5 = cube_result(tmp_path / f"{name}.hdf5", n, smooth)
-        mesh_h = tmp_path / "handles" / name / "mesh.json"
-        ArtifactHandle(activity_id=None, artifacts={}).write(mesh_h)
-        handles.append((mesh_h, result_handle(ctx, tmp_path, name, h5)))
+        handles.append(result_handle(ctx, tmp_path, name, h5))
     metrics = [
         {"variable": "stress", "measure": "principal_1", "statistic": "rms"},
         {"variable": "stress", "measure": "principal_1", "statistic": "rms", "interpolation": "cell"},
@@ -562,7 +585,7 @@ def test_rms_change_of_a_smooth_field_falls_with_refinement(ctx, tmp_path):
     ]
     params = {"levels": LEVELS, "production_level": "medium", "metrics": metrics, "times": [2.0], "baseline_time": 1.0, "tolerance": 0.1}
     out = tmp_path / "handles" / "mesh_convergence.json"
-    mesh_convergence(ctx, "s1", [m for m, _ in handles], [h for _, h in handles], params, out)
+    mesh_convergence(ctx, "s1", handles, params, out)
     handle = ArtifactHandle.read(out)
     with ctx.tracker().activity("read", "analysis") as act:
         df = pl.read_parquet(act.use(handle.one("table"), role="table"))
@@ -684,3 +707,170 @@ def test_relative_threshold_leaves_out_low_values_relative_to_the_reference_p99(
     assert row["cutoff"] == 3.0
     with pytest.raises(ValidationError, match="relative_threshold is for rms"):
         FieldMetric(variable="stress", measure="principal_1", statistic="max", relative_threshold=0.1)
+
+
+def test_difference_maps_show_where_the_levels_differ(ctx, tmp_path):
+    """The weighted RMS of a rel_diff array is the QoI's relative change, the difference is
+    signed (finer - coarser), and items left out are NaN."""
+    from vtkmodules.util import numpy_support as ns
+
+    from biomech_sim_core.dashboard.preview import read_blocks
+    from biomech_sim_core.io.transfer import centres_and_sizes
+
+    def spot(height):  # loaded half x > 0.5 only; the finer level is higher near y = 1
+        return lambda c: (c[:, 0] > 0.5) * (2.0 + height * (c[:, 1] > 0.75))
+
+    handles = []
+    for name, n, height in (("coarse", 4, 0.0), ("fine", 8, 1.0)):
+        h5 = cube_result(tmp_path / f"{name}.hdf5", n, spot(height), pressure=lambda c: 1.0 + c[:, 0])
+        handles.append(result_handle(ctx, tmp_path, name, h5))
+    metrics = [
+        {"variable": "stress", "measure": "principal_1", "statistic": "rms", "threshold": 0.5},
+        {"variable": "contact pressure", "measure": "value", "statistic": "rms", "location": "surface", "sum_copies": True},
+    ]
+    params = {"levels": {"coarse": {}, "fine": {}}, "production_level": "coarse", "metrics": metrics, "times": [2.0]}
+    out = tmp_path / "handles" / "mesh_convergence.json"
+
+    def run_it(**extra) -> ArtifactHandle:
+        mesh_convergence(ctx, "s1", handles, params | extra, out)
+        return ArtifactHandle.read(out)
+
+    handle = run_it()
+    art = handle.one("differences")
+    assert art.format == FileFormat.VTKHDF and isinstance(art.metadata, MeshMeta)
+    assert art.metadata.structures == ["cartilage", "cartilage_bottom"] and art.metadata.cell_types == ["hex8", "quad4"]
+    assert art.metadata.frame == FRAME  # the results'
+    with ctx.tracker().activity("read", "analysis") as act:
+        df = pl.read_parquet(act.use(handle.one("table"), role="table"))
+        blocks = read_blocks(act.use(art, role="differences"), art.format)
+
+    def array(region: str, name: str) -> np.ndarray:
+        return ns.vtk_to_numpy(blocks[region].GetCellData().GetArray(name)).astype(float)
+
+    for metric, region in (("principal_1_stress", "cartilage"), ("contact_pressure", "cartilage_bottom")):
+        rel = array(region, f"rel_diff_{metric}_coarse_to_fine_t2")
+        _, w = centres_and_sizes(blocks[region])
+        use = np.isfinite(rel)
+        row = df.filter(pl.col("metric") == f"rms_{metric}", pl.col("level") == "coarse").row(0, named=True)
+        assert use.sum() == row["n_items"]
+        assert np.sqrt(np.average(rel[use] ** 2, weights=w[use])) == pytest.approx(row["rel_change_to_finer"], rel=1e-4)
+
+    centres, _ = centres_and_sizes(blocks["cartilage"])
+    diff = array("cartilage", "diff_principal_1_stress_coarse_to_fine_t2_MPa")
+    assert np.isnan(diff[centres[:, 0] < 0.3]).all()  # unloaded
+    loaded = centres[:, 0] > 0.8
+    assert diff[loaded & (centres[:, 1] > 0.9)] == pytest.approx(1.0) and diff[loaded & (centres[:, 1] < 0.6)] == pytest.approx(0.0, abs=1e-6)
+
+    assert set(run_it(difference_maps=False).artifacts) == {"table", "summary"}
+
+
+def test_nodal_stress_is_interpolated_from_the_nodes(tmp_path):
+    """A linear field given at the nodes is reproduced exactly on any mesh (no change
+    between levels), while the same field at the centroids is not."""
+    paths = []
+    for n in (4, 8):
+        path = cube_result(tmp_path / f"{n}.hdf5", n, lambda c: 1.0 + 3.0 * c[:, 0])
+        points, hexes, _ = cube(n)
+        flat = hexes.ravel()
+        order = flat[np.sort(np.unique(flat, return_index=True)[1])]  # as FEBio writes it
+        with h5py.File(path, "a") as f:
+            for state, scale in (("0", 0.0), ("1", 1.0)):
+                sigma = np.zeros((len(order), 6))
+                sigma[:, 0] = scale * (1.0 + 3.0 * points[order, 0])
+                f[f"states/{state}/element_data/SPR stress/cartilage"] = sigma
+                at_elements = np.zeros((flat.size, 6))
+                at_elements[:, 0] = scale * (1.0 + 3.0 * points[flat, 0])
+                f[f"states/{state}/element_data/nodal stress/cartilage"] = at_elements
+        paths.append(path)
+    metrics = [{"variable": v, "measure": "principal_1", "statistic": "rms"} for v in ("stress", "nodal stress", "SPR stress")]
+    rows = compare(paths, metrics, baseline_time=1.0)
+    assert rows["rms_principal_1_stress", "cartilage"][0]["field_rel_change_to_finer"] > 0.01
+    for v in ("nodal_stress", "SPR_stress"):
+        row = rows[f"rms_principal_1_{v}", "cartilage"][0]
+        assert row["field_rel_change_to_finer"] == pytest.approx(0.0, abs=1e-6)
+        assert row["n_unmapped"] == 0 and row["n_items"] == 512
+
+    with h5py.File(paths[0], "a") as f:
+        f["meshes/0/domains/cartilage"].attrs["etype"] = [2]  # tet4
+    with pytest.raises(ValueError, match="tet4"):
+        compare(paths, metrics[2:])
+    with pytest.raises(ValueError, match="nodal values"):
+        FieldMetric(variable="SPR stress", measure="principal_1", statistic="max")
+
+
+def test_gamma_allows_a_small_shift_but_not_a_different_magnitude(tmp_path):
+    """Closed form against a brute-force search, and the pass fractions of a shifted and
+    of a scaled field."""
+    from biomech_sim_core.io.transfer import block, centres_and_sizes, gradient_norm
+    from biomech_sim_core.steps.verification import gamma_index
+
+    d = np.linspace(-1, 1, 20001)
+    for diff, g in ((0.1, 2.0), (-0.3, 0.5), (0.2, 0.0)):
+        brute = np.sqrt((d / 0.05) ** 2 + ((diff + g * d) / 0.04) ** 2).min()
+        assert gamma_index(np.array([diff]), np.zeros(1), np.array([g]), 0.05, 0.04)[0] == pytest.approx(brute, rel=1e-3)
+
+    points, hexes, quads = cube(5)
+    for b, expected in ((block(points, hexes, 12), np.sqrt(14.0)), (block(points, quads), np.sqrt(5.0))):  # in the z = 0 plane: no z part
+        centres, _ = centres_and_sizes(b)
+        np.testing.assert_allclose(gradient_norm(b, centres @ [1.0, 2.0, 3.0]), expected, rtol=1e-6)  # boundary cells too
+
+    def wave(c, shift=0.0):
+        return 2.0 + np.sin(2 * np.pi * (c[:, 0] - shift))
+
+    metric = [{"variable": "stress", "measure": "principal_1", "statistic": "rms"}]
+    fine = cube_result(tmp_path / "fine.hdf5", 16, wave)
+    shifted = cube_result(tmp_path / "shifted.hdf5", 16, lambda c: wave(c, 0.04))
+    scaled = cube_result(tmp_path / "scaled.hdf5", 16, lambda c: 1.15 * wave(c))
+    gamma = {"distance": 0.05, "value": 0.05}
+    [s] = [compare([shifted, fine], metric, gamma=gamma)["rms_principal_1_stress", "cartilage"][0]]
+    assert s["value_pass_to_finer"] < 0.8 and s["gamma_pass_to_finer"] > 0.95  # only displaced
+    [m] = [compare([scaled, fine], metric, gamma=gamma)["rms_principal_1_stress", "cartilage"][0]]
+    assert m["gamma_pass_to_finer"] < 0.8
+    assert compare([shifted, fine], metric)["rms_principal_1_stress", "cartilage"][0]["gamma_pass_to_finer"] is None  # off by default
+
+
+def moving_result(path: Path, n: int, slide: float, force: float) -> Path:
+    """A cube result plus a rigid "femur" (one tri3) that slides by `slide` along y."""
+    cube_result(path, n, smooth)
+    with h5py.File(path, "a") as f:
+        n_nodes = len(f["meshes/0/nodes"])
+        f["meshes/0/domains/femur"] = np.array([[10**6, 0, 1, 2]])
+        f["meshes/0/domains/femur"].attrs.update(etype=[4], id=[2])
+        for state, scale in (("0", 0.0), ("1", 1.0)):
+            u = np.zeros((n_nodes, 3))
+            u[:, 1], u[:, 2] = scale * slide, -scale
+            f[f"states/{state}/node_data/displacement/all"] = u
+            f[f"states/{state}/element_data/rigid force/femur"] = np.array([[0.0, scale * force, -1000.0 * scale]])
+    return path
+
+
+def test_replayed_levels_are_compared_on_the_finest_levels_path(ctx, tmp_path):
+    from biomech_sim_core.steps.verification import rigid_motion
+
+    def handle(name: str, n: int, slide: float, force: float = 0.0) -> Path:
+        return result_handle(ctx, tmp_path, name, moving_result(tmp_path / f"{name}.hdf5", n, slide, force))
+
+    settled = [handle("coarse", 4, 2.1), handle("fine", 8, 2.0)]
+    motion_h = tmp_path / "handles" / "rigid_motion.json"
+    rigid_motion(ctx, "s1", settled[-1], {"femur": ["x", "y"]}, motion_h)
+    with ctx.tracker().activity("read", "analysis") as act:
+        motion = json.loads(act.use(ArtifactHandle.read(motion_h).one("motion"), role="m").read_text())
+    assert motion["length_unit"] == "mm" and motion["bodies"]["femur"] == {"time": [1.0, 2.0], "x": [0.0, 0.0], "y": [0.0, 2.0]}
+
+    metrics = [{"variable": "stress", "measure": "principal_1", "statistic": "rms", "regions": ["cartilage"]}]
+    params = {"levels": {"coarse": {}, "fine": {}}, "production_level": "coarse", "metrics": metrics, "times": [2.0], "baseline_time": 1.0}
+    params["replay"] = {"femur": ["x", "y"]}
+    out = tmp_path / "handles" / "mc.json"
+    mesh_convergence(ctx, "s1", [handle("coarse_replay", 4, 2.0, force=3.0), settled[-1]], params, out, settled)
+    with ctx.tracker().activity("read", "analysis") as act:
+        df = pl.read_parquet(act.use(ArtifactHandle.read(out).one("table"), role="t")).filter(pl.col("level") == "coarse")
+    [slide] = df.filter(pl.col("metric") == "settled_translation").to_dicts()
+    assert slide["value"] == pytest.approx(2.1) and slide["rms_diff_to_finer"] == pytest.approx(0.1) and slide["unit"] == "mm"
+    assert slide["rel_change_to_finer"] == pytest.approx(0.05) and not slide["assessed"]
+    [force] = df.filter(pl.col("metric") == "replay_force").to_dicts()
+    assert force["value"] == pytest.approx(3.0) and force["unit"] == "N"  # the z load is not part of it
+
+    with pytest.raises(ValueError, match="prescribed_motion"):  # the model ignored the path
+        mesh_convergence(ctx, "s1", settled, params, out, settled)
+    with pytest.raises(ValueError, match="settled_handles"):
+        mesh_convergence(ctx, "s1", settled, params, out)

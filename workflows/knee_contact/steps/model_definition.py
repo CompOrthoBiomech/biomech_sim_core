@@ -39,7 +39,10 @@ Model (all parameters come from `febio.model` in config/config.yaml):
     DoFs (rotations, AP along e2, ML along e1) are held at 0 by `hold_with`:
     rigid_bc - plain rigid-body BCs; the AP/ML translations in
       `free_translations` are released in the steps in `free_in`, so the femur
-      can settle to equilibrium on the contact surfaces;
+      can settle to equilibrium on the contact surfaces. `prescribed_motion` (set by
+      the mesh-convergence workflow, not the config) prescribes such released
+      translations along a recorded path instead, so every mesh is compared in the
+      same settled pose;
     joints - the joint chain, in the steps in `connectors_in` (free elsewhere).
   * Steps (each 1.0 of analysis time; "distract" is skipped when
     `distraction.enabled` is false, e.g. when kneemesh's B-rep overclosure removal
@@ -318,7 +321,8 @@ _QN_METHODS = {
 
 def _control(time_steps: int, step_size: float, solver: dict[str, Any], plot_level: str) -> feb.control.Control:
     """Static step with line search; dtmax follows the must-point curve (load curve 4).
-    `solver`: qn_method (full-Newton | Broyden | BFGS), max_retries."""
+    `solver`: qn_method (full-Newton | Broyden | BFGS), max_refs (stiffness
+    reformations per time step), max_retries."""
     method = solver["qn_method"]
     if method not in _QN_METHODS:
         raise ValueError(f"solver.qn_method must be one of {sorted(_QN_METHODS)}, got {method!r}")
@@ -326,7 +330,7 @@ def _control(time_steps: int, step_size: float, solver: dict[str, Any], plot_lev
         time_steps=time_steps,
         step_size=step_size,
         plot_level=plot_level,  # ty: ignore[invalid-argument-type]  # validated by pyfebio
-        solver=feb.control.SolidSolver(qn_method=_QN_METHODS[method](), lsiter=10),
+        solver=feb.control.SolidSolver(qn_method=_QN_METHODS[method](), lsiter=10, max_refs=int(solver["max_refs"])),
         time_stepper=feb.control.TimeStepper(dtmax=feb.control.TimeStepValue(lc=4), max_retries=int(solver["max_retries"])),
     )
 
@@ -602,6 +606,22 @@ def build_model(mesh_paths: dict[str, Path], params: dict[str, Any]) -> feb.mode
             rb=fem, Rx_dof=1 if 0 in held else 0, Ry_dof=1 if 1 in held else 0, Rz_dof=1 if 2 in held else 0, Ru_dof=1, Rv_dof=1, Rw_dof=1
         )
 
+    # prescribed_motion: {femur: {time: [...], x: [...], y: [...]}}, displacements from
+    # the original pose (mm, image axes), for axes released above.
+    motion = params.get("prescribed_motion") or {}
+    if unknown_bodies := set(motion) - {"femur"}:
+        raise ValueError(f"prescribed_motion: only the femur has released translations, got {sorted(unknown_bodies)}")
+    path = motion.get("femur", {})
+    released = {("x", "y", "z")[a] for n in names for a in other_axes if a not in held_axes(n)} if hold_with == "rigid_bc" else set()
+    if not_free := set(path) - {"time"} - released:
+        raise ValueError(f"prescribed_motion: femur axes {sorted(not_free)} are not released (released: {sorted(released)})")
+    replayed: dict[Literal["x", "y", "z"], int] = {}  # axis -> load curve
+    for a in ("x", "y", "z"):
+        if a in path:
+            replayed[a] = max(curves) + 1 + len(replayed)
+            points = feb.loaddata.CurvePoints(points=[f"{t:.6g},{v:.6g}" for t, v in zip(path["time"], path[a], strict=True)])
+            model.loaddata_.add_load_curve(feb.loaddata.LoadCurve(id=replayed[a], points=points))
+
     tol = gs["connector"]
 
     def joint(name: str, a: str, b: str, origin: NDArray[np.float64], axis: NDArray[np.float64], **dofs: Any) -> feb.rigid.RigidCylindricalJoint:
@@ -638,6 +658,9 @@ def build_model(mesh_paths: dict[str, Path], params: dict[str, Any]) -> feb.mode
             rigid.add_rigid_bc(feb.rigid.RigidPrescribed(rb=fem, dof=femur_dof, value=feb.rigid.Value(lc=2, text=femur_sign)))
         if hold_with == "rigid_bc":
             rigid.add_rigid_bc(hold_femur(name))
+            for dof, lc in replayed.items():
+                if "xyz".index(dof) not in held_axes(name):
+                    rigid.add_rigid_bc(feb.rigid.RigidPrescribed(rb=fem, dof=dof, value=feb.rigid.Value(lc=lc, text=1.0)))
         elif name in connectors_in:
             rigid.add_rigid_connector(joint("E1_flexion_ML", "femurGhost", "femur", femur_origin, e1, **held))
             rigid.add_rigid_connector(joint("E2_varus_valgus_AP", "tibiaGhost", "femurGhost", floating, e2, **held))

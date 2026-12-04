@@ -78,4 +78,9 @@ def test_dashboard_lists_runs_and_failed_only(study):
     [run] = s.runs
     assert run["state"] == "failed" and "no stress" in run["error"] and "knee007" in run["subtitle"]
     dash.pick_stage("extract_qois")  # not in the tree: still shows its runs
-    assert s.detail["title"] == "extract_qois" and s.runs_n == 1 and 'data-stage="extract_qois"' in s.graph_svg
+    assert s.detail["title"] == "extract_qois" and s.runs_n == 1
+    assert 'data-stage="extract_qois"' not in s.graph_svg  # no current result depends on it
+    s.graph_history = True
+    assert dash._scope is not None
+    dash._show_scope(dash._scope)
+    assert 'data-stage="extract_qois"' in s.graph_svg

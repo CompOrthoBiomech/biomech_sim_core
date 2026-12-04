@@ -22,6 +22,16 @@ definition) are merged into one block per surface: each variable is the facet-wi
 sum over the copies (each facet is in contact with one interface at a time), and each
 copy is also kept as `<variable>@<other surface>`.
 
+Nodal element variables (`fields.is_nodal`) are turned into one value per node of each
+domain by `Domain.to_nodes`; a node shared by two domains has a value in each. The file
+does not give their layout; it was established on FEBio 4.13 results:
+
+* `nodal stress`, `nodal strain`: one value per element node, element by element, in
+  FEBio's node order (equal to 1e-6 to the integration-point strains extrapolated with
+  the shape functions). Averaged over the domain's elements at each node.
+* SPR variables: one value per domain node, in the order the domain's elements first use
+  them (by correlation with the centroid values).
+
 Quadratic surfaces are drawn with their corner nodes only.
 """
 
@@ -29,6 +39,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO, Literal, Self
 
@@ -38,7 +49,7 @@ import numpy as np
 if TYPE_CHECKING:
     import vtk
 
-from ..fields import TENSOR_COMPONENTS, effective_values, principal_values, tensor_kind
+from ..fields import TENSOR_COMPONENTS, effective_values, is_nodal, is_spr, principal_values, tensor_kind
 
 Location = Literal["node", "element", "surface"]
 
@@ -73,6 +84,28 @@ class Domain:
     connectivity: np.ndarray  # (n_elements, nodes per element), 0-based, VTK node order
     dataset: str  # name in the result (element_data keys)
     rigid_or_shell: bool
+
+    @cached_property
+    def febio_connectivity(self) -> np.ndarray:
+        """`connectivity` in FEBio's node order."""
+        perm = _FROM_FEBIO.get(self.element_type)
+        return self.connectivity if perm is None else self.connectivity[:, np.argsort(perm)]
+
+    @cached_property
+    def nodes(self) -> np.ndarray:
+        """The domain's nodes (0-based), as first used by its elements (SPR data's order)."""
+        flat = self.febio_connectivity.ravel()
+        return flat[np.sort(np.unique(flat, return_index=True)[1])]
+
+    def to_nodes(self, variable: str, values: np.ndarray, n_points: int) -> np.ndarray:
+        """A nodal variable's data on this domain -> (n_points, k) over all nodes of the
+        mesh, 0 outside the domain."""
+        v = np.asarray(values, dtype=float).reshape(len(values), -1)
+        ids = self.nodes if is_spr(variable) else self.febio_connectivity.ravel()
+        if len(v) != len(ids):
+            raise ValueError(f"{variable!r} on {self.name!r}: {len(v)} values, expected {len(ids)}")
+        count = np.maximum(np.bincount(ids, minlength=n_points), 1)
+        return np.column_stack([np.bincount(ids, weights=c, minlength=n_points) / count for c in v.T])
 
 
 @dataclass(frozen=True)
@@ -250,13 +283,22 @@ class FebioResult:
     def element_data(self, index: int, variable: str, how: str, baseline: int | None = None) -> dict[str, np.ndarray]:
         """Domain -> (n_elements,) measure of `variable`, for the domains it is plotted on.
         With `baseline`, the measure of the change since that state (the field is
-        subtracted before the measure, as the convergence QoIs' `baseline_time`)."""
+        subtracted before the measure, as the convergence QoIs' `baseline_time`). Nodal
+        variables: `domain_node_data`."""
+        if is_nodal(variable):
+            raise ValueError(f"{variable!r} has values at the nodes, not per element: use domain_node_data")
         out = {}
         for name, d in self.domains.items():
             raw = self.raw(index, "element", variable, d.dataset, baseline)
             if raw is not None:
                 out[name] = measure(raw, variable, how)
         return out
+
+    def domain_node_data(self, index: int, variable: str, baseline: int | None = None) -> dict[str, np.ndarray]:
+        """Domain -> (all nodes, k) nodal data (`Domain.to_nodes`), for the domains a nodal
+        variable is plotted on."""
+        raw = {name: (d, self.raw(index, "element", variable, d.dataset, baseline)) for name, d in self.domains.items()}
+        return {name: d.to_nodes(variable, v, len(self.points)) for name, (d, v) in raw.items() if v is not None}
 
     def surface_data(self, index: int, variable: str, how: str, baseline: int | None = None) -> dict[str, dict[str, np.ndarray]]:
         """Surface -> {"": facet-wise sum over its copies, other surface: that copy}
@@ -329,14 +371,18 @@ class FebioScene:
         theirs. Element and surface variables are cell data, or with `smooth` point data
         averaged from each block's own cells (no smearing across domains: a node on the
         cartilage-bone boundary gets the cartilage average in the cartilage block). Node
-        variables are point data. `copy` selects one interface's copy of a surface
+        variables are point data, and so are nodal element variables, per domain. `copy` selects one interface's copy of a surface
         variable ("" = the sum). `baseline`: show the change since that state.
         Returns "domain:<name>" / "surface:<name>" -> the values
         as shown (cell values, or point values at the block's nodes), e.g. for the colour
         range."""
         cell: dict[str, np.ndarray] = {}
         point: np.ndarray | None = None
-        if variable is not None and variable.location == "element":
+        nodal: dict[str, np.ndarray] = {}  # per domain, over all nodes
+        if variable is not None and variable.location == "element" and is_nodal(variable.name):
+            data_by_domain = self.result.domain_node_data(index, variable.name, baseline)
+            nodal = {f"domain:{n}": measure(v, variable.name, how) for n, v in data_by_domain.items()}
+        elif variable is not None and variable.location == "element":
             cell = {f"domain:{n}": v for n, v in self.result.element_data(index, variable.name, how, baseline).items()}
         elif variable is not None and variable.location == "surface":
             data = self.result.surface_data(index, variable.name, how, baseline)
@@ -355,6 +401,9 @@ class FebioScene:
             if shared is not None and point is not None:
                 block.GetPointData().AddArray(shared)
                 shown[key] = point[nodes]
+            elif key in nodal:
+                block.GetPointData().AddArray(self._array(nodal[key]))
+                shown[key] = nodal[key][nodes]
             elif key in cell and smooth:
                 averaged = _nodal_average(self.connectivity(key), cell[key], len(self.result.points))
                 block.GetPointData().AddArray(self._array(averaged))

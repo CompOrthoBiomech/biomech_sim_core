@@ -15,6 +15,15 @@ Without `--execute` this is a dry run that only reports. Two steps:
    references and that are older than `--grace`. A blob shared with a live artifact
    (identical bytes) is kept.
 
+`--superseded --execute` also gives up the option to resume aborted runs (ADR-0019), as it
+discards what they made.
+
+    python -m biomech_sim_core.maintenance settle <study root> [--force]
+
+marks runs that died without an ending as aborted and puts back the results from before
+them. The next run does this by itself; `--force` is for a run that died on another
+machine, where this one cannot tell.
+
 Refuses to run while Snakemake holds a lock in the study (a workflow is running, so
 handles may be about to change and new blobs may not be recorded yet).
 """
@@ -81,10 +90,18 @@ def gc_study(
     from .catalog.spool import SpoolCatalog
     from .dashboard.results import Studies, _config, _path
     from .gc import execute_gc, plan_gc
+    from .runs import journals
 
     if _locked(study_root):
         raise SystemExit(f"{study_root}: Snakemake holds a lock (a workflow is running); try again when it is done")
+    if execute and superseded:
+        for journal in journals(study_root):
+            if journal.read().state == "aborted":
+                journal.arrange("before")
+                journal.delete()
     studies = Studies.load([study_root])
+    if studies.running:
+        raise SystemExit(f"{study_root}: workflow run(s) {', '.join(map(str, studies.running))} have not ended (see `settle`)")
     catalog = studies.catalog
     [store] = set(studies.stores.values()) or {None}
     if store is None:
@@ -111,6 +128,33 @@ def gc_study(
     print(f"evicted {len(deleted)} blobs, {sum(size.get(d, 0) for d in deleted) / 1e9:.2f} GB")
 
 
+def settle_study(study_root: Path, force: bool) -> None:
+    from .dashboard.results import _config
+    from .runs import journals
+    from .workflow import WorkflowContext
+
+    config = _config(study_root)
+    config["storage"] = {k: str(v if Path(str(v)).is_absolute() or str(v)[:1] in "~$" else study_root / v) for k, v in config["storage"].items()}
+    ctx = WorkflowContext.from_config(config, "maintenance", repo=study_root)
+    found = False
+    for journal in journals(study_root):
+        state = journal.read()
+        if state.state != "running":
+            continue
+        found = True
+        alive = journal.alive()
+        if alive or (alive is None and not force):
+            print(
+                f"{state.run_id} ({state.workflow_name}) on {state.host}: " + ("running" if alive else "cannot tell from here; --force if it is dead")
+            )
+        elif journal.jobs_alive() and not force:
+            print(f"{state.run_id} ({state.workflow_name}): killed, but steps it started are still running; wait for them or stop them")
+        else:
+            ctx.settle(journal, "no ending was recorded (killed, crashed or power lost)")
+    if not found:
+        print("no run without an ending")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Discard superseded artifacts and garbage-collect their blobs.")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -122,7 +166,13 @@ def main() -> None:
     g.add_argument("--older-than", type=parse_duration, default=None, help="only artifacts at least this old, e.g. 14d")
     g.add_argument("--reason", default="superseded by later runs (not needed by the current handles)")
     g.add_argument("--execute", action="store_true", help="really tombstone and delete (default: dry run)")
+    s = sub.add_parser("settle", help="mark runs that died as aborted and put back the results from before them")
+    s.add_argument("study", type=Path, help="study root (config/config.yaml, handles/)")
+    s.add_argument("--force", action="store_true", help="also runs started on another machine: only if you know they are dead")
     args = parser.parse_args()
+    if args.cmd == "settle":
+        settle_study(args.study.resolve(), args.force)
+        return
     gc_study(args.study.resolve(), args.superseded, args.grace, args.execute, args.reason, args.drafts_only, args.older_than)
 
 

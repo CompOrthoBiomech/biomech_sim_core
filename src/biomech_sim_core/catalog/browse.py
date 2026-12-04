@@ -23,6 +23,7 @@ by re-runs and are left out unless asked for.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -93,13 +94,14 @@ class Run:
     """One activity and what became of its outputs."""
 
     activity: Activity
-    state: Literal["current", "superseded", "failed", "running"]
+    state: Literal["current", "superseded", "failed", "aborted", "running"]  # aborted: its workflow run was
     subject: str
     outputs: list[Artifact]
     current: int  # outputs the handles point to
     discarded: int  # outputs tombstoned
     standing: Literal["record", "draft"] = "draft"  # ADR-0015
     draft_reasons: tuple[str, ...] = ()
+    outcome: str = ""  # how its workflow run ended, see `Browser.outcome`
 
 
 @dataclass
@@ -128,9 +130,13 @@ class Node:
 class Browser:
     """Search, tree and lineage over a catalog."""
 
-    def __init__(self, catalog: InMemoryCatalog, current: Mapping[UUID, str] | None = None) -> None:
+    def __init__(self, catalog: InMemoryCatalog, current: Mapping[UUID, str] | None = None, running: Iterable[UUID] = ()) -> None:
+        """`running`: workflow runs known to be alive. Any other run that promised an
+        ending and has none was killed, so it counts as aborted (ADR-0019)."""
         self.catalog = catalog
         self.current = dict(current or {})
+        self.running = set(running)
+        self._failed_steps = Counter(a.workflow_run_id for a in catalog.activities.values() if a.status.value == "failed")
         self._runs = {r.id: r.workflow_name for r in catalog.workflow_runs.values()}
 
     # -- lookups ---------------------------------------------------------------------
@@ -170,6 +176,32 @@ class Browser:
         s = self.catalog.subjects.get(sid)
         return s.pseudonym if s else str(sid)
 
+    def outcome(self, activity: Activity | None) -> str:
+        """How the activity's workflow run ended (ADR-0019), the same for everything the run
+        made: "completed", "completed with 2 failed steps", "failed", "aborted", "running",
+        or "not recorded" (before ADR-0019, or outside a workflow run)."""
+        run = self.catalog.workflow_runs.get(activity.workflow_run_id) if activity and activity.workflow_run_id else None
+        if run is None or (run.outcome is None and not run.records_outcome):
+            return "not recorded"
+        if run.outcome is None:
+            return "running" if run.id in self.running else "aborted"
+        failed = self._failed_steps[run.id]
+        if run.outcome == "completed" and failed:
+            return f"completed with {failed} failed step{'s' if failed != 1 else ''}"
+        return run.outcome
+
+    def aborted_upstream(self, artifact: Artifact) -> list[Artifact]:
+        """What it was made from that came out of an aborted run (it was resumed)."""
+        return [a for a in self.upstream(artifact.id) if self.outcome(self.generated_by(a)) == "aborted"]
+
+    def needed_activities(self) -> set[UUID]:
+        """Activities the current artifacts depend on: those that made them or what they
+        were made from."""
+        ids = {a for a in self.current if a in self.catalog.artifacts}
+        for a in list(ids):
+            ids |= self.catalog.upstream(a)
+        return {g for a in ids if (g := self.catalog.artifacts[a].generated_by) is not None}
+
     def runs(self, study_id: UUID, workflow: str | None = None, subject: str | None = None, stage: str | None = None) -> list[Run]:
         """Activities (runs) of a study, optionally of one workflow / subject / stage,
         newest first, each with its outputs and what became of them. A run whose
@@ -190,11 +222,17 @@ class Browser:
                 continue
             current = sum(a.id in self.current for a in outs)
             discarded = sum(a.id in self.catalog.tombstoned for a in outs)
-            state = (
-                "failed" if act.status.value == "failed" else "running" if act.status.value == "running" else "current" if current else "superseded"
-            )
+            outcome = self.outcome(act)
+            if act.status.value == "failed":
+                state = "failed"
+            elif outcome == "aborted":
+                state = "aborted"
+            elif act.status.value == "running":
+                state = "running"
+            else:
+                state = "current" if current else "superseded"
             standing, reasons = run_standing(self.catalog.workflow_runs.get(act.workflow_run_id) if act.workflow_run_id else None)
-            out.append(Run(act, state, who, outs, current, discarded, standing, tuple(reasons)))
+            out.append(Run(act, state, who, outs, current, discarded, standing, tuple(reasons), outcome))
         return sorted(out, key=lambda r: r.activity.started_at, reverse=True)
 
     def _sorted(self, ids: Iterable[UUID]) -> list[Artifact]:
@@ -343,16 +381,20 @@ class StageGraph:
     edges: list[StageEdge]
 
 
-def stage_graph(browser: Browser, study_id: UUID, workflow: str | None = None) -> StageGraph:
+def stage_graph(browser: Browser, study_id: UUID, workflow: str | None = None, history: bool = True) -> StageGraph:
     """Stages of a study's activities (of one workflow, if given), with an edge A -> B
     when an activity of B used an artifact generated by an activity of A. Stages outside
-    the scope that produced inputs are included as `external`."""
+    the scope that produced inputs are included as `external`. Without `history`, only the
+    activities the current artifacts depend on; every activity ever recorded with it (also
+    if there are no current artifacts)."""
     cat = browser.catalog
     current_runs = {cat.artifacts[a].generated_by for a in browser.current if a in cat.artifacts}
+    needed = set() if history else browser.needed_activities()
     in_scope = [
         a
         for a in cat.activities.values()
         if a.study_id == study_id
+        and (not needed or a.id in needed)
         and (workflow is None or (browser._runs.get(a.workflow_run_id, NO_WORKFLOW) if a.workflow_run_id else NO_WORKFLOW) == workflow)
     ]
     nodes: dict[str, StageNode] = {}

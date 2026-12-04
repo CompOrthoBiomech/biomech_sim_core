@@ -10,6 +10,8 @@ Guidelines:
   * Write an audit_event for exports and GC actions.
   * Make inserts idempotent (ON CONFLICT DO NOTHING on ids): spooled records may be
     re-ingested, and study/subject/agent records repeat on every workflow run.
+  * `end_workflow_run` sets outcome, ended_at and outcome_note only where outcome is
+    NULL (the first ending stands; ADR-0019).
   * `add_release` (and credibility evidence) must refuse draft artifacts: reuse
     `catalog.standing.check_citable` semantics (ADR-0015) in one transaction.
   * `add_release_signature` rebuilds the manifest (`catalog.signing.release_manifest`)

@@ -1,0 +1,9 @@
+# Run FEBio on another machine. The remote profile adds this file to config/config.yaml.
+# Not part of `febio`, so changing machines does not make finished solves out of date.
+remote_febio:
+  host: win-compute        # SSH alias in your own ~/.ssh/config; must log in without a prompt
+  executable: febio4       # on that machine's PATH, or an absolute path
+  directory: febio_jobs    # job folders, in the remote home; deleted when a job is done
+  poll_seconds: 15
+  max_outage_minutes: 240  # without a connection; then the step fails, the remote job goes on
+  phi_levels: [deidentified, synthetic]   # data that may be copied there (ADR-0006)

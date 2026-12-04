@@ -63,6 +63,11 @@ level, <= 5%. Items near zero in both levels (unloaded tissue) are left out. Eac
 level's 99th/95th percentiles and single-element peaks are reported, not judged. The
 bone shells are refined along with the soft tissue, and meniscus elements within 10% of
 the horn-to-horn arc of either horn are left out (horn attachments concentrate stress).
+The femur's AP/ML translations are free in the load step, and where it settles depends
+on the mesh. So h0_5 settles freely, and the coarser levels are solved a second time
+(`<level>/replay`) along its path before the fields are compared; the free solves give
+each level's settled position. The gamma index (agreement within 5% or a 0.05 mm shift)
+is reported next to each RMS change (ADR-0017 items 8 and 9).
 Re-running only the comparison (e.g. after changing its config) reuses the solved
 levels; no FEBio runs are repeated.
 Run from this directory:
@@ -74,8 +79,16 @@ uv run snakemake -s workflows/mesh_convergence.smk --profile profiles/local
 
 It reuses the production segmentation/B-rep handles and records its runs as
 `knee_contact_mesh_convergence`. Outputs: `handles/mesh_convergence/<subject>/`
-(`mesh_convergence.json` holds the table and summary artifacts; the verdict is also in
-the summary artifact's metadata). The finest level is the costly one (~6x production
+(`mesh_convergence.json` holds the table, summary and difference-map artifacts; the
+verdict is also in the summary artifact's metadata). The difference maps show *where* the
+levels differ, on the finest mesh: use the map button of a QoI in the dashboard's
+convergence table, or open the file in ParaView and colour by `rel_diff_*`:
+
+```bash
+uv run python -m biomech_sim_core.fetch handles/mesh_convergence/knee001/mesh_convergence.json differences -o results/
+```
+
+The finest level is the costly one (~6x production
 elements). Needs pyfebio >= 0.3.1 (earlier versions can't convert FEBio 4.13 plot files).
 
 ## Making it a real study
@@ -88,6 +101,20 @@ uvx copier copy gh:CompOrthoBiomech/biomech_sim_core my_study
 
 then set subjects, labels and settings in `config/config.yaml`, and write the study's
 FE model in `steps/model_definition.py:build_model`.
+
+## Solving on another machine
+
+```bash
+uv run snakemake --profile profiles/remote      # also with -s workflows/mesh_convergence.smk
+```
+
+Runs FEBio on the Windows machine in `config/remote.yaml` (an alias in your `~/.ssh/config`)
+and everything else here (ADR-0018). Keep this computer awake until it ends. A dropped
+connection is fine; Ctrl-C stops the remote solves too.
+
+If you stop a run (Ctrl-C) or it is killed, nothing it made is used: the next run starts from
+the results before it. To continue from its finished steps instead, for a draft, add
+`--config provenance='{resume_aborted: true}'`.
 
 ## Kamiak
 

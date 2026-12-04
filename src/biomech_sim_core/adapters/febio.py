@@ -27,6 +27,6 @@ Notes
   per-surface blocks (same layout as kneemesh's `surfaces` blocks) rather than
   relying on FEBio's VTK export.
 * **Raw .xplt retention:** see ADR-0010. Keep the .xplt until the fidelity check
-  passes; at the time of writing pyfebio's converter does not persist rigid-body /
-  connector (object) data, so models with rigid bodies must keep their .xplt.
+  passes (not built yet). pyfebio >= 0.3.2 also converts rigid-body / connector
+  (object) data; global variables, edge data, parts and facet sets are not converted.
 """

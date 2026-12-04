@@ -65,6 +65,67 @@ high counts as a change.
    of the 1st and 3rd principal Cauchy stress and Green-Lagrange strain. The peaks and
    99th / 95th percentiles stay in the table with `assess: false`. The `tolerance`
    (5%) is unchanged.
+6. **Difference maps on the finest mesh** (added 2026-12-02; `difference_maps: true`).
+   The step also writes `mesh_convergence_differences`, one multi-block VTKHDF file with
+   a block per domain / surface (undeformed, with the finest level's displacement).
+   Cell arrays per QoI:
+   - `value_*`: each level's field as compared;
+   - `diff_*`: finer minus coarser, signed, in the QoI's unit;
+   - `rel_diff_*`: `diff_*` over the finer level's RMS. Its weighted RMS is exactly the
+     QoI's relative change, so it shows which cells drive a failure.
+
+   Items left out of the comparison are NaN. ParaView opens the file; in the dashboard,
+   the map button of an rms QoI opens it at that QoI (diverging colours, low values can
+   be hidden to see inside). It is an artifact of the verification activity rather than
+   a separate export, so the evidence behind a verdict has provenance. VTKHDF rather
+   than VTU because one file then holds volumes and surfaces. ~42 MB for knee_contact.
+
+7. **Nodal stress and strain for the rms metrics** (added 2026-12-02). FEBio writes
+   `stress` and `Lagrange strain` as one value per element. The assessed metrics now use
+   `nodal stress` and `nodal strain` (Green-Lagrange), which FEBio extrapolates from the
+   integration points to each element's nodes with the shape functions. They are averaged
+   at the nodes within a domain (`Domain.to_nodes`) and interpolated directly.
+   - Studies must plot both variables; result files grow about 3.6x (h0_5: 0.4 -> 1.4 GB).
+   - The SPR variables also work but are not the default: they fit a patch of elements
+     around each node, which is doubtful where tissue is thin, and on a tet4 test cube
+     gave -3.1 to 1.3 MPa for a field of about -0.3 to -0.2 (FEBio 4.13). They are refused
+     for tet4 domains. The nodal variables reduce to the element value there.
+   - At h1_4's free surfaces, the 3rd principal stress from centroid averages differs from
+     the nodal one by 30% (medial) and 22% (lateral meniscus), and 5-7% in cartilage.
+   - **It did not change knee_contact's verdict** (same four solutions, h0_7 -> h0_5, worst
+     QoI per region):
+
+     | region | centroid | SPR | nodal |
+     |---|---|---|---|
+     | medial meniscus | 6.2% | 6.6% | 7.9% |
+     | lateral meniscus | 4.5% | 4.9% | 5.3% |
+     | femoral cartilage | 3.0% | 2.9% | 4.1% |
+     | tibial cartilages | 2.0% | 1.9% | 2.5% |
+
+     So the meniscal change is mostly not an artefact of the centroid output.
+
+8. **Replay the finest level's rigid motion when a body is free to settle** (`replay`,
+   added 2026-12-02; default in the template and knee_contact). Where a body with free
+   translations comes to rest depends on the mesh, so the levels would be compared in
+   slightly different poses. Instead:
+   - the finest level settles freely and `rigid_motion` records its path;
+   - every coarser level is solved again (`<level>/replay`) with the path prescribed on the
+     free axes (`params["prescribed_motion"]` for the study's `build_model`); loads on
+     other axes are unchanged. The fields are compared between these solves;
+   - the free solves are compared on their own: `settled_translation`, with its change in
+     mm. `replay_force` is the force that holds a level on the path. Both are reported,
+     not assessed. A level that does not follow the path is an error.
+
+   Use it whenever a rigid body has free translations; `replay: {}` when all are held.
+   Free rotations are not supported (error). It costs one more solve per coarser level,
+   not of the finest one. Holding the translations at 0 would also align the levels, but
+   in a pose the joint does not settle in.
+9. **Gamma index, reported next to the RMS change** (`gamma`, added 2026-12-02): the volume
+   fraction where the levels agree within 5% of the finest level's p99 or a 0.05 mm
+   shift, as in radiotherapy dose comparison. It uses the closed form with the local
+   gradient (Bakai et al. 2003), valid for shifts well below the element size. The same
+   fraction without any shift is reported too. Not assessed: slack can hide mesh error, so
+   the distance comes from the measured change of the settled position, not the element size.
 
 ## Consequences
 - **knee_contact (2026-12-01; same four solved levels, only the comparison re-run):**
@@ -75,8 +136,50 @@ high counts as a change.
     medial, 6.1% lateral, and medial compressive strain is 5.9%. So the verdict for h0_7
     becomes **not_converged** at 5%, where the percentile criterion gave converged
     (worst 3.2%).
-  - Next step is the owner's call: refine the menisci, accept a looser tolerance for
-    meniscal compression, or look at where the difference is.
+  - These numbers are from before the menisci became softer (E 20 / fibres 120 MPa) and
+    were remeshed (0.5 mm, kneemesh 0.2.5). With those, h0_7 changes 6.2% (medial meniscus,
+    3rd principal stress), still **not_converged**; the lateral meniscus, cartilage and
+    contact pressure pass.
+  - The difference maps (2026-12-02) put that change at the contact patches: 79% of the
+    medial meniscus's squared difference is within 1 mm of a contact-patch edge, in 29%
+    of the compared volume (centroid variables).
+  - With the nodal variables (item 7) h0_7 is still **not_converged**: 7.9% (medial
+    meniscus, 3rd principal strain). 
+  - **The femur's motion is not the cause either** (items 8 and 9). Its settled translation
+    is 2.14, 2.04, 1.98, 1.94 mm from h1_4 to h0_5 (0.044 mm from h0_7 to h0_5). Replaying
+    h0_5's path takes <= 3.2 N sideways against the 1000 N load, and changes h0_7 -> h0_5 to:
+
+    | region | worst RMS change, free | replayed | lowest gamma pass, free | replayed |
+    |---|---|---|---|---|
+    | medial meniscus | 7.9% | 7.8% | 95.8% | 96.3% |
+    | lateral meniscus | 5.3% | 5.4% | 98.0% | 97.6% |
+    | femoral cartilage | 4.1% | 4.5% | 98.5% | 98.2% |
+    | medial tibial cartilage | 2.5% | 3.5% | 99.4% | 98.9% |
+
+    A 0.05 mm shift adds at most 1 point to the gamma pass rates, so what differs is
+    magnitude, not position.
+  - The difference is local: 3-4% of the medial meniscus's compared volume has gamma > 1 and
+    holds 50-69% of the squared difference (3rd principal stress, strain). The levels'
+    undeformed contact surfaces are 0.003-0.008 mm apart (RMS, where in contact). h0_7 is
+    **not_converged** at 5%. Next step is the owner's call.
+- **Meniscal stress gets its own tolerance, 7.5%** (owner, 2026-12-03; `tolerance` on a
+  metric overrides the study's 5%). With kneemesh 0.2.6 (smoother contact surfaces), E 10
+  (cartilage) / 5 MPa (meniscal ground substance) and `solver.max_refs: 50`, the free solves
+  at full load change from h0_7 to h0_5 by:
+
+  | region | stress | strain | tolerance (stress / strain) |
+  |---|---|---|---|
+  | lateral meniscus | 5.9% | 4.7% | 7.5% / 5% |
+  | medial meniscus | 5.7% | 3.8% | 7.5% / 5% |
+  | cartilage | 2.8% | 3.6% | 5% / 5% |
+  | contact pressure | 2.1% | | 5% |
+
+  The meniscal stress changes are 7-12% from h1_0 to h0_7, so they about halve per level,
+  where on 0.2.5 the medial meniscus had stalled. At least 97.6% of each region's compared
+  volume has gamma <= 1. A finer production meniscus would meet 5% at a cost to every
+  solve. Differences in meniscal stress below about 7.5% should not be read as more than
+  mesh error. These are free solves, two of them made outside the pipeline; the replayed
+  verdict is still to come.
 - Re-running only the `mesh_convergence` rule reuses every solved level; Snakemake
   re-runs it when its config changes. The comparison takes ~10 s for knee_contact's four
   levels (up to 229k elements).
@@ -91,9 +194,7 @@ high counts as a change.
   defaults.
 - Not done yet:
   - comparing on the finest mesh's nodes instead of element centres;
-  - Richardson extrapolation / GCI on the RMS changes (ADR-0012);
-  - a 3-D view of the difference field in the dashboard. That would show where meniscal
-    compression changes.
+  - Richardson extrapolation / GCI on the RMS changes (ADR-0012).
 
 ## Alternatives considered
 - **Keep percentiles as the criterion:** they miss hot spots that move. They are kept

@@ -22,6 +22,7 @@ from trame.widgets import html
 from trame.widgets import vtk as vtk_widgets
 from trame.widgets import vuetify3 as v3
 
+from ..fields import is_nodal
 from ..io.febio_result import Variable
 from .pipeline import Display, ResultView
 from .results import ResultEntry
@@ -136,7 +137,7 @@ class ResultPanel:
             measure=("effective" if "effective" in measures else measures[0]) if measures else None,
             copies=[SUM if c == "" else c for c in self.result_view.copies(variable)],
             copy=SUM,
-            can_smooth=v is not None and v.location != "node",
+            can_smooth=v is not None and v.location != "node" and not is_nodal(v.name),
         )
         kind = "surface" if v is not None and v.location == "surface" else "solid"
         if kind != self._kind:

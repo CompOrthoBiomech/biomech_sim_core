@@ -18,10 +18,14 @@ from pyfebio.model import Model
 
 from biomech_sim_core.catalog import InMemoryCatalog
 from biomech_sim_core.catalog.spool import ingest_spool
-from biomech_sim_core.models import FileFormat, MeshMeta, ModelDefinitionMeta, SegmentationMeta, SimulationResultMeta
+from biomech_sim_core.models import CoordinateFrame, FileFormat, MeshMeta, ModelDefinitionMeta, SegmentationMeta, SimulationResultMeta
+from biomech_sim_core.remote import RemoteRunner
 from biomech_sim_core.steps import febio, ingest, qoi
 from biomech_sim_core.workflow import RUN_ID_ENV, ArtifactHandle, WorkflowContext
 
+from .test_remote import CONFIG, ENDED, LOG, RUNNING, FakeSsh
+
+FRAME = CoordinateFrame(name="scan 2", convention="RAS")
 FEBIO_CFG: dict[str, Any] = {
     "executable": "febio4",
     "version": "4.x",
@@ -51,7 +55,7 @@ def mesh_handle(ctx, tmp_path) -> Path:
         arts = {}
         for s in ("femur", "tibia"):
             (act.workdir / f"{s}.vtu").write_bytes(s.encode())
-            meta = MeshMeta(n_points=1, n_cells=1, cell_types=["tri3"])
+            meta = MeshMeta(n_points=1, n_cells=1, cell_types=["tri3"], frame=FRAME, contains_facial_surface=s == "tibia")
             arts[s] = act.produce(act.workdir / f"{s}.vtu", name=f"{s}_mesh", format=FileFormat.VTU, metadata=meta)
     path = tmp_path / "handles" / "mesh.json"
     ArtifactHandle(activity_id=act.id, artifacts=arts).write(path)
@@ -89,6 +93,7 @@ def test_build_model_records_the_study_builder(ctx, mesh_handle, tmp_path):
     art = ArtifactHandle.read(out).one("model")
     assert art.format is FileFormat.FEBIO_FEB and isinstance(art.metadata, ModelDefinitionMeta)
     assert art.metadata.summary["structures"] == ["femur", "tibia"]
+    assert art.metadata.frame == FRAME and art.metadata.contains_facial_surface  # from its meshes
     assert art.generated_by is not None
     assert _activity(ctx, art.generated_by).code_ref == f"{__name__}:study_model"
 
@@ -112,11 +117,42 @@ def test_run_records_convergence(ctx, mesh_handle, tmp_path, monkeypatch, exit_c
     meta = handle.one("xplt").metadata
     assert isinstance(meta, SimulationResultMeta)
     assert meta.converged is converged and meta.solver.version == "4.13.0"
+    assert meta.frame == FRAME and meta.contains_facial_surface  # the model's
     assert handle.one("log").name == "febio_log"
+
+    monkeypatch.setenv("FAKE_LOG", "------- converged at time : 0.8")  # killed: the log just stops
+    with pytest.raises(RuntimeError, match="stopped or crashed"):
+        febio.run(ctx, "s1", model, {**FEBIO_CFG, "executable": str(exe)}, 2, tmp_path / "handles" / "run3.json")
+    cat = InMemoryCatalog()
+    ingest_spool(ctx.storage.spool_dir, cat, move=False)
+    [stopped] = [a for a in cat.activities.values() if a.status.value == "failed"]
+    assert [a.name for a in cat.artifacts.values() if a.generated_by == stopped.id] == ["febio_log"]  # no partial plot file
 
     monkeypatch.setenv("FAKE_NO_PLOT", "1")  # FEBio could not start: the activity fails
     with pytest.raises(RuntimeError, match="no plot file"):
         febio.run(ctx, "s1", model, {**FEBIO_CFG, "executable": str(exe)}, 2, tmp_path / "handles" / "run2.json")
+
+
+def test_febio_step_records_the_remote_machine(ctx, mesh_handle, tmp_path, monkeypatch):
+    ssh = FakeSsh(tmp_path / "there", [RUNNING, ENDED], {"run.xplt": b"xplt", "run.log": LOG.encode()})
+    ctx.remote_febio = CONFIG
+    monkeypatch.setattr(febio, "RemoteRunner", lambda config: RemoteRunner(config, ssh))
+    monkeypatch.setattr(febio, "run_job", lambda config, *args, **kw: RemoteRunner(config, ssh).run(*args, **kw))
+    model, out = tmp_path / "model.json", tmp_path / "run.json"
+    febio.build_model(ctx, "s1", mesh_handle, FEBIO_CFG, model, build=study_model)
+    febio.run(ctx, "s1", model, {**FEBIO_CFG, "executable": "not used here"}, 12, out)
+    handle = ArtifactHandle.read(out)
+    meta = handle.one("xplt").metadata
+    assert isinstance(meta, SimulationResultMeta) and meta.converged and meta.solver.version == "4.13.0"
+    catalog = InMemoryCatalog()
+    ingest_spool(ctx.storage.spool_dir, catalog, move=False)
+    assert handle.activity_id is not None
+    activity = catalog.get_activity(handle.activity_id)
+    machine = activity.parameters["remote"]
+    assert isinstance(machine, dict) and machine["host"] == "box" and machine["computer_name"] == "BOX"
+    assert activity.environment_id is not None
+    tool = catalog.environments[activity.environment_id].tools[0]
+    assert tool.path == "box:C:\\FEBio\\febio4.exe" and tool.digest == "sha256:" + "ab" * 32
 
 
 def test_qoi_extract_summarises_every_variable(ctx, tmp_path):

@@ -21,6 +21,12 @@ without a database lookup. One WorkflowRun id per `snakemake` invocation is
 created in `onstart` and passed to jobs through the BIOMECH_SIM_WORKFLOW_RUN_ID
 environment variable.
 
+How a run ends
+--------------
+A Snakefile calls `prepare()` before its rules and `end_run()` in `onsuccess` and
+`onerror`. Every run then ends as completed, failed or aborted, and after an aborted
+run the next one starts from the results before it (ADR-0019, `runs.py`).
+
 Production runs
 ---------------
 With `provenance: {require_clean_tree: true}` in the config (the Kamiak profile
@@ -35,6 +41,8 @@ from __future__ import annotations
 import getpass
 import json
 import os
+import signal
+import threading
 from collections.abc import Iterable, Mapping, Sequence
 from functools import cached_property
 from importlib import metadata
@@ -48,8 +56,10 @@ from .capture.environment import capture_git
 from .capture.tracker import Tracker
 from .catalog.spool import SpoolCatalog
 from .models import Agent, AgentKind, Artifact, Study, Subject, ToolVersion, WorkflowRun
-from .models.common import BioSimModel
+from .models.common import BioSimModel, utcnow
 from .models.provenance import GitState, RunPurpose
+from .remote import RemoteConfig
+from .runs import JOURNAL_ENV, OrphanedJobsError, RunJournal, check_not_aborted, join_run, journals
 from .storage.local import LocalBlobStore
 
 #: Namespace for name-derived ids. Never change it: ids would stop matching.
@@ -91,12 +101,16 @@ class ArtifactHandle(BioSimModel):
 
     activity_id: UUID | None = None
     artifacts: dict[str, Artifact] = Field(default_factory=dict)
+    #: Set by `write`: the run that made it, so an aborted run's handles can be put back (ADR-0019).
+    workflow_run_id: UUID | None = None
 
     def write(self, path: Path | str) -> None:
+        run_id = workflow_run_id()
+        check_not_aborted(run_id)
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(path.suffix + ".tmp")
-        tmp.write_text(self.model_dump_json(indent=2))
+        tmp.write_text(self.model_copy(update={"workflow_run_id": run_id}).model_dump_json(indent=2))
         tmp.replace(path)
 
     @classmethod
@@ -123,6 +137,9 @@ class ProvenanceConfig(BioSimModel):
     #: `--config provenance='{purpose: exploratory}'` for a try-out of the production
     #: Snakefile, so its outputs are drafts whatever the state of the code.
     purpose: RunPurpose | None = None
+    #: Continue from what this workflow's last aborted run finished, instead of from the
+    #: results before it (ADR-0019). The run is then a draft.
+    resume_aborted: bool = False
 
 
 class UnpinnedCodeError(RuntimeError):
@@ -181,12 +198,21 @@ class WorkflowContext:
         workflow_name: str,
         repo: Path,
         provenance: ProvenanceConfig | None = None,
+        remote_febio: RemoteConfig | None = None,
+        handles_dir: str = "handles",
     ) -> None:
         self.study_cfg = study
         self.storage = storage
         self.provenance = provenance or ProvenanceConfig()
+        #: Solve on this machine instead of here (ADR-0018).
+        self.remote_febio = remote_febio
         self.workflow_name = workflow_name
         self.repo = repo
+        self.handles_dir = handles_dir
+        self._prepared = False  # `prepare` was called: this run records how it ends
+        self._journal: RunJournal | None = None
+        self._stopped: str | None = None  # the signal that stopped this run
+        self._signals: dict[int, Any] = {}
         self.study_id = stable_uuid("study", study.slug)
         self.username = getpass.getuser()
         self.agent_id = stable_uuid("agent", self.username)
@@ -204,10 +230,110 @@ class WorkflowContext:
     def from_config(cls, config: Mapping[str, Any], workflow_name: str, repo: Path | str = ".") -> WorkflowContext:
         storage = StorageConfig.model_validate({k: _expand(v) for k, v in config["storage"].items()})
         provenance = ProvenanceConfig.model_validate(config.get("provenance") or {})
-        return cls(StudyConfig.model_validate(config["study"]), storage, workflow_name, Path(repo), provenance)
+        remote = RemoteConfig.model_validate(config["remote_febio"]) if config.get("remote_febio") else None
+        return cls(
+            StudyConfig.model_validate(config["study"]),
+            storage,
+            workflow_name,
+            Path(repo),
+            provenance,
+            remote,
+            str(config.get("handles_dir", "handles")),
+        )
 
     def subject_id(self, pseudonym: str) -> UUID:
         return stable_uuid("subject", self.study_cfg.slug, pseudonym)
+
+    # -- how runs end (ADR-0019) -------------------------------------------------------
+    def prepare(self) -> None:
+        """Call once in the Snakefile, before any rule: clears up after runs that died
+        (nothing they made is used), so that Snakemake plans from the results before them,
+        or from the aborted run's with `provenance.resume_aborted`. Does nothing in jobs.
+
+        Runs of a Snakefile that calls this must end with `end_run`."""
+        self._prepared = True
+        if RUN_ID_ENV in os.environ:
+            join_run()  # a job
+            return
+        resume = self.provenance.resume_aborted
+        if resume and self.provenance.require_clean_tree:
+            raise UnpinnedCodeError("provenance.resume_aborted builds on an aborted run, so it cannot be used with require_clean_tree")
+        for journal in journals(self.repo.resolve()):
+            state = journal.read()
+            if state.state == "running":
+                alive = journal.alive()
+                if alive is None:
+                    print(
+                        f"biomech_sim_core: run {state.run_id} ({state.workflow_name}) on {state.host} has not ended. If it is dead, run "
+                        "`python -m biomech_sim_core.maintenance settle . --force` before starting this one"
+                    )
+                if alive is not False:
+                    continue
+                if journal.jobs_alive():
+                    raise OrphanedJobsError(
+                        f"run {state.run_id} ({state.workflow_name}) was killed, but steps it started are still running; "
+                        "wait for them to end or stop them, then start again"
+                    )
+            self.settle(journal, "no ending was recorded (killed, crashed or power lost)")
+            if state.workflow_name != self.workflow_name:
+                continue
+            journal.arrange("after" if resume else "before")
+            if resume:
+                print(f"biomech_sim_core: resuming aborted run {state.run_id}; the results cannot be cited (ADR-0019)")
+
+    def settle(self, journal: RunJournal, note: str) -> None:
+        """Mark a run as aborted and put back the handles from before it. Repeatable."""
+        state = journal.settle()
+        if not state.recorded:
+            self.catalog.end_workflow_run(state.run_id, "aborted", utcnow(), note)
+            journal.update(recorded=True)
+            print(
+                f"biomech_sim_core: run {state.run_id} ({state.workflow_name}) was ABORTED ({note}). Nothing it made is used: "
+                f"{len(state.touched)} handles are back to what they were before it. To continue from its finished steps instead: "
+                "--config provenance='{resume_aborted: true}'"
+            )
+
+    def end_run(self, success: bool) -> None:
+        """Record how the run ended (Snakemake `onsuccess` / `onerror`): completed, failed,
+        or aborted if it was stopped by Ctrl-C or SIGTERM."""
+        journal, self._journal = self._journal, None
+        if journal is None:
+            return
+        for signum, handler in self._signals.items():
+            signal.signal(signum, handler)
+        self._signals = {}
+        run_id = journal.read().run_id
+        if not success and self._stopped:
+            self.settle(journal, f"stopped by {self._stopped}")
+            journal.release()
+        else:
+            self.catalog.end_workflow_run(run_id, "completed" if success else "failed", utcnow())
+            journal.delete()
+        os.environ.pop(RUN_ID_ENV, None)
+        os.environ.pop(JOURNAL_ENV, None)
+
+    def _start_journal(self, run_id: UUID) -> None:
+        root = self.repo.resolve()
+        for old in journals(root):  # this run replaces or continues this workflow's aborted ones
+            if old.read().state == "aborted" and old.read().workflow_name == self.workflow_name:
+                old.delete()
+        self._journal = RunJournal.create(root, run_id, self.workflow_name, self.handles_dir)
+        os.environ[JOURNAL_ENV] = str(self._journal.path)
+        if threading.current_thread() is not threading.main_thread():
+            return  # signal handlers can only be set in the main thread
+
+        def note(signum: int, previous: Any) -> Any:
+            def handler(number: int, frame: Any) -> None:
+                self._stopped = signal.Signals(number).name
+                previous(number, frame)
+
+            return handler
+
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            previous = signal.getsignal(signum)
+            if callable(previous):  # Snakemake's or Python's own; not "ignore" or "kill"
+                self._signals[signum] = previous
+                signal.signal(signum, note(signum, previous))
 
     def register_run(self, subjects: Mapping[str, Mapping[str, Any]], purpose: RunPurpose = "production") -> UUID:
         """Spool the study, subjects, agent and WorkflowRun. Call once per invocation
@@ -228,6 +354,8 @@ class WorkflowContext:
                 )
         purpose = self.provenance.purpose or purpose
         draft_reasons = draft_reasons_for(git, _local_core_install(), purpose)
+        resumed = [s for j in journals(self.repo.resolve()) if (s := j.read()).state == "aborted" and s.in_place == "after"]
+        draft_reasons += [f"resumes aborted run {s.run_id}" for s in resumed if s.workflow_name == self.workflow_name]
         study = Study(id=self.study_id, **self.study_cfg.model_dump())
         self.catalog.add_study(study)  # validates head/neck policy before any work
         for pseudonym, info in subjects.items():
@@ -251,10 +379,13 @@ class WorkflowContext:
             workflow_version=(git.commit + ("-dirty" if git.dirty else "")) if git else None,
             purpose=purpose,
             draft_reasons=draft_reasons,
+            records_outcome=self._prepared,
         )
         if draft_reasons:
             print(f"biomech_sim_core: this run is a DRAFT ({'; '.join(draft_reasons)}); its outputs cannot be cited (ADR-0015)")
         self.catalog.add_workflow_run(run)
+        if self._prepared:
+            self._start_journal(run.id)
         return run.id
 
     def tracker(self, tools: Sequence[ToolVersion] = ()) -> Tracker:

@@ -377,7 +377,7 @@ requires-dist = [
     { name = "deltalake", marker = "extra == 'tables'", specifier = ">=0.22" },
     { name = "h5py", marker = "extra == 'febio'", specifier = ">=3.11" },
     { name = "h5py", marker = "extra == 'mesh'", specifier = ">=3.11" },
-    { name = "kneemesh", marker = "extra == 'kneemesh'", specifier = ">=0.2.4" },
+    { name = "kneemesh", marker = "extra == 'kneemesh'", specifier = ">=0.2.6" },
     { name = "meshio", marker = "extra == 'febio'", specifier = ">=5.3" },
     { name = "obstore", marker = "extra == 's3'", specifier = ">=0.4" },
     { name = "polars", marker = "extra == 'dashboard'", specifier = ">=1.10" },
@@ -385,7 +385,7 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.2" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pydantic-settings", specifier = ">=2.5" },
-    { name = "pyfebio", marker = "extra == 'febio'", specifier = ">=0.3.1" },
+    { name = "pyfebio", marker = "extra == 'febio'", specifier = ">=0.3.2" },
     { name = "pynrrd", marker = "extra == 'imaging'", specifier = ">=1.0" },
     { name = "pyyaml", marker = "extra == 'dashboard'", specifier = ">=6" },
     { name = "simpleitk", marker = "extra == 'imaging'", specifier = ">=2.4" },
@@ -1181,7 +1181,7 @@ wheels = [
 
 [[package]]
 name = "kneemesh"
-version = "0.2.4"
+version = "0.2.6"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "gmsh" },
@@ -1192,9 +1192,9 @@ dependencies = [
     { name = "simpleitk" },
     { name = "vtk" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/27/9a/a5341e827ec742d1f75cb641a3ab288b3ead02cdd5e76129784a88923959/kneemesh-0.2.4.tar.gz", hash = "sha256:355fc1ef2fb167ed83eaaa8e82f45913b38f6b2797652c09d2dbc99d8bd65545", size = 159091, upload-time = "2026-11-24T19:33:55.753Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/5e/0f/217717c691495d89e8dde849ba1a546c934d8224f64134929ff884403012/kneemesh-0.2.6.tar.gz", hash = "sha256:d56b0033f594825f1606171914bc7f368b9fcdef2803b7970715446586eec605", size = 168745, upload-time = "2026-12-03T00:40:09.56Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/87/94/01c44cf732ba004e32e5fdf2cae18b113871d9b8eb5365fea4de27a8473d/kneemesh-0.2.4-py3-none-any.whl", hash = "sha256:4d8a856bdaae217d7b4ff740713ec5e0e2a962d776ed6a31336e10351890fa0e", size = 176514, upload-time = "2026-11-24T19:33:54.383Z" },
+    { url = "https://files.pythonhosted.org/packages/49/47/d16ae065531a47ba10323f4bd6fe7a8f17c5f41e97b33fa74b38304ed6af/kneemesh-0.2.6-py3-none-any.whl", hash = "sha256:11069b9a7ba527914f0672ea686d5822c00ce13ba5658c66e00e44a08e2e91d2", size = 186261, upload-time = "2026-12-03T00:40:07.968Z" },
 ]
 
 [[package]]
@@ -2381,7 +2381,7 @@ wheels = [
 
 [[package]]
 name = "pyfebio"
-version = "0.3.1"
+version = "0.3.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "h5py" },
@@ -2389,9 +2389,9 @@ dependencies = [
     { name = "meshio", extra = ["all"] },
     { name = "pydantic-xml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/5b/86/4d1121d8ee2b80e943b4eb3b2bfcb7ea5343758500b1243a709ff933d92e/pyfebio-0.3.1.tar.gz", hash = "sha256:57abdb5ed8ea84f53f3eeaca63e2785509a129196089f7827100dcd760b4d24c", size = 37677, upload-time = "2026-11-23T20:41:23.195Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/53/c5/dd307c06f9ff25b6e48bdca3f44b54808cdee0b90488f44ad8ed27b490a5/pyfebio-0.3.2.tar.gz", hash = "sha256:0883928a2f10f8f70aa4e7cdcd06412d5ea5e9df89738b378162310785bf1e1b", size = 38575, upload-time = "2026-12-04T19:32:59.075Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/35/1d/e38c1f1f9728251b18ce1617a0b8592347225c9bcf43f9c91b910735d743/pyfebio-0.3.1-py3-none-any.whl", hash = "sha256:6cfa736d4d615d2ebebcf806b0395eafe47cb2ee2922d5fe8982339f016bc3a1", size = 44991, upload-time = "2026-11-23T20:41:22.01Z" },
+    { url = "https://files.pythonhosted.org/packages/36/27/6f4776013846c2073c1bbd45b9995c45a5a74b4d19ee7dfa2549ff2a29a8/pyfebio-0.3.2-py3-none-any.whl", hash = "sha256:720d98152c7ce0f30d57bcd5787d8a236b5f5cd008b3424f0365286203b655bf", size = 45900, upload-time = "2026-12-04T19:32:58.274Z" },
 ]
 
 [[package]]
