@@ -92,7 +92,7 @@ wheels = [
 [[package]]
 name = "biomech-sim-core"
 version = "0.1.1"
-source = { git = "ssh://git@github.com/CompOrthoBiomech/biomech_sim_core.git?rev=7042e24e48974bdce8a7840503f934aa233fae95#7042e24e48974bdce8a7840503f934aa233fae95" }
+source = { git = "ssh://git@github.com/CompOrthoBiomech/biomech_sim_core.git?rev=e7ccf567e4168e115f24ee3f5c9acb78e94f6d41#e7ccf567e4168e115f24ee3f5c9acb78e94f6d41" }
 dependencies = [
     { name = "pydantic" },
     { name = "pydantic-settings" },
@@ -811,7 +811,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "biomech-sim-core", extras = ["workflow"], git = "ssh://git@github.com/CompOrthoBiomech/biomech_sim_core.git?rev=7042e24e48974bdce8a7840503f934aa233fae95" },
+    { name = "biomech-sim-core", extras = ["workflow"], git = "ssh://git@github.com/CompOrthoBiomech/biomech_sim_core.git?rev=e7ccf567e4168e115f24ee3f5c9acb78e94f6d41" },
     { name = "scipy", specifier = ">=1.11" },
 ]
 
@@ -1576,7 +1576,7 @@ wheels = [
 
 [[package]]
 name = "pyfebio"
-version = "0.3.1"
+version = "0.3.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "h5py" },
@@ -1584,9 +1584,9 @@ dependencies = [
     { name = "meshio", extra = ["all"] },
     { name = "pydantic-xml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/5b/86/4d1121d8ee2b80e943b4eb3b2bfcb7ea5343758500b1243a709ff933d92e/pyfebio-0.3.1.tar.gz", hash = "sha256:57abdb5ed8ea84f53f3eeaca63e2785509a129196089f7827100dcd760b4d24c", size = 37677, upload-time = "2026-11-23T20:41:23.195Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/53/c5/dd307c06f9ff25b6e48bdca3f44b54808cdee0b90488f44ad8ed27b490a5/pyfebio-0.3.2.tar.gz", hash = "sha256:0883928a2f10f8f70aa4e7cdcd06412d5ea5e9df89738b378162310785bf1e1b", size = 38575, upload-time = "2026-12-04T19:32:59.075Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/35/1d/e38c1f1f9728251b18ce1617a0b8592347225c9bcf43f9c91b910735d743/pyfebio-0.3.1-py3-none-any.whl", hash = "sha256:6cfa736d4d615d2ebebcf806b0395eafe47cb2ee2922d5fe8982339f016bc3a1", size = 44991, upload-time = "2026-11-23T20:41:22.01Z" },
+    { url = "https://files.pythonhosted.org/packages/36/27/6f4776013846c2073c1bbd45b9995c45a5a74b4d19ee7dfa2549ff2a29a8/pyfebio-0.3.2-py3-none-any.whl", hash = "sha256:720d98152c7ce0f30d57bcd5787d8a236b5f5cd008b3424f0365286203b655bf", size = 45900, upload-time = "2026-12-04T19:32:58.274Z" },
 ]
 
 [[package]]
