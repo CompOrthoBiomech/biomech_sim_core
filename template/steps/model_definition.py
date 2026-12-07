@@ -1,4 +1,4 @@
-"""STUDY-SPECIFIC: femoral compression of a knee with menisci (pyfebio model).
+"""STUDY-SPECIFIC: tibiofemoral contact of a knee with menisci and ligaments (pyfebio model).
 
 Model (all parameters come from `febio.model` in config/config.yaml):
   * Femur and tibia: rigid bodies, as kneemesh meshed them (`<bone>.element_type`):
@@ -17,10 +17,12 @@ Model (all parameters come from `febio.model` in config/config.yaml):
     circumferentially; kneemesh's swept hex menisci do, and this is checked
     (`biomech_sim_core.knee.meniscus.circumferential_axis`).
   * Meniscal horns: each horn's nodes are attached with a rigid BC to their own
-    dummy rigid body, centred at the horn-node centroid. Dummy bodies have their
-    rotations free (a pin at the centroid). Their translations are fixed, except
-    that in "compress" they move down along e3 with the tibia's distraction, so the
-    horns end up where they started relative to the tibia.
+    dummy rigid body, centred at the horn-node centroid. Dummy bodies are fixed in
+    space with their rotations free (a pin at the centroid); the tibia is fixed too.
+  * Ligaments (`ligaments`): bundles of tension-only nonlinear springs from femur to
+    tibia, quadratic toe region up to strain lambda0 - 1, then linear; force scale
+    E * area. `prestretch` is the stretch of the bundle in the imaged pose (< 1: slack).
+    Their stiffness ramps up from 0 over the first phase, so they do not pull at t = 0.
   * Contact: sliding-elastic, one interface per configured pair (primary first):
     menisci (primary) against the femoral and tibial cartilage and against the
     femur and tibia bone surfaces; femoral cartilage (primary) against each tibial
@@ -28,46 +30,18 @@ Model (all parameters come from `febio.model` in config/config.yaml):
     superior/inferior by the face normal relative to e3. A bone's `surface` is its
     whole shell, or the boundary of its solid mesh, wound outward. Each interface has
     its own copies of its two surfaces, <surface>@<other surface> (also the names in
-    the plot file's surface data). `pairs` (optional) are defined in the compress
-    and load steps; `global_pairs` at model level (all steps; with distraction they
-    must not overlap initially). Each
-    pair's overclosure on the mesh is printed at build time.
-  * Grood & Suntay joint coordinate system (as in pyfebio's openknee_elastic
-    example): tibia -e3- tibiaGhost -e2- femurGhost -e1- femur, cylindrical joints.
-    The femur's e3 translation is driven with ordinary rigid-body BCs/loads (FEBio
-    connectors don't carry prescribed values smoothly across steps). The other five
-    DoFs (rotations, AP along e2, ML along e1) are held at 0 by `hold_with`:
-    rigid_bc - plain rigid-body BCs; the AP/ML translations in
-      `free_translations` are released in the steps in `free_in`, so the femur
-      can settle to equilibrium on the contact surfaces. `prescribed_motion` (set by
-      the mesh-convergence workflow, not the config) prescribes such released
-      translations along a recorded path instead, so every mesh is compared in the
-      same settled pose;
-    joints - the joint chain, in the steps in `connectors_in` (free elsewhere).
-  * Steps (each 1.0 of analysis time; "distract" is skipped when
-    `distraction.enabled` is false, e.g. when kneemesh's B-rep overclosure removal
-    has already moved the structures apart, and the other steps start 1.0 earlier):
-      1. "distract", contact off: segmentations overlap slightly, so along e3 the
-         tibia is lowered by the largest meniscus/tibia-side overclosure and the
-         femur raised by the largest femur-side/meniscus overclosure, each measured
-         on the mesh plus `distraction.clearance_mm`; if a femur-side/tibia-side
-         pair (cartilage-cartilage) overlaps by more than their sum, the remainder
-         is split between the two. The dummy horn bodies are fixed, so
-         the menisci stay in place.
-      2. "compress", contact on, displacement control: the dummy horn bodies move
-         down along e3 by the tibia's distraction, back to their original pose
-         relative to the tibia, and the femur is driven along e3 to
-         `-compression.displacement_mm` relative to the original femur-tibia pose.
-         So at the end of compress tibia, horns and femur are back in their
-         segmented relative poses (whatever step 1 had to distract), and contact
-         resolves the segmentations' overclosure.
-      3. "load", load control: the femur's e3 displacement is released and a
-         compressive rigid force along -e3 is ramped from 0 to
-         `compression.force_N`.
-    Each step has `time_steps` evenly spaced must points. They set dtmax and, with
-    PLOT_MUST_POINTS, the plot output times. A step's `plot_level` overrides
-    `solver.plot_level`, e.g. PLOT_NEVER in distract and compress to write only the
-    load step (FEBio still writes the load step's start state, t = 2.0).
+    the plot file's surface data). Each pair's overclosure on the mesh is printed at
+    build time (kneemesh's overclosure removal should leave none).
+  * Joint (`joint`): the femur moves relative to the fixed tibia in the Grood & Suntay
+    joint coordinate system, in one analysis step divided into phases
+    (`biomech_sim_core.grood_suntay`, ADR-0020): each phase gives rotations and
+    translations to reach, or moments and forces on the free ones, and the stiffness
+    of the soft springs that hold a free joint until contact and ligaments do. The
+    femur's and tibia's centres of mass are the joint origins. Each phase has
+    `time_steps` evenly spaced must points (dtmax and, with PLOT_MUST_POINTS, the
+    plot output times). `prescribed_motion` (set by the mesh-convergence workflow,
+    not the config) prescribes the femur's translations along a recorded path (image
+    axes), so every mesh is compared in the same settled pose.
 
 Contract: `build_model(mesh_paths, params) -> pyfebio.model.Model`
   * mesh_paths: {structure: path to kneemesh .vtu}: one solid cell block and its
@@ -81,7 +55,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 import meshio
 import numpy as np
@@ -89,6 +63,7 @@ import pyfebio as feb
 from numpy.typing import NDArray
 from scipy.spatial import KDTree
 
+from biomech_sim_core.grood_suntay import POSE_DATA, Axis, JointFrame, JointSettings, Phase, add_joint
 from biomech_sim_core.knee.meniscus import circumferential_axis
 
 _NOT_SETS = {"node_id", "element_id", "structure", "scaled_jacobian", "frobenius_aspect", "warp"}
@@ -320,9 +295,10 @@ _QN_METHODS = {
 
 
 def _control(time_steps: int, step_size: float, solver: dict[str, Any], plot_level: str) -> feb.control.Control:
-    """Static step with line search; dtmax follows the must-point curve (load curve 4).
+    """Static step with line search; dtmax follows the must-point curve (load curve 1).
     `solver`: qn_method (full-Newton | Broyden | BFGS), max_refs (stiffness
-    reformations per time step), max_retries."""
+    reformations per time step), max_retries, opt_iter (iterations per time step the
+    time stepper aims for), symmetric_stiffness."""
     method = solver["qn_method"]
     if method not in _QN_METHODS:
         raise ValueError(f"solver.qn_method must be one of {sorted(_QN_METHODS)}, got {method!r}")
@@ -330,8 +306,15 @@ def _control(time_steps: int, step_size: float, solver: dict[str, Any], plot_lev
         time_steps=time_steps,
         step_size=step_size,
         plot_level=plot_level,  # ty: ignore[invalid-argument-type]  # validated by pyfebio
-        solver=feb.control.SolidSolver(qn_method=_QN_METHODS[method](), lsiter=10, max_refs=int(solver["max_refs"])),
-        time_stepper=feb.control.TimeStepper(dtmax=feb.control.TimeStepValue(lc=4), max_retries=int(solver["max_retries"])),
+        solver=feb.control.SolidSolver(
+            qn_method=_QN_METHODS[method](),
+            lsiter=10,
+            max_refs=int(solver["max_refs"]),
+            symmetric_stiffness=solver.get("symmetric_stiffness", "non-symmetric"),
+        ),
+        time_stepper=feb.control.TimeStepper(
+            dtmax=feb.control.TimeStepValue(lc=1), max_retries=int(solver["max_retries"]), opt_iter=int(solver.get("opt_iter", 11))
+        ),
     )
 
 
@@ -359,12 +342,13 @@ def build_model(mesh_paths: dict[str, Path], params: dict[str, Any]) -> feb.mode
         parts[name] = read_part(name, mesh_paths[name], offset)
         offset += len(parts[name].points)
 
-    gs = params["grood_suntay"]
-    e1, e2, e3 = (np.asarray(gs[k], dtype=float) / np.linalg.norm(gs[k]) for k in ("e1", "e2", "e3"))
-    up = e3  # compression is along -e3
+    joint = params["joint"]
+    frame = JointFrame(*(np.asarray(joint[k], dtype=float) for k in ("femur_origin", "tibia_origin", "e1", "e3")))
+    up = frame.e3  # superior: compression is along -e3
     femur_c, tibia_c = (parts[b].points.mean(0) for b in ("femur", "tibia"))
     if (femur_c - tibia_c) @ up <= 0:
-        raise ValueError(f"grood_suntay.e3 {e3.tolist()} does not point from the tibia toward the femur")
+        raise ValueError(f"joint.e3 {up.tolist()} does not point from the tibia toward the femur")
+    origins = {"femur": frame.femur_origin, "tibia": frame.tibia_origin}
     for name, part in parts.items():
         if name.endswith("meniscus"):
             _split_meniscus(part, up)
@@ -376,7 +360,9 @@ def build_model(mesh_paths: dict[str, Path], params: dict[str, Any]) -> feb.mode
         model.mesh_.add_node_domain(feb.mesh.numpy_to_nodes(part.points, name=name, offset=part.node_offset))
         if name in bones:
             # Rigid body: a shell (tri3/tri6/quad4/quad8) or a tet4/tet10 solid.
-            model.material_.add_material(feb.material.RigidBody(name=name, center_of_mass=",".join(f"{c:.6g}" for c in part.points.mean(0))))
+            # Centre of mass: the joint origin (femur, tibia), where loads act and poses are logged.
+            center = origins.get(name, part.points.mean(0))
+            model.material_.add_material(feb.material.RigidBody(name=name, center_of_mass=",".join(f"{c:.10g}" for c in center)))
             if part.shell is not None and part.shell_type in _SHELLS:
                 elements, etype = part.ids(part.shell), part.shell_type
                 model.meshdomains_.add_shell_domain(feb.meshdomains.ShellDomain(name=name, mat=name, shell_thickness=params["shell_thickness_mm"]))
@@ -431,263 +417,130 @@ def build_model(mesh_paths: dict[str, Path], params: dict[str, Any]) -> feb.mode
             model.boundary_.add_bc(feb.boundary.BCRigid(name=f"{name}_{horn}_to_{body}", node_set=f"{name}_{horn}", rb=str(mat_ids[body])))
             dummies.append(body)
 
-    # Contact surfaces and sliding-elastic interfaces. `pairs` (optional) are defined in
-    # the compress and load steps (off in distract); `global_pairs` once at model level,
-    # active in every step. FEBio only writes contact pressure/gap to the plot file
-    # for a step-level interface in the first step that defines it, so the load-step
-    # copies of `pairs` are missing from the plot (reproducer: kc_repro). Without a
-    # distract step, make every pair global.
+    # Contact surfaces and sliding-elastic interfaces, at model level (one analysis step).
     # Each interface gets its own copy of both surfaces, named <surface>@<other surface>
     # (e.g. femoral_cartilage_articular_side@medial_tibial_cartilage_articular_side):
     # FEBio writes a surface to the plot file once, with the contact pressure/gap of
     # only the first interface that uses it, so a surface shared by several interfaces
     # would hide the others' contact.
-    contact = feb.contact.Contact()
-    step_pairs = [tuple(pair) for pair in params["contact"].get("pairs", [])]
-    global_pairs = [tuple(pair) for pair in params["contact"].get("global_pairs", [])]
-    all_pairs = [*step_pairs, *global_pairs]
-    if len(set(all_pairs)) != len(all_pairs):
-        raise ValueError(f"contact: duplicate pairs in {all_pairs}")
-    for primary, secondary in all_pairs:
+    pairs = [tuple(pair) for pair in params["contact"]["pairs"]]
+    if len(set(pairs)) != len(pairs):
+        raise ValueError(f"contact: duplicate pairs in {pairs}")
+    for primary, secondary in pairs:
         for surf, other in ((primary, secondary), (secondary, primary)):
             part_name, set_name = _split_surface_name(surf, parts)
             model.mesh_.add_surface(_surface(f"{surf}@{other}", parts[part_name], set_name))
         pair = f"{primary}--{secondary}"
         model.mesh_.add_surface_pair(feb.mesh.SurfacePair(name=pair, primary=f"{primary}@{secondary}", secondary=f"{secondary}@{primary}"))
-        interface = feb.contact.SlidingElastic(name=pair, surface_pair=pair, **params["contact"]["settings"])
-        (model.contact_ if (primary, secondary) in global_pairs else contact).add_contact(interface)
+        model.contact_.add_contact(feb.contact.SlidingElastic(name=pair, surface_pair=pair, **params["contact"]["settings"]))
 
-    # Overclosure of every contact pair on the mesh (along e3), by which side of the
-    # joint each surface moves with: femur side (femur + attached cartilage), tibia
-    # side, menisci. Always reported; it drives the optional distraction (step 1).
-    dist, comp = params["distraction"], params["compression"]
-    distract = bool(dist.get("enabled", True))
-    menisci = [n for n in parts if n.endswith("meniscus")]
-    side = {n: "femur" for n in ["femur", *bones["femur"].get("attached", [])]}
-    side |= {n: "tibia" for n in ["tibia", *bones["tibia"].get("attached", [])]}
-    side |= {m: "meniscus" for m in menisci}
+    # Overclosure of every contact pair on the mesh (along e3), upper surface against
+    # lower by which side of the joint each moves with: femur side (femur + attached
+    # cartilage), menisci, tibia side.
+    rank = {n: 0 for n in ["femur", *bones["femur"].get("attached", [])]}
+    rank |= {n: 1 for n in parts if n.endswith("meniscus")}
+    rank |= {n: 2 for n in ["tibia", *bones["tibia"].get("attached", [])]}
     overclosure: dict[tuple[str, str], float] = {}
-    for a, b in all_pairs:
-        (pa, sa), (pb, sb) = _split_surface_name(a, parts), _split_surface_name(b, parts)
-        if (side[pa], side[pb]) in (("tibia", "femur"), ("tibia", "meniscus"), ("meniscus", "femur")):
-            (pa, sa), (pb, sb) = (pb, sb), (pa, sa)  # (upper, lower)
-        overclosure[(a, b)] = _overclosure(parts[pa], sa, parts[pb], sb, up)
+    for a, b in pairs:
+        upper, lower = sorted((_split_surface_name(a, parts), _split_surface_name(b, parts)), key=lambda s: rank[s[0]])
+        overclosure[(a, b)] = _overclosure(parts[upper[0]], upper[1], parts[lower[0]], lower[1], up)
     worst = max(overclosure, key=lambda pair: overclosure[pair])
     print(f"overclosure on the mesh: max {overclosure[worst]:.3f} mm ({worst[0]} / {worst[1]})")
-    lower_tibia = lift_femur = 0.0
-    if distract:
-        # Femur side is raised, tibia side lowered, menisci stay. A femur-side/tibia-side
-        # pair needs the sum of both.
-        clearance = float(dist["clearance_mm"])
-        femoral_gap = tibial_gap = through_gap = 0.0
-        for (a, b), gap in overclosure.items():
-            (pa, _), (pb, _) = _split_surface_name(a, parts), _split_surface_name(b, parts)
-            if (side[pa], side[pb]) in (("tibia", "femur"), ("tibia", "meniscus"), ("meniscus", "femur")):
-                pa, pb = pb, pa  # (upper, lower)
-            match side[pa], side[pb]:
-                case "femur", "meniscus":
-                    femoral_gap = max(femoral_gap, gap)
-                case "meniscus", "tibia":
-                    tibial_gap = max(tibial_gap, gap)
-                case "femur", "tibia":
-                    through_gap = max(through_gap, gap)
-                case pair:
-                    raise ValueError(f"contact pair {a} / {b}: no distraction rule for sides {pair}")
-            if (a, b) in global_pairs and gap > float(params["contact"]["settings"]["gaptol"]):
-                raise ValueError(f"global contact pair {a} / {b} overlaps by {gap:.3f} mm at the start; it would act during distraction")
-        lower_tibia, lift_femur = tibial_gap + clearance, femoral_gap + clearance
-        if (deficit := through_gap + clearance - lower_tibia - lift_femur) > 0:
-            lower_tibia, lift_femur = lower_tibia + deficit / 2, lift_femur + deficit / 2
-        print(
-            f"distraction: femoral {femoral_gap:.3f}, tibial {tibial_gap:.3f}, femur-tibia {through_gap:.3f} mm "
-            f"-> tibia lowered {lower_tibia:.3f}, femur raised {lift_femur:.3f} mm"
-        )
 
-    # Steps, each spanning 1.0 of analysis time.
-    names = (["distract"] if distract else []) + ["compress", "load"]
-    start_of = {name: float(i) for i, name in enumerate(names)}
-    t_compress, t_load = start_of["compress"], start_of["load"]
-    d, force = float(comp["displacement_mm"]), float(comp["force_N"])
-
-    # Load curves (positions in mm along e3, absolute from the original pose).
-    #   1: tibia: lowered by its overclosure during distraction, then held
-    #   2: femur: raised by its overclosure during distraction, then driven to
-    #      -displacement_mm relative to the tibia's held position by the end of
-    #      compress (so relative to the original femur-tibia pose)
-    #   3: load-step force scale 0 -> 1
-    #   4: must points (plot output times) and dtmax for every step
-    #   5: dummy horn bodies: held during distraction, then lowered with the tibia
-    #      during compress (back to their original pose relative to it)
-    curves = {
-        1: [(0.0, 0.0), (t_compress, -lower_tibia)],
-        2: [(0.0, 0.0), (t_compress, lift_femur), (t_load, -d - lower_tibia)],
-        3: [(t_load, 0.0), (t_load + 1.0, 1.0)],
-        5: [(t_compress, 0.0), (t_load, -lower_tibia)],
-    }
-    must = [
-        (start_of[n] + (j + 1) / params["steps"][n]["time_steps"], 1.0 / params["steps"][n]["time_steps"])
-        for n in names
-        for j in range(params["steps"][n]["time_steps"])
-    ]
-    curves[4] = must
-    for lc in sorted(curves):  # FEBio wants the ids in order
-        # Without distraction t_compress is 0: drop the repeated time 0.
-        pts = [pt for i, pt in enumerate(curves[lc]) if i == 0 or pt[0] > curves[lc][i - 1][0]]
-        points = feb.loaddata.CurvePoints(points=[f"{t:.6g},{v:.6g}" for t, v in pts])
-        if lc == 4:
-            model.loaddata_.add_load_curve(feb.loaddata.LoadCurve(id=lc, interpolate="STEP", points=points))
-        else:
-            model.loaddata_.add_load_curve(feb.loaddata.LoadCurve(id=lc, points=points))
-
-    # Tibia: rotations fixed, translation prescribed along e3 (curve 1).
-    tib, fem = str(mat_ids["tibia"]), str(mat_ids["femur"])
-    model.rigid_.add_rigid_bc(feb.rigid.RigidFixed(rb=tib, Ru_dof=1, Rv_dof=1, Rw_dof=1))
-    for dof, component in zip(("x", "y", "z"), up, strict=True):
-        model.rigid_.add_rigid_bc(feb.rigid.RigidPrescribed(rb=tib, dof=dof, value=feb.rigid.Value(lc=1, text=float(component))))
-
-    # Dummy horn bodies: rotations free (pin); translation prescribed along e3
-    # (curve 5), so fixed except while compress lowers them with the tibia.
+    # Dummy horn bodies: fixed in space, rotations free (a pin at the horn centroid).
     for body in dummies:
-        for dof, component in zip(("x", "y", "z"), up, strict=True):
-            model.rigid_.add_rigid_bc(feb.rigid.RigidPrescribed(rb=str(mat_ids[body]), dof=dof, value=feb.rigid.Value(lc=5, text=float(component))))
+        model.rigid_.add_rigid_bc(feb.rigid.RigidFixed(rb=str(mat_ids[body]), Rx_dof=1, Ry_dof=1, Rz_dof=1))
 
-    # Femur along e3 with ordinary rigid-body BCs/loads (global x/y/z dofs), so e3
-    # must lie along one image axis for a displacement that constrains e3 alone.
-    axis = int(np.argmax(np.abs(e3)))
-    if np.abs(np.delete(e3, axis)).max() > 1e-6:
-        raise ValueError(f"grood_suntay.e3 {e3.tolist()} must lie along an image axis to prescribe the femur along it alone")
-    femur_dof: Literal["x", "y", "z"] = ("x", "y", "z")[axis]
-    femur_sign = float(np.sign(e3[axis]))
+    # The phases of the one analysis step, and their must points (load curve 1: dtmax).
+    specs = [dict(spec) for spec in joint["phases"]]
+    time_steps = [int(spec.pop("time_steps")) for spec in specs]
+    phases = [Phase.model_validate(spec) for spec in specs]
+    must: list[tuple[float, float]] = []
+    start = 0.0
+    for phase, n in zip(phases, time_steps, strict=True):
+        must += [(start + (j + 1) * phase.duration / n, phase.duration / n) for j in range(n)]
+        start += phase.duration
+    points = feb.loaddata.CurvePoints(points=[f"{t:.8g},{dt:.8g}" for t, dt in must])
+    model.loaddata_.add_load_curve(feb.loaddata.LoadCurve(id=1, interpolate="STEP", points=points))
 
-    # Grood & Suntay joints for the other five femur DoFs (rotations, AP along e2,
-    # ML along e1), held at 0 in the steps listed in `grood_suntay.connectors_in`;
-    # elsewhere the femur is free in those DoFs and the (then unconnected) ghost
-    # bodies are fixed. The e3 joint holds internal-external rotation only.
-    # With hold_with: rigid_bc those DoFs are instead fixed by plain rigid-body BCs in
-    # every step (exact; equivalent because e3 lies along an image axis and e1, e2 are
-    # perpendicular to it), and no ghost bodies or joints are built.
-    hold_with = gs.get("hold_with", "joints")
-    if hold_with not in ("joints", "rigid_bc"):
-        raise ValueError(f"grood_suntay.hold_with must be 'joints' or 'rigid_bc', got {hold_with!r}")
-    femur_origin, tibia_origin = np.asarray(gs["femur_origin"], dtype=float), np.asarray(gs["tibia_origin"], dtype=float)
-    floating = (femur_origin + tibia_origin) / 2
-    ghosts = ("femurGhost", "tibiaGhost") if hold_with == "joints" else ()
-    for ghost in ghosts:
-        model.add_simple_rigid_body(origin=(float(floating[0]), float(floating[1]), float(floating[2])), name=ghost)
-        mat_ids[ghost] = len(model.material_.all_materials)
-    # rigid_bc: femur translations along `free_translations` (subset of e1, e2) are
-    # released in the steps listed in `free_in`; held translations must map onto
-    # image axes (both e1 and e2 held/free always does, since e3 is an image axis).
-    free = set(gs.get("free_translations", []))
-    if free - {"e1", "e2"}:
-        raise ValueError(f"grood_suntay.free_translations must be a subset of [e1, e2], got {sorted(free)}")
-    free_in = set(gs.get("free_in", []))
-    if free and free_in - set(names):
-        raise ValueError(f"grood_suntay.free_in names unknown steps {sorted(free_in - set(names))}; steps are {names}")
-    if "distract" in free_in and free:
-        raise ValueError("grood_suntay.free_in: the femur cannot be free in 'distract' (no contact there)")
-    other_axes = [a for a in range(3) if a != axis]
+    plan = add_joint(
+        model,
+        frame,
+        phases,
+        settings=JointSettings.model_validate(joint.get("settings", {})),
+        translation_paths=_replayed(params.get("prescribed_motion") or {}, frame),
+    )
+    for note in plan.approximations:
+        print(f"joint: {note}")
+    _add_ligaments(model, params.get("ligaments") or {}, mat_ids, ramp_until=phases[0].duration)
 
-    def held_axes(step: str) -> set[int]:
-        held = [d for k, d in (("e1", e1), ("e2", e2)) if not (k in free and step in free_in)]
-        if len(held) == 2:
-            return set(other_axes)
-        if not held:
-            return set()
-        (direction,) = held
-        a = int(np.argmax(np.abs(direction)))
-        if np.abs(np.delete(direction, a)).max() > 1e-6:
-            raise ValueError(f"holding only {direction.tolist()} needs it along an image axis (use joints, or free both e1 and e2)")
-        return {a}
+    model.control_ = _control(len(must), plan.duration / len(must), params["solver"], params["solver"]["plot_level"])
+    model.output_.add_plotfile(feb.output.OutputPlotfile(all_vars=[feb.output.Var(type=v) for v in params["plot_variables"]]))
+    # Femur and tibia poses (`grood_suntay.read_poses`) and rigid reaction forces, in run.log.
+    fem, tib = mat_ids["femur"], mat_ids["tibia"]
+    model.output_.add_logfile(feb.output.OutputLogfile(rigid_body_data=[feb.output.DataEntry(data=f"{POSE_DATA};Fx;Fy;Fz", text=f"{fem},{tib}")]))
+    return model
 
-    def hold_femur(step: str) -> feb.rigid.RigidFixed:
-        held = held_axes(step)
-        return feb.rigid.RigidFixed(
-            rb=fem, Rx_dof=1 if 0 in held else 0, Ry_dof=1 if 1 in held else 0, Rz_dof=1 if 2 in held else 0, Ru_dof=1, Rv_dof=1, Rw_dof=1
-        )
 
-    # prescribed_motion: {femur: {time: [...], x: [...], y: [...]}}, displacements from
-    # the original pose (mm, image axes), for axes released above.
-    motion = params.get("prescribed_motion") or {}
-    if unknown_bodies := set(motion) - {"femur"}:
-        raise ValueError(f"prescribed_motion: only the femur has released translations, got {sorted(unknown_bodies)}")
-    path = motion.get("femur", {})
-    released = {("x", "y", "z")[a] for n in names for a in other_axes if a not in held_axes(n)} if hold_with == "rigid_bc" else set()
-    if not_free := set(path) - {"time"} - released:
-        raise ValueError(f"prescribed_motion: femur axes {sorted(not_free)} are not released (released: {sorted(released)})")
-    replayed: dict[Literal["x", "y", "z"], int] = {}  # axis -> load curve
-    for a in ("x", "y", "z"):
-        if a in path:
-            replayed[a] = max(curves) + 1 + len(replayed)
-            points = feb.loaddata.CurvePoints(points=[f"{t:.6g},{v:.6g}" for t, v in zip(path["time"], path[a], strict=True)])
-            model.loaddata_.add_load_curve(feb.loaddata.LoadCurve(id=replayed[a], points=points))
+def _replayed(motion: dict[str, Any], frame: JointFrame) -> dict[Axis, tuple[list[float], NDArray[np.float64]]]:
+    """`prescribed_motion` {femur: {time: [...], x: [...], ...}}: displacements from the
+    imaged pose along image axes, as paths of the joint's translations along e1 and e2.
+    The tibia is fixed and the rotations must be held, so they are the same motion."""
+    if not motion:
+        return {}
+    if unknown := set(motion) - {"femur"}:
+        raise ValueError(f"prescribed_motion: only the femur can follow a path, got {sorted(unknown)}")
+    path = motion["femur"]
+    given = [a for a in "xyz" if a in path]
+    u = np.zeros((len(path["time"]), 3))
+    for a in given:
+        u[:, "xyz".index(a)] = path[a]
+    out: dict[Axis, tuple[list[float], NDArray[np.float64]]] = {}
+    for axis, e in (("e1", frame.axes[0]), ("e2", frame.axes[1])):
+        if np.abs(np.delete(e, ["xyz".index(a) for a in given])).max() > 1e-6:
+            raise ValueError(f"prescribed_motion: {axis} {e.tolist()} has components along image axes that are not given ({given})")
+        out[axis] = (list(path["time"]), u @ e)
+    return out
 
-    tol = gs["connector"]
 
-    def joint(name: str, a: str, b: str, origin: NDArray[np.float64], axis: NDArray[np.float64], **dofs: Any) -> feb.rigid.RigidCylindricalJoint:
-        return feb.rigid.RigidCylindricalJoint(
-            name=name,
-            body_a=str(mat_ids[a]),
-            body_b=str(mat_ids[b]),
-            joint_origin=_vec(origin),
-            joint_axis=_vec(axis),
-            laugon=tol["laugon"],
-            auto_penalty=1,
-            tolerance=0,
-            gaptol=tol["gaptol"],
-            angtol=tol["angtol"],
-            prescribed_rotation=1,
-            rotation=feb.rigid.Value(text=0.0),
-            **dofs,
-        )
-
-    held = {"prescribed_translation": 1, "translation": feb.rigid.Value(text=0.0)}
-    connectors_in = set(gs["connectors_in"]) if hold_with == "joints" else set()
-    unknown = connectors_in - {"distract", "compress", "load"}
-    if unknown:
-        raise ValueError(f"grood_suntay.connectors_in names unknown steps {sorted(unknown)}; steps are {names}")
-    connectors_in &= set(names)  # a skipped distract step may still be listed
-
-    def step_rigid(name: str) -> feb.rigid.Rigid:
-        rigid = feb.rigid.Rigid()
-        if name == "load":
-            for dof, component in zip(("Rx", "Ry", "Rz"), e3, strict=True):
-                if abs(component) > 1e-12:
-                    rigid.add_rigid_load(feb.rigid.RigidForceLoad(rb=fem, dof=dof, value=feb.rigid.Value(lc=3, text=-force * float(component))))
-        else:
-            rigid.add_rigid_bc(feb.rigid.RigidPrescribed(rb=fem, dof=femur_dof, value=feb.rigid.Value(lc=2, text=femur_sign)))
-        if hold_with == "rigid_bc":
-            rigid.add_rigid_bc(hold_femur(name))
-            for dof, lc in replayed.items():
-                if "xyz".index(dof) not in held_axes(name):
-                    rigid.add_rigid_bc(feb.rigid.RigidPrescribed(rb=fem, dof=dof, value=feb.rigid.Value(lc=lc, text=1.0)))
-        elif name in connectors_in:
-            rigid.add_rigid_connector(joint("E1_flexion_ML", "femurGhost", "femur", femur_origin, e1, **held))
-            rigid.add_rigid_connector(joint("E2_varus_valgus_AP", "tibiaGhost", "femurGhost", floating, e2, **held))
-            rigid.add_rigid_connector(joint("E3_internal_external", "tibia", "tibiaGhost", tibia_origin, e3, prescribed_translation=0))
-        else:
-            for ghost in ghosts:
-                rigid.add_rigid_bc(feb.rigid.RigidFixed(rb=str(mat_ids[ghost]), Rx_dof=1, Ry_dof=1, Rz_dof=1, Ru_dof=1, Rv_dof=1, Rw_dof=1))
-        return rigid
-
-    model.control_ = None  # each step carries its own Control
-    for i, name in enumerate(names):
-        n = params["steps"][name]["time_steps"]
-        plot_level = params["steps"][name].get("plot_level", params["solver"]["plot_level"])
-        model.step_.add_step(
-            feb.step.StepEntry(
-                id=i + 1,
-                name=name,
-                control=_control(n, 1.0 / n, params["solver"], plot_level),
-                contact=None if name == "distract" or not step_pairs else contact,
-                rigid=step_rigid(name),
+def _add_ligaments(model: feb.model.Model, ligaments: dict[str, dict[str, Any]], mat_ids: dict[str, int], ramp_until: float) -> None:
+    """One discrete set of springs (fibres) per ligament, proximal ends on the femur and
+    distal ends on the tibia; their stiffness ramps from 0 to full by `ramp_until`."""
+    if not ligaments:
+        return
+    ramp = max(c.id for c in model.loaddata_.load_controllers) + 1
+    model.loaddata_.add_load_curve(feb.loaddata.LoadCurve(id=ramp, points=feb.loaddata.CurvePoints(points=["0,0", f"{ramp_until:.8g},1"])))
+    node = max(n.id for domain in model.mesh_.nodes for n in domain.all_nodes) + 1
+    first_material = len(model.discrete_.discrete_materials) + 1
+    for i, (name, lig) in enumerate(ligaments.items()):
+        if len(lig["proximal"]) != len(lig["distal"]):
+            raise ValueError(f"ligament {name}: as many proximal as distal points (one per fibre)")
+        ends: list[list[int]] = []
+        for end, bone in (("proximal", "femur"), ("distal", "tibia")):
+            nodes = feb.mesh.Nodes(name=f"{name}_{end}")
+            ids = []
+            for x in lig[end]:
+                nodes.add_node(feb.mesh.Node(id=node, text=_vec(np.asarray(x, dtype=float))))
+                ids.append(node)
+                node += 1
+            model.mesh_.add_node_domain(nodes)
+            model.boundary_.add_bc(feb.boundary.BCRigid(name=f"{name}_{end}_to_{bone}", node_set=f"{name}_{end}", rb=str(mat_ids[bone])))
+            ends.append(ids)
+        fibres = feb.mesh.DiscreteSet(name=name)
+        for a, b in zip(*ends, strict=True):
+            fibres.add_element(new_element=feb.mesh.DiscreteElement(text=f"{a},{b}"))
+        model.mesh_.add_discrete_set(fibres)
+        # Strain x from the imaged length; slack (or pre-strain) p = prestretch - 1; toe up
+        # to strain e0 = lambda0 - 1, then linear with slope 1 (times the scale E * area).
+        p, e0 = float(lig["prestretch"]) - 1, float(lig["lambda0"]) - 1
+        law = f"H(x + {p:.6g}) * ({0.5 / e0:.6g} * (x + {p:.6g}) ^ 2) * (1.0 - H(x + {p - e0:.6g})) + H(x + {p - e0:.6g}) * (x + {p - e0 / 2:.6g})"
+        scale = feb.rigid.Value(lc=ramp, text=float(lig["youngs_modulus"]) * float(lig["area"]))
+        model.discrete_.add_discrete_material(
+            feb.discrete.NonlinearSpring(
+                id=first_material + i, name=name, measure="strain", scale=scale, force=feb.discrete.NonlinearSpringForce(math=law)
             )
         )
-
-    model.output_.add_plotfile(feb.output.OutputPlotfile(all_vars=[feb.output.Var(type=v) for v in params["plot_variables"]]))
-    # Rigid body reaction forces and positions (femur, tibia), written into run.log.
-    model.output_.add_logfile(feb.output.OutputLogfile(rigid_body_data=[feb.output.DataEntry(data="Fx;Fy;Fz;x;y;z", text=f"{fem},{tib}")]))
-    return model
+        model.discrete_.add_discrete_element(feb.discrete.DiscreteEntry(dmat=first_material + i, discrete_set=name))
 
 
 def _split_surface_name(surface: str, parts: dict[str, Part]) -> tuple[str, str]:

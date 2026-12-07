@@ -38,10 +38,11 @@ solves each like production, and compares the stress, strain and contact-pressur
 fields on the finest mesh (pointwise RMS change, within 5% at the production level; the
 gamma index is reported alongside).
 
-When a rigid body is free to settle (here the femur's `free_translations`), its rest
-position depends on the mesh. `mesh_convergence.replay` then prescribes the finest
-level's path on the coarser levels, so all are compared in the same pose. Keep it in step
-with `free_translations`: list the free image axes, or set it to `{}` if none are free.
+When a rigid body is free to settle (here the femur's ML/AP translations: `joint.phases`
+gives none), its rest position depends on the mesh. `mesh_convergence.replay` then
+prescribes the finest level's path on the coarser levels, so all are compared in the same
+pose. Keep it in step with `joint.phases`: list the free image axes, or set it to `{}` if
+none are free. Replay needs the femur's rotations held.
 Its results show in the dashboard (from a biomech_sim_core checkout:
 `uv run biomech-sim-dashboard <path to this repo>`); the map button of a QoI there shows
 where the levels differ, on the finest mesh.

@@ -113,48 +113,89 @@ febio:
       # mesh convergence numbers quoted before then (ADR-0012, ADR-0017) used 40 / 100.
       lateral_meniscus: {E: 5.0, v: 0.49, fibers: {E: 120.0, beta: 2.0, lam0: 1.01}}
       medial_meniscus: {E: 5.0, v: 0.49, fibers: {E: 120.0, beta: 2.0, lam0: 1.01}}
-    # Grood & Suntay joint coordinate system in the image (LPS) frame, from pyfebio's
-    # examples/openknee_elastic.py (Open Knee(s) model 003, same geometry; e1/e2 for a
-    # left knee). Chain of cylindrical joints: tibia -e3- tibiaGhost -e2- femurGhost
-    # -e1- femur, ghosts at the midpoint of the origins. The femur is driven along e3
-    # with rigid-body BCs/loads; the joints hold the other DoFs (see connectors_in).
-    grood_suntay:
+    # Grood & Suntay joint (biomech_sim_core.grood_suntay, ADR-0020), image (LPS) frame,
+    # from pyfebio's examples/openknee_elastic.py (Open Knee(s) model 003, same geometry;
+    # e1 for a left knee); e2 = e3 x e1. The tibia is fixed; the femur moves relative to it.
+    # One analysis step, divided into phases (grood_suntay.Phase). Each gives, at its end:
+    #   rotation / translation: degrees / mm from the imaged pose, or "hold"; a degree of
+    #     freedom is prescribed in every phase or in none (free);
+    #   moment / force: N mm / N on the free ones, at the femoral origin along the current
+    #     e1, e2, e3 (0 if not given, also when the previous phase had one);
+    #   spring: stiffness (N/mm) of two soft springs on the flexion axis that hold the free
+    #     joint until contact and ligaments do; fade them to ~0.01 so they do not bias it.
+    #   time_steps: evenly spaced must points in the phase (dtmax, plot output times).
+    # Here: rotations held, ML/AP (e1/e2) translations free, so the femur settles on the
+    # contact surfaces; compressive force along -e3 ramped 0 -> 1000 N. For flexion add a
+    # phase with rotation e1 (and free e2/e3 rotations): that needs FEBio with the two
+    # stiffness fixes of ADR-0020 (~/.cache/febio_patched) until FEBio releases them.
+    joint:
       femur_origin: [-1.036, -6.717, 0.171]
       tibia_origin: [-4.4315, -7.2205, -24.9345]
       e1: [-0.9889108468842679, 0.1485103932882822, 0.0]   # flexion-extension / medial-lateral
-      e2: [-0.1485103932882822, -0.9889108468842679, 0.0]  # varus-valgus / anterior-posterior
       e3: [0.0, 0.0, 1.0]                                  # internal-external / inferior-superior
-      # Joint enforcement (hold_with: joints only): AUGLAG | LAGMULT | PENALTY.
-      connector: {laugon: AUGLAG, gaptol: 0.05, angtol: 0.0005}
-      # How the femur's other five DoFs are held at 0: rigid_bc (plain rigid-body BCs,
-      # exact; needs e3 along an image axis) or joints (the cylindrical-joint chain;
-      # AUGLAG let the femur swing on first contact, LAGMULT made the system singular).
-      hold_with: rigid_bc
-      # rigid_bc only: femur translations released (subset of [e1, e2]: ML, AP) and the
-      # steps in which they are free (not distract); [] holds all five DoFs.
-      # Freeing them in compress fails: before contact forms there is no lateral
-      # stiffness and the femur drifts away (~85 mm) at zero force.
-      free_translations: [e1, e2]
-      free_in: [load]
-      # Steps in which the joints hold the femur's rotations and AP/ML translations at
-      # 0; in other steps those DoFs are free so the knee settles to equilibrium.
-      connectors_in: [distract, compress, load]
-    # Loading along -e3 (compression):
-    #   compress (displacement control): femur moved along e3 to `displacement_mm` past
-    #     its original pose relative to the tibia (0 = original pose: with overclosure
-    #     removed the surfaces already touch, so compress only holds the femur while
-    #     contact engages);
-    #   load (load control): femur displacement released, compressive rigid force
-    #     along -e3 ramped 0 -> `force_N`.
-    compression:
-      displacement_mm: 0.0
-      force_N: 1000.0
+      phases:
+        - {name: load, rotation: {e1: 0, e2: 0, e3: 0}, force: {e3: -1000.0}, spring: 0.01, time_steps: 10}
+      settings: {}   # grood_suntay.JointSettings: penalties, spring arm; defaults
     # Meniscal horn attachments: each horn's nodes are rigidly attached to a dummy
-    # rigid body per horn (centred at the horn-node centroid), with rotations free.
-    # Translations are fixed, except that compress lowers the bodies with the tibia's
-    # distraction, back to their original pose relative to the tibia.
+    # rigid body per horn (centred at the horn-node centroid), fixed in space with its
+    # rotations free.
     horn_attachment:
       horns: [anterior_horn, posterior_horn]
+    # Ligaments: PLACEHOLDERS, pyfebio's examples/ligaments.json (same geometry), except
+    # the PCL bundles' prestretch 0.7 -> 0.5 (2026-12-07: with 0.7 the PCL pulled ~375 N
+    # at 68 deg flexion under 200 N). Fibres (proximal on the femur, distal on the tibia,
+    # image frame, mm); prestretch: stretch in the imaged pose (< 1 slack); lambda0: end
+    # of the quadratic toe region (stretch); force = youngs_modulus (MPa) * area (mm^2) * f(strain).
+    ligaments:
+      LCL:
+        proximal: [[36.2065, 3.61435, -8.37739], [34.914, 7.70706, -7.86844]]
+        distal: [[48.9634, 11.7753, -55.9914], [49.0091, 16.5223, -55.4169]]
+        prestretch: 1.03
+        lambda0: 1.05
+        youngs_modulus: 400
+        area: 15
+      Popliteus:
+        proximal: [[34.676, 14.1625, -14.9737], [33.731, 15.7294, -8.30712]]
+        distal: [[-13.085, 10.4192, -64.4261], [-19.1438, 15.9998, -54.9774]]
+        prestretch: 1.03
+        lambda0: 1.05
+        youngs_modulus: 400
+        area: 10
+      MCL:
+        proximal: [[-34.2106, 15.6584, -8.48661], [-38.6504, 3.52059, -3.15893]]
+        distal: [[-20.862, 12.0494, -55.7362], [-21.7085, 4.14904, -56.8732]]
+        prestretch: 1.02
+        lambda0: 1.05
+        youngs_modulus: 400
+        area: 20
+      ACL_AMB:
+        proximal: [[4.56917, 7.17954, 0.708925], [8.52209, 9.78212, 0.298689]]
+        distal: [[4.56273, -8.46126, -30.8567], [8.5027, -5.36515, -31.9216]]
+        prestretch: 1.03
+        lambda0: 1.05
+        youngs_modulus: 400
+        area: 15
+      ACL_PLB:
+        proximal: [[12.7584, 15.2946, -0.904934], [10.5101, 11.7358, -0.112561]]
+        distal: [[4.16425, -7.96197, -30.7149], [-0.349396, -9.32113, -29.0721]]
+        prestretch: 1.03
+        lambda0: 1.05
+        youngs_modulus: 400
+        area: 15
+      PCL_PMB:
+        proximal: [[-4.13125, -1.18167, -18.4196], [-6.12502, 3.29876, -15.0354]]
+        distal: [[5.18932, 20.0733, -36.0148], [1.07589, 21.6042, -36.8836]]
+        prestretch: 0.5
+        lambda0: 1.05
+        youngs_modulus: 400
+        area: 5
+      PCL_ALB:
+        proximal: [[1.27595, -3.55716, -16.7215], [-4.01803, -1.19421, -17.8023]]
+        distal: [[4.7901, 18.7831, -34.7463], [0.654849, 18.4743, -35.7122]]
+        prestretch: 0.5
+        lambda0: 1.05
+        youngs_modulus: 400
+        area: 5
     # Sliding-elastic contact, augmented Lagrangian (settings from pyfebio's Open Knee
     # example). Primary is listed first. Meniscus "superior"/"inferior" are its non-horn
     # faces split by normal direction relative to e3 (kneemesh gives one "body" set).
@@ -169,11 +210,7 @@ febio:
       # manual, contact footnote 7); hex8, tet4 and tet10 only, not hex20/hex27.
       # maxaug: at most 10 augmentations per step (FEBio's default, written out).
       settings: {laugon: AUGLAG, penalty: 10.0, gaptol: 0.1, tolerance: 0, two_pass: 1, search_radius: 2.0, symmetric_stiffness: 0, fric_coeff: 0.0, smooth_aug: 1, maxaug: 10}
-      # Defined once at model level, active in every step, and plotted in every step
-      # (FEBio plots a step-level interface's contact data only in the first step
-      # defining it). Step-level `pairs` (compress and load only) are needed only with
-      # a distract step, for pairs that overlap at the start.
-      global_pairs:
+      pairs:
         # meniscus - cartilage
         - [lateral_meniscus_superior, femoral_cartilage_articular_side]
         - [medial_meniscus_superior, femoral_cartilage_articular_side]
@@ -187,30 +224,15 @@ febio:
         - [medial_meniscus_inferior, tibia_surface]
         - [lateral_meniscus_superior, femur_surface]
         - [medial_meniscus_superior, femur_surface]
-    # Step 1 ("distract", contact off): along e3 the tibia is lowered and the femur
-    # raised by the overclosure of the contact pairs measured on the mesh + clearance_mm
-    # (femur-side/meniscus pairs set the femur lift, meniscus/tibia-side pairs the tibia
-    # drop; femoral/tibial cartilage pairs need their sum); dummy horn bodies stay
-    # fixed. enabled: false skips the step; kneemesh's overclosure removal makes it
-    # unnecessary (with it, global pairs must not overlap at the start: checked).
-    distraction: {enabled: false, clearance_mm: 0.0}
-    # Each step spans 1.0 of analysis time with `time_steps` evenly spaced must points
-    # (dtmax = the spacing). A step's plot_level overrides solver.plot_level. Only the
-    # load step is of interest: PLOT_NEVER before it, then its must points, so the plot
-    # file holds the load step's start state and its must points: without distract
-    # t = 1.0, 1.1, ..., 2.0 (with distract, 2.0, ..., 3.0).
-    steps:
-      distract: {time_steps: 5, plot_level: PLOT_NEVER}
-      compress: {time_steps: 10, plot_level: PLOT_NEVER}
-      load: {time_steps: 10, plot_level: PLOT_MUST_POINTS}
     # qn_method: full-Newton | Broyden | BFGS (the stiffness is non-symmetric, so not BFGS).
-    # plot_level (steps without their own): PLOT_MUST_POINTS writes only the must points;
-    # PLOT_MAJOR_ITRS writes every converged step. To debug a run that fails before the
-    # load step, remove the PLOT_NEVERs above and use PLOT_MAJOR_ITRS.
+    # plot_level: PLOT_MUST_POINTS writes the start state and the phases' must points;
+    # PLOT_MAJOR_ITRS every converged time step (to debug).
     # max_refs: stiffness reformations allowed per time step (FEBio's default is 15). Full Newton
     # reforms at every iteration, so it needs more than quasi-Newton: with 15, steps that were
     # still converging steadily were cut off near full load (2026-12-03; 22 needed at h0_7, about 35 at h0_5).
-    solver: {qn_method: full-Newton, plot_level: PLOT_MAJOR_ITRS, max_refs: 50, max_retries: 10}
+    # opt_iter: iterations per time step the time stepper aims for (FEBio's default 11). With
+    # contact under flexion steps often take 20 or more, and at 11 the steps shrink to nothing.
+    solver: {qn_method: full-Newton, plot_level: PLOT_MUST_POINTS, max_refs: 50, max_retries: 10, opt_iter: 50, symmetric_stiffness: non-symmetric}
     # nodal stress / strain (Green-Lagrange): extrapolated from the integration points to
     # each element's nodes, for mesh convergence. 8 values per hex8, so larger files.
     plot_variables: [displacement, stress, Lagrange strain, nodal stress, nodal strain, contact pressure, contact gap, rigid force]

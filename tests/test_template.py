@@ -64,8 +64,9 @@ def test_generated_mesh_convergence_config_is_valid(tmp_path, soft, bone):
     tensors = {m.variable for m in p.metrics if m.assess and m.location == "element"}
     assert tensors == {"nodal stress", "nodal strain"}
     assert tensors <= set(yaml.safe_load((study / "config/config.yaml").read_text())["febio"]["model"]["plot_variables"]) & set(p.thresholds)
-    gs = yaml.safe_load((study / "config/config.yaml").read_text())["febio"]["model"]["grood_suntay"]
-    assert p.replay == {"femur": ["x", "y"]} and gs["free_translations"] == ["e1", "e2"] and p.gamma is not None
+    phases = yaml.safe_load((study / "config/config.yaml").read_text())["febio"]["model"]["joint"]["phases"]
+    free = {"e1", "e2", "e3"} - {a for ph in phases for a in ph.get("translation", {})}
+    assert p.replay == {"femur": ["x", "y"]} and free >= {"e1", "e2"} and p.gamma is not None
     size = "max_size" if soft.startswith("tet") else "element_size"
     sizes = [deep_merge(mesh, lv)["femoral_cartilage"].get(size) for lv in p.levels.values()]
     assert sizes == [1.4, 1.0, 0.7]  # the production level is the production mesh

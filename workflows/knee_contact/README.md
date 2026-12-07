@@ -3,8 +3,9 @@
 Open Knee(s) geometry (kneemesh `examples/knee.nrrd`, patella excluded): rigid tri3 femur
 and tibia, hex8 cartilage and menisci (uncoupled Mooney-Rivlin, v = 0.49; menisci
 transversely isotropic with tension-only circumferential fibers), horns rigidly attached
-to pinned dummy bodies, sliding-elastic contact, and Grood & Suntay axes. Three steps: distract (contact off),
-compress (displacement), load (1000 N, femur ML/AP free). The model and its
+to pinned dummy bodies, placeholder ligaments (pyfebio's example), sliding-elastic contact,
+and a Grood & Suntay joint in one analysis step (ADR-0020): 1000 N compression, rotations
+held, femur ML/AP free. The model and its
 known FEBio limitations are described in `steps/model_definition.py` and `config/config.yaml`.
 
 Segmentation → kneemesh (B-rep, mesh) → pyfebio/FEBio (model, run, xplt→HDF5) →

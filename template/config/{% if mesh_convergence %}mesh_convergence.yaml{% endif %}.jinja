@@ -35,7 +35,7 @@ mesh_convergence:
     h1_0: {}
     h0_7:{{ level(0.7, 1.4) }}
   production_level: h1_0
-  # The femur's x/y translations are free in the load step (grood_suntay.free_translations),
+  # The femur's ML/AP translations are free (no translation in joint.phases),
   # and where it settles depends on the mesh. So the finest level settles freely and its
   # path is prescribed on the coarser levels along these axes (image axes); the fields are
   # then compared in the same pose. Every coarser level is also solved free: its settled
@@ -186,10 +186,10 @@ mesh_convergence:
   # domains only (rigid bones have no meaningful stress).
   regions: [femoral_cartilage, lateral_tibial_cartilage, medial_tibial_cartilage, lateral_meniscus, medial_meniscus]
   # Compare at these analysis times (plotted must points); null = final state. End of
-  # the load step (full force_N; t = 2.0 without the distract step, 3.0 with it).
-  times: [2.0]
-  # Earlier steps only initialize the model. Judge only the load step: QoIs are of
-  # the change since its start (t = 1.0; 2.0 with distract).
-  baseline_time: 1.0
+  # the load phase (full force; joint.phases).
+  times: [1.0]
+  # QoIs are of the change since this time; null: since the imaged pose (t = 0), which
+  # is unloaded.
+  baseline_time: null
   tolerance: 0.05             # max relative (RMS) change to the next finer level, assessed QoIs (a metric can have its own
                               # `tolerance`; say why next to it)
