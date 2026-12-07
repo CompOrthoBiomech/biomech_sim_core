@@ -120,6 +120,23 @@ def test_hex27_nodes_are_reordered_for_vtk(tmp_path):
     assert conn[[*range(20), 22, 21, 23, 20, 24, 25, 26]].tolist() == list(range(27))
 
 
+def test_discrete_elements_are_lines_with_their_forces(tmp_path):
+    """Ligament fibres (discrete springs) are FEBio line2 elements in their own domain."""
+    path = tmp_path / "lig.hdf5"
+    write_result(path)
+    with h5py.File(path, "a") as f:
+        d = f.create_dataset("meshes/0/domains/MCL", data=np.array([[4, 1, 7], [5, 2, 8]], dtype=np.int32))
+        d.attrs["etype"], d.attrs["id"] = [5], [3]
+        for i in (0, 1):
+            f[f"states/{i}/element_data/discrete element force/MCL"] = np.array([[0.0, 0.0, 3.0 * (i + 1)], [0.0, 4.0, 0.0]])
+    with FebioResult(path) as r:
+        mcl = r.domains["MCL"]
+        assert mcl.element_type == "line2" and mcl.vtk_type == 3 and not mcl.rigid_or_shell
+        assert mcl.connectivity.tolist() == [[1, 7], [2, 8]]
+        assert r.element_data(1, "discrete element force", "magnitude")["MCL"] == pytest.approx([6.0, 4.0])
+        assert FebioScene(r).domains["MCL"].GetNumberOfCells() == 2
+
+
 def test_scene_shares_points_and_attaches_fields(result_path):
     from vtkmodules.util import numpy_support as ns
 

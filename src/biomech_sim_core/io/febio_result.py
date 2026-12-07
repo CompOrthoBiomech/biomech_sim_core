@@ -59,6 +59,7 @@ _ETYPE = {
     2: ("tet4", 10, 4),
     3: ("quad4", 9, 4),
     4: ("tri3", 5, 3),
+    5: ("line2", 3, 2),  # discrete elements (springs, ligament fibres)
     6: ("hex20", 25, 20),
     7: ("tet10", 24, 10),
     9: ("hex27", 29, 27),

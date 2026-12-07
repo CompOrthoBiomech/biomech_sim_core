@@ -273,7 +273,9 @@ febio:
     solver: {qn_method: full-Newton, plot_level: PLOT_MUST_POINTS, max_refs: 50, max_retries: 10, opt_iter: 50, symmetric_stiffness: non-symmetric}
     # nodal stress / strain (Green-Lagrange): extrapolated from the integration points to
     # each element's nodes, for mesh convergence. 8 values per hex8, so larger files.
-    plot_variables: [displacement, stress, Lagrange strain, nodal stress, nodal strain, contact pressure, contact gap, rigid force]
+    # discrete element force / stretch: each ligament fibre's tension (N) and stretch
+    # (current over imaged length; the HDF5 names their domains domainN, in ligament order).
+    plot_variables: [displacement, stress, Lagrange strain, nodal stress, nodal strain, contact pressure, contact gap, rigid force, discrete element force, discrete element stretch]
 
 qoi:
   table: knee_contact_qois        # Delta table under storage.delta_root
