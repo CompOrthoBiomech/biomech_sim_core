@@ -385,7 +385,7 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.2" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pydantic-settings", specifier = ">=2.5" },
-    { name = "pyfebio", marker = "extra == 'febio'", specifier = ">=0.3.2" },
+    { name = "pyfebio", marker = "extra == 'febio'", specifier = ">=0.3.3" },
     { name = "pynrrd", marker = "extra == 'imaging'", specifier = ">=1.0" },
     { name = "pyyaml", marker = "extra == 'dashboard'", specifier = ">=6" },
     { name = "simpleitk", marker = "extra == 'imaging'", specifier = ">=2.4" },
@@ -2381,7 +2381,7 @@ wheels = [
 
 [[package]]
 name = "pyfebio"
-version = "0.3.2"
+version = "0.3.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "h5py" },
@@ -2389,9 +2389,9 @@ dependencies = [
     { name = "meshio", extra = ["all"] },
     { name = "pydantic-xml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/53/c5/dd307c06f9ff25b6e48bdca3f44b54808cdee0b90488f44ad8ed27b490a5/pyfebio-0.3.2.tar.gz", hash = "sha256:0883928a2f10f8f70aa4e7cdcd06412d5ea5e9df89738b378162310785bf1e1b", size = 38575, upload-time = "2026-12-04T19:32:59.075Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/60/2a/68a2876398b404ff92e48765f5866a87c229b8cdd317109045d06d016bf7/pyfebio-0.3.3.tar.gz", hash = "sha256:261670a6bb45ce76c41c93f0a9993b50f0452481aa4d8ed3d85b14a825bdd314", size = 39134, upload-time = "2026-12-07T20:59:08.24Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/36/27/6f4776013846c2073c1bbd45b9995c45a5a74b4d19ee7dfa2549ff2a29a8/pyfebio-0.3.2-py3-none-any.whl", hash = "sha256:720d98152c7ce0f30d57bcd5787d8a236b5f5cd008b3424f0365286203b655bf", size = 45900, upload-time = "2026-12-04T19:32:58.274Z" },
+    { url = "https://files.pythonhosted.org/packages/36/fa/76b1f9f0a7d5629365bd4d6e5e74a7e24b07cfa87df97d6adb2ba9435408/pyfebio-0.3.3-py3-none-any.whl", hash = "sha256:5bfdca657dc3ed1d056e38aa5b71e13125f70db242f3f30e62c61c124d536adc", size = 46475, upload-time = "2026-12-07T20:59:07.157Z" },
 ]
 
 [[package]]

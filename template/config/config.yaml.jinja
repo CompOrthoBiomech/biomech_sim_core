@@ -176,8 +176,9 @@ febio:
     horn_attachment:
       horns: [anterior_horn, posterior_horn]
     # Ligaments: PLACEHOLDERS, pyfebio's examples/ligaments.json (same geometry), except
-    # the PCL bundles' prestretch 0.7 -> 0.5 (2026-12-07: with 0.7 the PCL pulled ~375 N
-    # at 68 deg flexion under 200 N). Fibres (proximal on the femur, distal on the tibia,
+    # the PCL bundles' prestretch 0.7 -> 0.55 (2026-12-07; h1_0, 200 N, gaptol 0.2). At 0.7
+    # the PCL pulled ~375 N at 68 deg flexion and fought the ACL. At 0.5 it was slack to
+    # ~70 deg (37 N at 90). At 0.55 it is recruited from 57 deg, 117 N at 90 deg. Fibres (proximal on the femur, distal on the tibia,
     # image frame, mm); prestretch: stretch in the imaged pose (< 1 slack); lambda0: end
     # of the quadratic toe region (stretch); force = youngs_modulus (MPa) * area (mm^2) * f(strain).
     ligaments:
@@ -219,14 +220,14 @@ febio:
       PCL_PMB:
         proximal: [[-4.13125, -1.18167, -18.4196], [-6.12502, 3.29876, -15.0354]]
         distal: [[5.18932, 20.0733, -36.0148], [1.07589, 21.6042, -36.8836]]
-        prestretch: 0.5
+        prestretch: 0.55
         lambda0: 1.05
         youngs_modulus: 400
         area: 5
       PCL_ALB:
         proximal: [[1.27595, -3.55716, -16.7215], [-4.01803, -1.19421, -17.8023]]
         distal: [[4.7901, 18.7831, -34.7463], [0.654849, 18.4743, -35.7122]]
-        prestretch: 0.5
+        prestretch: 0.55
         lambda0: 1.05
         youngs_modulus: 400
         area: 5
@@ -238,6 +239,10 @@ febio:
       # Augmented Lagrangian on the gap only: augment until the largest gap is <= gaptol
       # (mm); tolerance: 0 disables the relative (Lagrange multiplier norm) test. 0.1 mm:
       # in knee_contact, 0.05 with smooth_aug spent most of the solve on augmentations.
+      # 0.2 mm since 2026-12-07: at 0.1 deep flexion stopped at 66 deg (h1_0, 200 N), where a
+      # femoral / medial tibial cartilage gap at the sharp cartilage edge grew when augmented.
+      # 0.2 reached 90 deg; contact pressure changed <= 1% at the peak and <= 2.3% RMS (60-65
+      # deg), and not at all at 0-30 deg or in compression (no gap reaches 0.1 there).
 {%- set unsmoothable = et.values() | select("in", ["hex20", "hex27"]) | list %}
       # smooth_aug: 1 = update the Lagrange multipliers from the element stress projected
       # onto the contact face instead of the gap alone, so the contact pressure is as
@@ -247,7 +252,7 @@ febio:
 {%- if unsmoothable %}
       # Off here: this study has {{ unsmoothable | unique | join(" / ") }} soft tissue.
 {%- endif %}
-      settings: {laugon: AUGLAG, penalty: 10.0, gaptol: 0.1, tolerance: 0, two_pass: 1, search_radius: 2.0, symmetric_stiffness: 0, fric_coeff: 0.0, smooth_aug: {{ 0 if unsmoothable else 1 }}, maxaug: 10}
+      settings: {laugon: AUGLAG, penalty: 10.0, gaptol: 0.2, tolerance: 0, two_pass: 1, search_radius: 2.0, symmetric_stiffness: 0, fric_coeff: 0.0, smooth_aug: {{ 0 if unsmoothable else 1 }}, maxaug: 10}
       pairs:
         # meniscus - cartilage
         - [lateral_meniscus_superior, femoral_cartilage_articular_side]
