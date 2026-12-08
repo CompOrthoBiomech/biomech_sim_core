@@ -277,3 +277,46 @@ def test_preview_of_a_signed_array_hides_low_values(tmp_path):
     assert panel.outlines["a"].GetVisibility() and not panel.outlines["b"].GetVisibility()
     panel.load(None)
     assert not panel.actors and panel.get("focus") == ""
+
+
+def test_nested_blocks_keep_every_structure_apart():
+    """kneemesh's assembled mesh names every structure's mesh "elements", and a surface
+    and its node set alike: read by leaf name alone, they overwrote each other."""
+    pytest.importorskip("vtk")
+    import vtk
+
+    from biomech_sim_core.dashboard.preview import _leaves, _short_names
+
+    def grid(n_cells: int) -> vtk.vtkUnstructuredGrid:
+        g = vtk.vtkUnstructuredGrid()
+        points = vtk.vtkPoints()
+        for i in range(n_cells):
+            points.InsertNextPoint(float(i), 0.0, 0.0)
+            g.InsertNextCell(vtk.VTK_VERTEX, 1, [i])
+        g.SetPoints(points)
+        return g
+
+    def multiblock(children: dict) -> vtk.vtkMultiBlockDataSet:
+        mb = vtk.vtkMultiBlockDataSet()
+        for i, (name, child) in enumerate(children.items()):
+            mb.SetBlock(i, multiblock(child) if isinstance(child, dict) else child)
+            mb.GetMetaData(i).Set(vtk.vtkCompositeDataSet.NAME(), name)
+        return mb
+
+    tree = multiblock(
+        {
+            structure: {
+                "elements": grid(n),
+                "surfaces": {f"{structure}_surface": grid(2)},
+                "node_sets": {f"{structure}_surface": grid(1)},
+                "only": {f"{structure}_x": grid(1)},
+            }
+            for structure, n in (("femur", 3), ("tibia", 4))
+        }
+    )
+    leaves = _leaves(tree, ())
+    names = _short_names([p for p, _ in leaves])
+    assert len(set(names)) == len(leaves) == 8
+    assert {"femur/elements", "tibia/elements", "surfaces/femur_surface", "node_sets/femur_surface", "femur_x"} <= set(names)
+    sizes = {n: ds.GetNumberOfCells() for n, (_, ds) in zip(names, leaves, strict=True)}
+    assert sizes["femur/elements"] == 3 and sizes["tibia/elements"] == 4

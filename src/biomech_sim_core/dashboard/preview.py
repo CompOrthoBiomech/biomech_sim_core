@@ -112,16 +112,45 @@ def read_blocks(path: Path, fmt: FileFormat, name: str | None = None) -> dict[st
     out = reader.GetOutputDataObject(0)
     if not isinstance(out, vtk.vtkCompositeDataSet):
         return {name or path.stem: out}
-    blocks: dict[str, vtk.vtkDataSet] = {}
-    it = out.NewIterator()
-    it.InitTraversal()
-    while not it.IsDoneWithTraversal():
-        ds = it.GetCurrentDataObject()
-        name = it.GetCurrentMetaData().Get(vtk.vtkCompositeDataSet.NAME()) if it.HasCurrentMetaData() else None
-        if isinstance(ds, vtk.vtkDataSet) and ds.GetNumberOfCells():
-            blocks[str(name or f"block {len(blocks)}")] = ds
-        it.GoToNextItem()
-    return blocks
+    leaves = [(p, ds) for p, ds in _leaves(out, ()) if ds.GetNumberOfCells()]
+    return dict(zip(_short_names([p for p, _ in leaves]), (ds for _, ds in leaves), strict=True))
+
+
+def _leaves(obj: vtk.vtkDataObject, path: tuple[str, ...]) -> list[tuple[tuple[str, ...], vtk.vtkDataSet]]:
+    """Every dataset of a composite, with its path of block names (kneemesh's assembled
+    mesh: <structure>/elements, <structure>/surfaces/<set>, <structure>/node_sets/<set>)."""
+    if isinstance(obj, vtk.vtkDataSet):
+        return [(path, obj)]
+    out: list[tuple[tuple[str, ...], vtk.vtkDataSet]] = []
+    if isinstance(obj, vtk.vtkMultiBlockDataSet):
+        for i in range(obj.GetNumberOfBlocks()):
+            meta = obj.GetMetaData(i) if obj.HasMetaData(i) else None
+            name = meta.Get(vtk.vtkCompositeDataSet.NAME()) if meta is not None and meta.Has(vtk.vtkCompositeDataSet.NAME()) else None
+            if (child := obj.GetBlock(i)) is not None:
+                out += _leaves(child, (*path, str(name or f"block {i}")))
+    elif isinstance(obj, vtk.vtkCompositeDataSet):  # partitioned collections etc.: their own names
+        it = obj.NewIterator()
+        it.InitTraversal()
+        while not it.IsDoneWithTraversal():
+            ds = it.GetCurrentDataObject()
+            name = it.GetCurrentMetaData().Get(vtk.vtkCompositeDataSet.NAME()) if it.HasCurrentMetaData() else None
+            if isinstance(ds, vtk.vtkDataSet):
+                out.append(((*path, str(name or f"block {len(out)}")), ds))
+            it.GoToNextItem()
+    return out
+
+
+def _short_names(paths: list[tuple[str, ...]]) -> list[str]:
+    """Each path's shortest tail that no other path ends with: names that are unique
+    stay as they are, repeated ones get their parents ("femur/elements",
+    "surfaces/femur_surface" next to "node_sets/femur_surface")."""
+    names = []
+    for i, p in enumerate(paths):
+        for k in range(1, len(p) + 1):
+            if not any(q[-k:] == p[-k:] for j, q in enumerate(paths) if j != i):
+                break
+        names.append("/".join(p[-k:]) if p else f"block {i}")
+    return names
 
 
 #: SimpleITK ImageIO per format: blobs have no file extension to dispatch on.
@@ -292,10 +321,12 @@ class PreviewPanel:
         )
         n_cells = sum(ds.GetNumberOfCells() for ds in self.blocks.values())
         n_points = sum(ds.GetNumberOfPoints() for ds in self.blocks.values())
-        # Multi-block meshes (kneemesh) hold the volume mesh plus its named surface sets,
-        # which overlap it: start with the volume blocks only.
+        # Multi-block meshes (kneemesh) hold each structure's mesh plus its named surface
+        # and node sets, which overlap it: start with the structures' meshes only (kneemesh's
+        # <structure>/elements: solids and shell bones), else the volume blocks.
+        elements = [n for n in self.blocks if n.rsplit("/", 1)[-1] == "elements"]
         volumes = [n for n, ds in self.blocks.items() if ds.GetNumberOfCells() and ds.GetCell(0).GetCellDimension() == 3]
-        self._default_visible = volumes or list(self.blocks)
+        self._default_visible = elements or volumes or list(self.blocks)
         self._pinned_array = None
         self._set(
             loaded=True,
