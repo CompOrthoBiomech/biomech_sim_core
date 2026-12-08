@@ -92,7 +92,7 @@ wheels = [
 [[package]]
 name = "biomech-sim-core"
 version = "0.1.1"
-source = { git = "ssh://git@github.com/CompOrthoBiomech/biomech_sim_core.git?rev=de1574d4ddbe136f6e0ca1171ca14bb3400802e2#de1574d4ddbe136f6e0ca1171ca14bb3400802e2" }
+source = { git = "ssh://git@github.com/CompOrthoBiomech/biomech_sim_core.git?rev=e84aa47ad6acd96d74994ca5d4c08f1ff16e7706#e84aa47ad6acd96d74994ca5d4c08f1ff16e7706" }
 dependencies = [
     { name = "pydantic" },
     { name = "pydantic-settings" },
@@ -811,7 +811,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "biomech-sim-core", extras = ["workflow"], git = "ssh://git@github.com/CompOrthoBiomech/biomech_sim_core.git?rev=de1574d4ddbe136f6e0ca1171ca14bb3400802e2" },
+    { name = "biomech-sim-core", extras = ["workflow"], git = "ssh://git@github.com/CompOrthoBiomech/biomech_sim_core.git?rev=e84aa47ad6acd96d74994ca5d4c08f1ff16e7706" },
     { name = "scipy", specifier = ">=1.11" },
 ]
 
