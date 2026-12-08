@@ -29,6 +29,7 @@ from trame.widgets import vtk as vtk_widgets
 from trame.widgets import vuetify3 as v3
 
 from ..models import Artifact, FileFormat, SegmentationMeta
+from .shading import smooth_surface
 
 #: Formats shown as text, and kinds whose files are text.
 TABLE_FORMATS = {FileFormat.PARQUET}
@@ -286,10 +287,9 @@ class PreviewPanel:
             self._render()
             return
         for i, (name, ds) in enumerate(self.blocks.items()):
-            surface = vtk.vtkGeometryFilter()
-            surface.SetInputData(ds)
+            surface, normals = smooth_surface(ds)
             mapper = vtk.vtkPolyDataMapper()
-            mapper.SetInputConnection(surface.GetOutputPort())
+            mapper.SetInputConnection(normals.GetOutputPort())
             mapper.SetLookupTable(self.lut)
             mapper.UseLookupTableScalarRangeOn()
             mapper.ScalarVisibilityOff()
@@ -298,8 +298,7 @@ class PreviewPanel:
             actor.GetProperty().SetColor(*_rgb(PALETTE[i] if i < len(PALETTE) else _GREY))
             self.renderer.AddActor(actor)
             self.actors[name], self.surfaces[name] = actor, surface
-            whole = vtk.vtkGeometryFilter()
-            whole.SetInputData(ds)
+            _, whole = smooth_surface(ds)
             outline_mapper = vtk.vtkPolyDataMapper()
             outline_mapper.SetInputConnection(whole.GetOutputPort())
             outline_mapper.ScalarVisibilityOff()

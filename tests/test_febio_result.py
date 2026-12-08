@@ -206,6 +206,70 @@ def test_pipeline_fits_the_visible_blocks_and_ranges_the_field(result_path):
     view.close()
 
 
+def test_rendered_surfaces_are_smooth_shaded_and_follow_the_state(result_path):
+    """Point normals soften the triangulated quads; they are recomputed when the points
+    move (deformed states), and the colouring arrays pass through."""
+    import vtk
+    from vtkmodules.util import numpy_support as ns
+
+    from biomech_sim_core.dashboard.pipeline import ResultView
+    from biomech_sim_core.dashboard.results import ResultEntry
+    from biomech_sim_core.models import UnitSystem
+    from biomech_sim_core.storage.local import LocalBlobStore
+
+    store = LocalBlobStore(result_path.parent / "blobs")
+    digest, _ = store.put_file(result_path)
+    view = ResultView(vtk.vtkRenderer())
+    view.load(ResultEntry("r", digest, store, UnitSystem(), True))
+    d = view.default_display()
+    d.variable, d.measure = "element:stress", "effective"
+    view.update(d)
+
+    def drawn() -> vtk.vtkPolyData:
+        mapper = view.actors["domain:block"].GetMapper()
+        mapper.Update()
+        return mapper.GetInput()
+
+    poly = drawn()
+    assert poly.GetPointData().GetNormals() is not None and poly.GetNumberOfCells() == 10  # the two cubes' outer quads
+    assert poly.GetCellData().GetArray("field") is not None  # the colouring array still arrives
+    before = ns.vtk_to_numpy(poly.GetPointData().GetNormals()).copy()
+    assert view.scene is not None
+    view.scene.points.SetPoint(6, 0.0, 0.0, 3.0)  # lift a top corner, as a deformed state moves points
+    view.scene.points.Modified()
+    after = ns.vtk_to_numpy(drawn().GetPointData().GetNormals())
+    assert after.shape != before.shape or not np.allclose(after, before)  # recomputed, not stale (new sharp edges split more points)
+    view.close()
+
+
+def test_preview_blocks_are_smooth_shaded(tmp_path):
+    pytest.importorskip("trame")
+    from uuid import UUID
+
+    from biomech_sim_core.dashboard.preview import PreviewPanel
+    from biomech_sim_core.dashboard.viewer import make_server
+    from biomech_sim_core.io.transfer import block, write_blocks
+    from biomech_sim_core.models import Artifact, FileFormat, MeshMeta
+
+    points = np.array([[x, y, 0.1 * x * y] for y in (0.0, 1.0, 2.0) for x in (0.0, 1.0, 2.0)])  # a warped quad patch
+    quads = np.array([[0, 1, 4, 3], [1, 2, 5, 4], [3, 4, 7, 6], [4, 5, 8, 7]])
+    path = tmp_path / "patch.vtkhdf"
+    write_blocks(path, {"patch": block(points, quads)})
+    art = Artifact(
+        study_id=UUID(int=1),
+        name="p",
+        digest="sha256:" + "0" * 64,
+        size_bytes=1,
+        format=FileFormat.VTKHDF,
+        metadata=MeshMeta(n_points=9, n_cells=4, cell_types=["quad4"]),
+    )
+    panel = PreviewPanel(make_server("test_shading"))
+    panel.load(path, art)
+    mapper = panel.actors["patch"].GetMapper()
+    mapper.Update()
+    assert mapper.GetInput().GetPointData().GetNormals() is not None and mapper.GetInput().GetNumberOfCells() == 4
+
+
 def test_find_results_lists_hdf5_results_in_the_blob_store(tmp_path, result_path, monkeypatch):
     from biomech_sim_core.dashboard.results import find_results
     from biomech_sim_core.models import FileFormat, SimulationResultMeta, SolverRef

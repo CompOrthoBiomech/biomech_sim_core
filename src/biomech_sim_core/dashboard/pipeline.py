@@ -12,6 +12,7 @@ from ..fields import tensor_kind
 from ..io.febio_result import FebioResult, FebioScene, Variable
 from ..models import UnitSystem
 from .results import ResultEntry
+from .shading import smooth_surface
 
 #: Grey for blocks without the shown field; bones lighter than soft tissue.
 _NO_DATA = (0.75, 0.75, 0.75)
@@ -77,15 +78,17 @@ class ResultView:
         self.scene = FebioScene(self.result)
         self.units = entry.units
         for name, grid in self.scene.domains.items():
-            mapper = vtk.vtkDataSetMapper()
-            mapper.SetInputData(grid)
+            _, normals = smooth_surface(grid)
+            mapper = vtk.vtkPolyDataMapper()
+            mapper.SetInputConnection(normals.GetOutputPort())
             # Surfaces lie on the domains' boundaries: push the domains back so a shown
             # surface wins the depth test.
             mapper.SetRelativeCoincidentTopologyPolygonOffsetParameters(1.0, 1.0)
             self._add(f"domain:{name}", mapper, self.result.domains[name].rigid_or_shell)
         for name, poly in self.scene.surfaces.items():
+            _, normals = smooth_surface(poly)
             mapper = vtk.vtkPolyDataMapper()
-            mapper.SetInputData(poly)
+            mapper.SetInputConnection(normals.GetOutputPort())
             self._add(f"surface:{name}", mapper, False)
 
     def _add(self, key: str, mapper: vtk.vtkMapper, rigid: bool) -> None:
