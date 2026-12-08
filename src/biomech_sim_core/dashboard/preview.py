@@ -245,6 +245,27 @@ class PreviewPanel:
             prop.ItalicOff()
         self.bar.VisibilityOff()
         self.renderer.AddViewProp(self.bar)
+        # Legend of the block colours (one swatch per shown structure), when no array is shown.
+        self.legend_lut = vtk.vtkLookupTable()
+        self.legend_lut.IndexedLookupOn()
+        self.legend = vtk.vtkScalarBarActor()
+        self.legend.SetLookupTable(self.legend_lut)
+        self.legend.SetPosition(0.78, 0.1)
+        self.legend.SetWidth(0.2)
+        self.legend.SetHeight(0.8)
+        self.legend.SetMaximumWidthInPixels(260)
+        self.legend.SetBarRatio(0.15)
+        self.legend.DrawTickLabelsOff()
+        self.legend.UnconstrainedFontSizeOn()
+        prop = self.legend.GetAnnotationTextProperty()
+        prop.SetColor(0.1, 0.1, 0.1)
+        prop.ShadowOff()
+        prop.ItalicOff()
+        prop.SetFontSize(14)
+        self.legend.VisibilityOff()
+        self.renderer.AddViewProp(self.legend)
+        self.structure: dict[str, str] = {}  # block -> its structure (top-level group)
+        self.colours: dict[str, str] = {}  # structure -> its colour
         self.blocks: dict[str, vtk.vtkDataSet] = {}
         self.actors: dict[str, vtk.vtkActor] = {}
         self.outlines: dict[str, vtk.vtkActor] = {}  # the whole block, when low values are hidden
@@ -286,6 +307,7 @@ class PreviewPanel:
         if path is None or artifact is None:
             self._set(loaded=False, blocks=[], visible=[], arrays=[], message="")
             self.bar.VisibilityOff()
+            self.legend.VisibilityOff()
             self._render()
             return
         try:
@@ -304,8 +326,10 @@ class PreviewPanel:
         # One colour per structure (its mesh, surfaces and node sets alike), in order of
         # appearance; the palette repeats rather than running out.
         groups = list(dict.fromkeys(structure.values()))
+        self.structure = structure
+        self.colours = {g: PALETTE[i % len(PALETTE)] for i, g in enumerate(groups)}
         for name, ds in self.blocks.items():
-            colour = PALETTE[groups.index(structure[name]) % len(PALETTE)]
+            colour = self.colours[structure[name]]
             surface, normals = smooth_surface(ds)
             mapper = vtk.vtkPolyDataMapper()
             mapper.SetInputConnection(normals.GetOutputPort())
@@ -448,7 +472,30 @@ class PreviewPanel:
         self._set(can_hide=where == "cell" and bool(values), message=self.shown_counts(visible))
         self.bar.SetTitle("relative difference" if name.startswith("rel_diff_") else name)  # long names do not fit
         self.bar.SetVisibility(bool(pool.size))
+        self._legend([] if pool.size else [b for b in self.blocks if b in visible])
         self._render()
+
+    def _legend(self, shown: list[str]) -> None:
+        """Swatches of the shown blocks' structures, in their order, with their names."""
+        groups = list(dict.fromkeys(self.structure.get(b, b) for b in shown))
+        lut = self.legend_lut
+        lut.ResetAnnotations()
+        lut.SetNumberOfTableValues(max(len(groups), 1))
+        for i, g in enumerate(groups):
+            lut.SetTableValue(i, *_rgb(self.colours.get(g, PALETTE[0])), 1.0)
+            lut.SetAnnotation(vtk.vtkVariant(i), g)
+        lut.Build()
+        # about 0.045 of the view's height per entry, so few entries are not stretched
+        self.legend.SetHeight(min(0.8, 0.045 * len(groups) + 0.02))
+        self.legend.SetPosition(0.78, 0.95 - self.legend.GetHeight())
+        self.legend.SetVisibility(bool(groups))
+
+    def legend_entries(self) -> list[tuple[str, tuple[float, float, float]]]:
+        """(name, colour) of the legend's swatches, in order."""
+        lut = self.legend_lut
+        return (
+            [(lut.GetAnnotation(i), lut.GetTableValue(i)[:3]) for i in range(lut.GetNumberOfAnnotatedValues())] if self.legend.GetVisibility() else []
+        )
 
     def shown_counts(self, visible: set[str]) -> str:
         """What is drawn: the shown blocks' cells (after "Hide below") and nodes. Nodes

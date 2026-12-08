@@ -380,3 +380,40 @@ def test_block_colours_repeat_the_palette_instead_of_turning_grey(tmp_path):
     colours = [panel.actors[n].GetProperty().GetColor() for n in names]
     assert colours[: len(PALETTE)] == [pytest.approx(_rgb(c)) for c in PALETTE]  # one each
     assert colours[-1] == pytest.approx(colours[0])  # then round again, not grey
+
+
+def test_legend_names_the_shown_blocks_colours(tmp_path):
+    """Without an array, a categorical legend gives each shown structure's colour and
+    name; with one, the value bar replaces it."""
+    pytest.importorskip("trame")
+    from biomech_sim_core.dashboard.preview import PALETTE, PreviewPanel, _rgb
+    from biomech_sim_core.dashboard.viewer import make_server
+    from biomech_sim_core.io.transfer import add_array, block, write_blocks
+    from biomech_sim_core.models import Artifact, FileFormat, MeshMeta
+
+    points = np.array([[x, y, 0.0] for y in (0.0, 1.0) for x in (0.0, 1.0)])
+    blocks = {n: block(points, np.array([[0, 1, 3, 2]])) for n in ("femur", "tibia", "meniscus")}
+    add_array(blocks["tibia"], "rel_diff", np.array([0.3]))
+    path = tmp_path / "legend.vtkhdf"
+    write_blocks(path, blocks)
+    art = Artifact(
+        study_id=UUID(int=1),
+        name="m",
+        digest="sha256:" + "0" * 64,
+        size_bytes=1,
+        format=FileFormat.VTKHDF,
+        metadata=MeshMeta(n_points=4, n_cells=1, cell_types=["quad4"]),
+    )
+    panel = PreviewPanel(make_server("test_legend"))
+    panel.load(path, art)
+    entries = panel.legend_entries()
+    assert [n for n, _ in entries] == ["femur", "tibia", "meniscus"]
+    assert [c for _, c in entries] == [pytest.approx(_rgb(c)) for c in PALETTE[:3]]  # the blocks' own colours
+    panel._set(visible=["meniscus", "femur"])
+    panel.update()
+    assert [n for n, _ in panel.legend_entries()] == ["femur", "meniscus"]  # only what is shown, in block order
+    panel._set(array="cell:rel_diff")
+    panel.on_array()
+    assert panel.legend_entries() == [] and panel.bar.GetVisibility()  # the value bar instead
+    panel.load(None)
+    assert not panel.legend.GetVisibility()
