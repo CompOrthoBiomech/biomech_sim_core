@@ -874,3 +874,31 @@ def test_replayed_levels_are_compared_on_the_finest_levels_path(ctx, tmp_path):
         mesh_convergence(ctx, "s1", settled, params, out, settled)
     with pytest.raises(ValueError, match="settled_handles"):
         mesh_convergence(ctx, "s1", settled, params, out)
+
+
+def test_body_path_allows_the_slight_turn_of_a_penalty_held_body():
+    """Joints that hold rotations with a penalty let the body turn a little (knee_contact's
+    femur ~5e-5 rad); that is still a translation, a real rotation is not."""
+    from types import SimpleNamespace
+
+    from biomech_sim_core.steps.verification import body_path
+
+    points = np.array([[0.0, 0, 0], [80.0, 0, 0], [0, 40.0, 0], [0, 0, 20.0]])
+
+    def result(angle: float):
+        c, s = np.cos(angle), np.sin(angle)
+        turned = points @ np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]]).T
+        u = [np.zeros_like(points), turned - points + [0.5, -0.2, 0.0]]
+        return SimpleNamespace(
+            domains={"femur": SimpleNamespace(nodes=np.arange(4))},
+            points=points,
+            times=[0.0, 1.0],
+            n_states=2,
+            node_data=lambda i, name: u[i],
+            path=Path("r.hdf5"),
+        )
+
+    path = body_path(result(5e-5), "femur", ["x", "y"])  # type: ignore[arg-type]
+    assert path["time"] == [0.0, 1.0] and path["x"][1] == pytest.approx(0.5, abs=1e-2) and path["y"][1] == pytest.approx(-0.2, abs=1e-2)
+    with pytest.raises(ValueError, match="rotates or deforms at t = 1"):
+        body_path(result(1e-3), "femur", ["x", "y"])  # type: ignore[arg-type]

@@ -809,19 +809,26 @@ def _fraction(passed: np.ndarray, weights: np.ndarray, use: np.ndarray) -> float
     return None if total <= 0 else float(weights[use & passed].sum() / total)
 
 
-def body_path(result: FebioResult, body: str, axes: Sequence[str], tol: float = 1e-3) -> dict[str, list[float]]:
+def body_path(result: FebioResult, body: str, axes: Sequence[str], max_rotation: float = 1e-4) -> dict[str, list[float]]:
     """A rigid body's displacement along global axes at every plotted state:
-    {time: [...], axis: [...]}. Translation only (all its nodes move alike, within `tol`)."""
+    {time: [...], axis: [...]}. Translation only: its nodes must move alike, to within a
+    rotation of `max_rotation` (rad) over the body's size. Joints that hold rotations with a
+    penalty let the body turn slightly (knee_contact's femur ~5e-5 rad, a few um)."""
     if body not in result.domains:
         raise KeyError(f"replay: no body {body!r} in {result.path.name} (has {sorted(result.domains)})")
     nodes = result.domains[body].nodes
+    tol = max_rotation * float(np.ptp(result.points[nodes], axis=0).max())
     path: dict[str, list[float]] = {"time": list(result.times), **{a: [] for a in axes}}
     for i in range(result.n_states):
         u = result.node_data(i, "displacement")
         if u is None:
             raise KeyError(f"replay: {result.path.name} has no displacement: add it to febio.model.plot_variables")
         if np.ptp(u[nodes], axis=0).max() > tol:
-            raise ValueError(f"replay: {body!r} rotates or deforms at t = {result.times[i]:g}; only held rotations are supported")
+            spread = float(np.ptp(u[nodes], axis=0).max())
+            raise ValueError(
+                f"replay: {body!r} rotates or deforms at t = {result.times[i]:g} (its nodes' displacements differ by {spread:.3g}, "
+                f"allowed {tol:.3g}); only held rotations are supported"
+            )
         for a in axes:
             path[a].append(float(u[nodes, "xyz".index(a)].mean()))
     return path
