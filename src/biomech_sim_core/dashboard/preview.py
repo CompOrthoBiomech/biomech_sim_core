@@ -6,7 +6,9 @@ XML, JSON, YAML) and 3-D views of meshes and segmentations.
     panel.load(path, artifact)         # or None to clear
 
 Meshes are shown one actor per block (kneemesh's multi-block VTKHDF: one per
-structure), optionally coloured by a point or cell array. Signed arrays (below zero and
+structure), optionally coloured by a point or cell array. Choosing an array shows only
+the blocks that have values of it (as the results viewer does for a variable), e.g. a
+contact pressure difference on the contact surfaces only. Signed arrays (below zero and
 above, e.g. mesh-convergence differences) get a diverging scale centred on zero, and
 "Hide below" leaves only the cells with large |values|, inside the mesh too, in a
 transparent outline of their block. Segmentations are shown as
@@ -220,7 +222,10 @@ class PreviewPanel:
             focus="",
             message="",
         )
-        self.state.change(*(self.k(n) for n in ("visible", "array", "edges", "opacity", "hide_below", "robust")))(lambda **_: self.update())
+        self._default_visible: list[str] = []  # the blocks shown when no array is chosen
+        self._pinned_array: str | None = None  # set by focus(), which picks its own block
+        self.state.change(*(self.k(n) for n in ("visible", "edges", "opacity", "hide_below", "robust")))(lambda **_: self.update())
+        self.state.change(self.k("array"))(lambda **_: self.on_array())
 
     def k(self, name: str) -> str:
         return self.p + name
@@ -290,10 +295,12 @@ class PreviewPanel:
         # Multi-block meshes (kneemesh) hold the volume mesh plus its named surface sets,
         # which overlap it: start with the volume blocks only.
         volumes = [n for n, ds in self.blocks.items() if ds.GetNumberOfCells() and ds.GetCell(0).GetCellDimension() == 3]
+        self._default_visible = volumes or list(self.blocks)
+        self._pinned_array = None
         self._set(
             loaded=True,
             blocks=list(self.blocks),
-            visible=volumes or list(self.blocks),
+            visible=self._default_visible,
             arrays=[self.NONE, *arrays],
             array=self.NONE,
             message=f"{len(self.blocks)} block(s), {n_points:,} points, {n_cells:,} cells",
@@ -320,11 +327,33 @@ class PreviewPanel:
         for i in range(n):
             self.lut.SetTableValue(i, *ramp.GetColor(i / (n - 1)), 1.0)
 
-    def _values(self, block: str) -> np.ndarray | None:
-        """The shown array of a block (magnitude of vectors), NaN where it has no value."""
+    def on_array(self) -> None:
+        """A newly chosen array: show only the blocks that have values of it (as the results
+        viewer shows only a variable's domains or surfaces), e.g. a meniscal QoI's
+        difference map on the menisci. No array: the default blocks. Blocks can still be
+        added or removed by hand afterwards."""
+        array = self.get("array") or self.NONE
+        if array == self._pinned_array:  # focus() chose the block itself
+            self._pinned_array = None
+        elif self.blocks:
+            self._set(visible=self.blocks_with(array) or self._default_visible)
+        self.update()
+
+    def blocks_with(self, array: str) -> list[str]:
+        """The blocks with at least one finite value of `array` ("cell:<name>" / "point:<name>")."""
+        found = []
+        for block in self.blocks:
+            v = self._values(block, array)
+            if v is not None and np.isfinite(v).any():
+                found.append(block)
+        return found
+
+    def _values(self, block: str, array: str | None = None) -> np.ndarray | None:
+        """An array of a block (default: the shown one; magnitude of vectors), NaN where it
+        has no value."""
         from vtkmodules.util import numpy_support as ns
 
-        where, _, name = (self.get("array") or self.NONE).partition(":")
+        where, _, name = (array or self.get("array") or self.NONE).partition(":")
         data = self.blocks[block].GetPointData() if where == "point" else self.blocks[block].GetCellData()
         arr = data.GetArray(name) if name else None
         if arr is None:
@@ -390,6 +419,8 @@ class PreviewPanel:
         """Show one block coloured by one array ("cell:<name>" / "point:<name>")."""
         if block not in self.blocks or array not in (self.get("arrays") or []):
             return
+        if array != self.get("array"):
+            self._pinned_array = array  # its change must not replace the block chosen here
         self._set(visible=[block], array=array, hide_below=0, focus=label)
         self.update()
         self.reset_camera()

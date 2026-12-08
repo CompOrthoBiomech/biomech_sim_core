@@ -244,8 +244,9 @@ def test_preview_of_a_signed_array_hides_low_values(tmp_path):
 
     quads = np.array([[i, i + 1, i + 7, i + 6] for i in range(5)])
     points = np.array([[x, y, 0.0] for y in (0.0, 1.0) for x in range(6)])
-    blocks = {name: block(points, quads) for name in ("a", "b")}
+    blocks = {name: block(points, quads) for name in ("a", "b", "c")}
     add_array(blocks["a"], "rel_diff", np.array([-0.4, -0.1, np.nan, 0.1, 0.2]))
+    add_array(blocks["c"], "rel_diff", np.full(5, 0.05))
     path = tmp_path / "maps.vtkhdf"
     write_blocks(path, blocks)
     art = Artifact(
@@ -258,7 +259,16 @@ def test_preview_of_a_signed_array_hides_low_values(tmp_path):
     )
     panel = PreviewPanel(make_server("test_preview"))
     panel.load(path, art)
+    assert panel.get("visible") == ["a", "b", "c"]  # no array: every (here surface) block
+    panel._set(array="cell:rel_diff")
+    panel.on_array()  # what choosing it in the browser calls (state callbacks need a running server)
+    assert panel.get("visible") == ["a", "c"]  # only the blocks with values of it, like the results viewer
+    panel._set(array=panel.NONE)
+    panel.on_array()
+    assert panel.get("visible") == ["a", "b", "c"]
+    panel._set(visible=["b"])
     panel.focus("a", "cell:rel_diff", label="where")
+    panel.on_array()  # the array's change, arriving after focus(), must not undo its block
     assert panel.get("visible") == ["a"] and panel.get("can_hide") and panel.get("focus") == "where"
     panel._set(robust=False, hide_below=50)
     panel.update()
