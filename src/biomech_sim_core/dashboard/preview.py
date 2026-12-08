@@ -319,8 +319,6 @@ class PreviewPanel:
                 if data.GetArrayName(j) and data.GetArray(j) is not None
             }
         )
-        n_cells = sum(ds.GetNumberOfCells() for ds in self.blocks.values())
-        n_points = sum(ds.GetNumberOfPoints() for ds in self.blocks.values())
         # Multi-block meshes (kneemesh) hold each structure's mesh plus its named surface
         # and node sets, which overlap it: start with the structures' meshes only (kneemesh's
         # <structure>/elements: solids and shell bones), else the volume blocks.
@@ -334,7 +332,6 @@ class PreviewPanel:
             visible=self._default_visible,
             arrays=[self.NONE, *arrays],
             array=self.NONE,
-            message=f"{len(self.blocks)} block(s), {n_points:,} points, {n_cells:,} cells",
         )
         self.update()
         self.reset_camera()
@@ -430,10 +427,25 @@ class PreviewPanel:
             else:
                 mapper.SetScalarModeToUseCellFieldData()
             self.lut.SetVectorModeToMagnitude()  # no effect on scalars
-        self._set(can_hide=where == "cell" and bool(values))
+        self._set(can_hide=where == "cell" and bool(values), message=self.shown_counts(visible))
         self.bar.SetTitle("relative difference" if name.startswith("rel_diff_") else name)  # long names do not fit
         self.bar.SetVisibility(bool(pool.size))
         self._render()
+
+    def shown_counts(self, visible: set[str]) -> str:
+        """What is drawn: the shown blocks' cells (after "Hide below") and nodes. Nodes
+        shared by shown blocks (a mesh and its surface) count once when every shown block
+        has kneemesh's global `node_id`."""
+        from vtkmodules.util import numpy_support as ns
+
+        shown = [self.surfaces[b].GetInput() for b in self.blocks if b in visible]
+        n_cells = sum(ds.GetNumberOfCells() for ds in shown)
+        ids = [ds.GetPointData().GetArray("node_id") for ds in shown]
+        if shown and all(a is not None for a in ids):
+            n_nodes = len(np.unique(np.concatenate([ns.vtk_to_numpy(a) for a in ids])))
+        else:
+            n_nodes = sum(ds.GetNumberOfPoints() for ds in shown)
+        return f"{len(shown)} of {len(self.blocks)} block(s) shown: {n_nodes:,} nodes, {n_cells:,} cells"
 
     def _above(self, block: str, values: np.ndarray, limit: float) -> vtk.vtkDataSet:
         """The block's cells with |value| >= limit (cells without a value are left out)."""

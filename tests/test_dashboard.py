@@ -260,9 +260,11 @@ def test_preview_of_a_signed_array_hides_low_values(tmp_path):
     panel = PreviewPanel(make_server("test_preview"))
     panel.load(path, art)
     assert panel.get("visible") == ["a", "b", "c"]  # no array: every (here surface) block
+    assert panel.get("message") == "3 of 3 block(s) shown: 36 nodes, 15 cells"  # what is drawn, not the file
     panel._set(array="cell:rel_diff")
     panel.on_array()  # what choosing it in the browser calls (state callbacks need a running server)
     assert panel.get("visible") == ["a", "c"]  # only the blocks with values of it, like the results viewer
+    assert panel.get("message") == "2 of 3 block(s) shown: 24 nodes, 10 cells"
     panel._set(array=panel.NONE)
     panel.on_array()
     assert panel.get("visible") == ["a", "b", "c"]
@@ -274,6 +276,7 @@ def test_preview_of_a_signed_array_hides_low_values(tmp_path):
     panel.update()
     assert panel.lut.GetTableRange() == pytest.approx((-0.4, 0.4))  # centred on zero
     assert panel.surfaces["a"].GetInput().GetNumberOfCells() == 2  # |v| >= 0.2, not the NaN
+    assert panel.get("message") == "1 of 3 block(s) shown: 8 nodes, 2 cells"  # the two kept quads, apart; hidden cells not counted
     assert panel.outlines["a"].GetVisibility() and not panel.outlines["b"].GetVisibility()
     panel.load(None)
     assert not panel.actors and panel.get("focus") == ""
@@ -320,3 +323,32 @@ def test_nested_blocks_keep_every_structure_apart():
     assert {"femur/elements", "tibia/elements", "surfaces/femur_surface", "node_sets/femur_surface", "femur_x"} <= set(names)
     sizes = {n: ds.GetNumberOfCells() for n, (_, ds) in zip(names, leaves, strict=True)}
     assert sizes["femur/elements"] == 3 and sizes["tibia/elements"] == 4
+
+
+def test_shown_nodes_shared_by_blocks_count_once(tmp_path):
+    """kneemesh's blocks carry global node ids: a mesh and its surface share nodes."""
+    pytest.importorskip("trame")
+    from biomech_sim_core.dashboard.preview import PreviewPanel
+    from biomech_sim_core.dashboard.viewer import make_server
+    from biomech_sim_core.io.transfer import add_array, block, write_blocks
+    from biomech_sim_core.models import Artifact, FileFormat, MeshMeta
+
+    points = np.array([[x, y, 0.0] for y in (0.0, 1.0) for x in range(3)])
+    blocks = {"mesh": block(points, np.array([[0, 1, 4, 3], [1, 2, 5, 4]])), "edge": block(points[:3], np.array([[0, 1, 2]]))}
+    add_array(blocks["mesh"], "node_id", np.arange(1, 7), location="point")
+    add_array(blocks["edge"], "node_id", np.arange(1, 4), location="point")  # the mesh's first three nodes
+    path = tmp_path / "shared.vtkhdf"
+    write_blocks(path, blocks)
+    art = Artifact(
+        study_id=UUID(int=1),
+        name="m",
+        digest="sha256:" + "0" * 64,
+        size_bytes=1,
+        format=FileFormat.VTKHDF,
+        metadata=MeshMeta(n_points=9, n_cells=3, cell_types=["quad4"]),
+    )
+    panel = PreviewPanel(make_server("test_shared_nodes"))
+    panel.load(path, art)
+    panel._set(visible=["mesh", "edge"])
+    panel.update()
+    assert panel.get("message") == "2 of 2 block(s) shown: 6 nodes, 3 cells"
