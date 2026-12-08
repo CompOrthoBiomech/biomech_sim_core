@@ -33,19 +33,25 @@ mesh_convergence:
       femur: {element_size: 1.0}
       tibia: {element_size: 1.0}
   production_level: h0_7
-  # The femur's ML/AP translations are free (no translation in joint.phases),
-  # and where it settles depends on the mesh. So the finest level settles freely and its
-  # path is prescribed on the coarser levels along these axes (image axes); the fields are
-  # then compared in the same pose. Every coarser level is also solved free: its settled
-  # position is reported (settled_translation), and so is the force that holds a level on
-  # the path (replay_force). Keep this whenever a rigid body has free translations; {}
-  # when all are held (the levels then share the same pose anyway).
-  replay: {femur: [x, y]}
-  # Gamma index, reported next to each RMS change: the volume fraction where the levels
-  # agree within `value` (of the finest level's `relative_to` percentile) or a shift of
-  # `distance` (mm). The distance is from knee_contact's change of the settled position
-  # at its finest levels (0.04 mm), not from the element size, which would hide mesh error.
-  gamma: {distance: 0.05, value: 0.05}
+  # The femur's ML/AP translations are free (no translation in joint.phases), and where
+  # it settles depends on the mesh. The levels are compared as solved, free (no replay):
+  # the gamma criterion below allows a field to be displaced by `gamma.distance`, and the
+  # femur's settled translation (free_bodies, image axes) is assessed to move no more
+  # than that from the next finer level. 2026-12-07 record run: h0_7 settled 0.0045 mm
+  # from h0_5 (h1_0 0.010, h1_4 0.032 mm). `replay: {femur: [x, y]}` (and no free_bodies)
+  # would instead prescribe the finest level's path on the coarser levels (one more
+  # solve each; rotations must be held).
+  replay: {}
+  free_bodies: {femur: [x, y]}
+  # Convergence criterion: the gamma index, as in radiotherapy dose comparison. Each
+  # assessed field passes when gamma <= 1 on >= pass_rate of its compared volume (area):
+  # the levels agree within `value` (of the finest level's `relative_to` percentile) or
+  # a shift of `distance` (mm). 95% is the usual radiotherapy pass rate (owner,
+  # 2026-12-08). The distance comes from the settled position's change between levels
+  # (above), not from the element size, which would hide mesh error. The RMS change
+  # (and each metric's `tolerance`) is still reported; with criterion: rms it decides.
+  criterion: gamma
+  gamma: {distance: 0.05, value: 0.05, pass_rate: 0.95}
   # QoIs by tissue model, each a measure over a region's items (elements or facets)
   # of Cauchy stress ("stress"), Green-Lagrange strain ("Lagrange strain") or
   # contact pressure (all must be in febio.model.plot_variables):

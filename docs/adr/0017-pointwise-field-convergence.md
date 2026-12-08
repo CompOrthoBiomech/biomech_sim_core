@@ -1,6 +1,6 @@
 # ADR-0017: Mesh convergence judged by pointwise RMS field change, not percentiles
 
-- **Status:** Proposed
+- **Status:** Proposed; criterion partly superseded by ADR-0021 (gamma pass rate, free solves)
 - **Date:** 2026-12-01
 
 ## Context

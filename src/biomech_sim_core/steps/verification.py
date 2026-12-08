@@ -83,7 +83,7 @@ displacement along the replayed axes, and its change in the length unit is in
 `rms_diff_to_finer`. `replay_force` is the force needed to keep a level on the path
 (zero in the finest): small against the load when the poses are nearly equilibrium ones.
 
-Gamma index (`gamma`; reported, not assessed): as in radiotherapy dose comparison, each
+Gamma index (`gamma`; reported, and with `criterion: gamma` assessed): as in radiotherapy dose comparison, each
 item may differ by `value` (a fraction of the finest level's `relative_to` percentile) or
 be displaced by `distance`, combined in quadrature. With the field's gradient g, the
 smallest combined distance has the closed form
@@ -104,10 +104,20 @@ difference over the finer level's RMS). The volume- (area-) weighted RMS of a
 Tensor measures are in `biomech_sim_core.fields` (FEBio's component order is
 xx, yy, zz, xy, yz, xz).
 
-Criterion: for each assessed QoI, region and time point, the relative change from a
-level to the next finer one must be <= `tolerance` (the study's, or the metric's own): for rms metrics the RMS of the
-difference relative to the finer level's RMS (above); for tail statistics
-|q_finer - q| / |q_finer|. A level passes when all its assessed QoIs do. The
+Criterion (`criterion`): for each assessed QoI, region and time point, from a level to the
+next finer one,
+  rms (default): the relative change must be <= `tolerance` (the study's, or the metric's
+    own): for rms metrics the RMS of the difference relative to the finer level's RMS
+    (above); for tail statistics |q_finer - q| / |q_finer|;
+  gamma: an rms metric's gamma pass rate must be >= `gamma.pass_rate` (e.g. 95% of the
+    compared volume within `gamma.value` or a `gamma.distance` shift); its RMS change is
+    only reported. It tolerates a field that is slightly displaced between meshes, which
+    a pointwise RMS counts as error. A body that settles freely (`free_bodies`, or
+    `replay`) must move <= `gamma.distance` from its finer level's settled position, so
+    free solves can be compared directly without `replay`. Tail statistics keep their
+    relative change.
+Each row's `criterion` and `margin` (<= 1 passes) are in the table, and the summary
+reports each level's lowest gamma pass rate. A level passes when all its assessed QoIs do. The
 production level (the mesh the study actually uses) is "converged" when it passes and every level's FEBio run terminated normally. The
 relative difference to the finest level is reported as well. Values with
 |q_finer| <= `abs_floor` (e.g. rigid or unloaded domains) are not assessed.
@@ -303,6 +313,9 @@ class GammaCriterion(BioSimModel):
     #: Allowed difference, as a fraction of the finest level's `relative_to` percentile of
     #: |value| over the region.
     value: float = Field(default=0.05, gt=0)
+    #: With `criterion: gamma`: the volume (area) fraction of the compared items that must
+    #: have gamma <= 1 (radiotherapy's usual 95%).
+    pass_rate: float = Field(default=0.95, gt=0, le=1)
 
 
 class MeshConvergenceParams(BioSimModel):
@@ -349,6 +362,14 @@ class MeshConvergenceParams(BioSimModel):
     replay: dict[str, list[Literal["x", "y", "z"]]] = Field(default_factory=dict)
     #: Report the gamma index of the rms metrics; None = off.
     gamma: GammaCriterion | None = None
+    #: What judges an assessed rms metric: "rms", its RMS change <= its tolerance; "gamma",
+    #: its gamma pass rate >= `gamma.pass_rate` (and the RMS change is only reported).
+    #: With "gamma", `free_bodies`' settled translations must change <= `gamma.distance`.
+    criterion: Literal["rms", "gamma"] = "rms"
+    #: Rigid body -> global axes along which it settles freely (an outcome of the
+    #: solution), e.g. {femur: [x, y]}, without `replay`: each level's settled
+    #: translation is reported from its own solve. Rotations must be held.
+    free_bodies: dict[str, list[Literal["x", "y", "z"]]] = Field(default_factory=dict)
     #: Also write the rms metrics' fields and level-to-level differences on the finest
     #: mesh (`DifferenceMaps`), to see where the levels differ.
     difference_maps: bool = True
@@ -359,6 +380,10 @@ class MeshConvergenceParams(BioSimModel):
             raise ValueError(f"production_level {self.production_level!r} is not one of the levels {list(self.levels)}")
         if self.baseline_time is not None and self.times is not None and min(self.times) <= self.baseline_time:
             raise ValueError(f"times {self.times} must all be after baseline_time {self.baseline_time}")
+        if self.criterion == "gamma" and self.gamma is None:
+            raise ValueError("criterion: gamma needs the gamma settings (distance, value, pass_rate)")
+        if self.replay and self.free_bodies:
+            raise ValueError("free_bodies is for comparing free solves; with replay, its bodies settle freely already")
         return self
 
 
@@ -835,12 +860,16 @@ def body_path(result: FebioResult, body: str, axes: Sequence[str], max_rotation:
 
 
 def motion_rows(settled: Sequence[FebioResult], compared: Sequence[FebioResult], p: MeshConvergenceParams) -> list[list[dict[str, Any]]]:
-    """`settled_translation` and `replay_force` per level, replayed body and time point.
-    Also checks that the compared levels follow the finest level's path."""
+    """`settled_translation` per level, body and time point: of the `replay` bodies (with
+    `replay_force`; the compared levels must follow the finest level's path) or of the
+    `free_bodies` (`settled` and `compared` are then the same free solves). With
+    `criterion: gamma` the settled translation is assessed: its change to the finer level
+    (`rms_diff_to_finer`) must stay within `gamma.distance`."""
     rows: list[list[dict[str, Any]]] = [[] for _ in settled]
     last = len(settled) - 1
     times: list[tuple[str, float | None]] = [("final", None)] if p.times is None else [(f"{t:g}", t) for t in p.times]
-    for body, axes in p.replay.items():
+    replayed = bool(p.replay)
+    for body, axes in (p.replay or p.free_bodies).items():
         columns = ["xyz".index(a) for a in axes]
         for time_point, t in times:
 
@@ -852,7 +881,7 @@ def motion_rows(settled: Sequence[FebioResult], compared: Sequence[FebioResult],
                 return now - np.array([path[a][_state_index(r, p.baseline_time, p.time_tolerance)] for a in axes])
 
             free = [moved(r) for r in settled]
-            for i, r in enumerate(compared):
+            for i, r in enumerate(compared if replayed else ()):
                 if (off := float(np.linalg.norm(moved(r) - free[last]))) > 1e-2:
                     raise ValueError(
                         f"replay: {body!r} is {off:.3g} off the finest level's path in {list(p.levels)[i]}: does the model use prescribed_motion?"
@@ -867,7 +896,7 @@ def motion_rows(settled: Sequence[FebioResult], compared: Sequence[FebioResult],
                     "baseline_time": p.baseline_time,
                     "location": "node",
                     "statistic": "motion",
-                    "assessed": False,
+                    "assessed": p.criterion == "gamma",
                     "tolerance": p.tolerance,
                     "region": body,
                     "n_elements": len(r.domains[body].connectivity),
@@ -890,11 +919,19 @@ def motion_rows(settled: Sequence[FebioResult], compared: Sequence[FebioResult],
                         "field_rel_diff_to_finest": None if to_finest is None or size <= p.abs_floor else to_finest / size,
                     }
                 )
-                force = r.raw(index, "element", "rigid force", r.domains[body].dataset)
+                force = r.raw(index, "element", "rigid force", r.domains[body].dataset) if replayed else None
                 if force is not None:
                     value = float(np.linalg.norm(np.ravel(force)[columns]))
                     rows[i].append(
-                        base | {"metric": "replay_force", "variable": "rigid force", "measure": "magnitude", "location": "element", "value": value}
+                        base
+                        | {
+                            "metric": "replay_force",
+                            "variable": "rigid force",
+                            "measure": "magnitude",
+                            "location": "element",
+                            "value": value,
+                            "assessed": False,
+                        }
                     )
     return rows
 
@@ -960,18 +997,71 @@ def _relative_changes(df: pl.DataFrame, abs_floor: float) -> pl.DataFrame:
     ).drop("field_rel_change_to_finer", "field_rel_diff_to_finest")
 
 
+def _judge(df: pl.DataFrame, p: MeshConvergenceParams) -> pl.DataFrame:
+    """Each row's `criterion` and `margin` (how far it is towards its limit: <= 1 passes),
+    and `within_tolerance`. rms metrics: the RMS change over the tolerance, or with
+    `criterion: gamma` the failing fraction over the allowed one, (1 - pass) / (1 - pass_rate).
+    Settled translations (gamma only): the change over `gamma.distance`. Tail statistics:
+    the relative change over the tolerance."""
+    for column in ("gamma_pass_to_finer", "rms_diff_to_finer"):
+        if column not in df.columns:
+            df = df.with_columns(pl.lit(None, dtype=pl.Float64).alias(column))
+    relative = pl.col("rel_change_to_finer") / pl.col("tolerance")
+    if p.criterion == "gamma":
+        assert p.gamma is not None
+        allowed_fail = max(1.0 - p.gamma.pass_rate, 1e-12)
+        gamma_margin = (1.0 - pl.col("gamma_pass_to_finer")) / allowed_fail
+        distance = max(p.gamma.distance, 1e-12)
+        criterion = (
+            pl.when(pl.col("statistic") == "rms")
+            .then(pl.lit("gamma_pass"))
+            .when(pl.col("statistic") == "motion")
+            .then(pl.lit("settled_change"))
+            .otherwise(pl.lit("relative_change"))
+        )
+        margin = (
+            pl.when(pl.col("statistic") == "rms")
+            .then(gamma_margin)
+            .when(pl.col("statistic") == "motion")
+            .then(pl.col("rms_diff_to_finer") / distance)
+            .otherwise(relative)
+        )
+    else:
+        criterion = pl.when(pl.col("statistic") == "rms").then(pl.lit("rms_change")).otherwise(pl.lit("relative_change"))
+        margin = relative
+    df = df.with_columns(criterion.alias("criterion"), margin.alias("margin"))
+    return df.with_columns((pl.col("margin") <= 1.0).alias("within_tolerance"))
+
+
 def _summary(df: pl.DataFrame, levels: list[dict[str, Any]], p: MeshConvergenceParams) -> dict[str, Any]:
     for info in levels:
-        rows = df.filter(pl.col("level") == info["level"], pl.col("assessed"), pl.col("rel_change_to_finer").is_not_null())
+        rows = df.filter(pl.col("level") == info["level"], pl.col("assessed"), pl.col("margin").is_not_null())
         if rows.is_empty():
-            info.update(within_tolerance=None, max_rel_change_to_finer=None, worst=None)
+            info.update(within_tolerance=None, max_rel_change_to_finer=None, min_gamma_pass_to_finer=None, worst=None)
             continue
-        # the one closest to (or furthest over) its own tolerance decides
-        worst = rows.sort(pl.col("rel_change_to_finer") / pl.col("tolerance")).row(-1, named=True)
+        # the one closest to (or furthest over) its own limit decides
+        worst = rows.sort("margin").row(-1, named=True)
+        fields = rows.filter(pl.col("statistic") == "rms")
         info.update(
-            within_tolerance=bool(worst["rel_change_to_finer"] <= worst["tolerance"]),
+            within_tolerance=bool(worst["margin"] <= 1.0),
             max_rel_change_to_finer=rows["rel_change_to_finer"].max(),
-            worst={k: worst[k] for k in ("metric", "region", "time_point", "value", "unit", "rel_change_to_finer", "tolerance")},
+            min_gamma_pass_to_finer=None if fields.is_empty() else fields["gamma_pass_to_finer"].min(),
+            worst={
+                k: worst[k]
+                for k in (
+                    "metric",
+                    "region",
+                    "time_point",
+                    "value",
+                    "unit",
+                    "criterion",
+                    "margin",
+                    "rel_change_to_finer",
+                    "tolerance",
+                    "gamma_pass_to_finer",
+                    "rms_diff_to_finer",
+                )
+            },
         )
     n = [info["n_elements"] for info in levels]
     metric_tolerances: list[dict[str, Any]] = [
@@ -980,6 +1070,8 @@ def _summary(df: pl.DataFrame, levels: list[dict[str, Any]], p: MeshConvergenceP
         if m.assess and m.tolerance is not None and m.tolerance != p.tolerance
     ]
     summary: dict[str, Any] = {
+        "criterion": p.criterion,
+        "gamma": None if p.gamma is None else p.gamma.model_dump(),
         "tolerance": p.tolerance,
         # assessed metrics judged against another tolerance than the study's
         "metric_tolerances": metric_tolerances,
@@ -998,12 +1090,31 @@ def _summary(df: pl.DataFrame, levels: list[dict[str, Any]], p: MeshConvergenceP
         if info["within_tolerance"] is None:
             verdict, reason = "not_assessed", "the production level needs a finer level to compare with"
         elif info["within_tolerance"]:
-            limit = f"{p.tolerance:g}" + (
-                f" (or its own tolerance, up to {max(m['tolerance'] for m in metric_tolerances):g})" if metric_tolerances else ""
-            )
-            verdict, reason = "converged", f"every assessed QoI changes <= {limit} at the next finer level"
+            if p.criterion == "gamma":
+                assert p.gamma is not None
+                verdict, reason = (
+                    "converged",
+                    (
+                        f"every assessed field has gamma <= 1 on >= {p.gamma.pass_rate:.0%} of its compared volume at the next finer level "
+                        f"({p.gamma.value:g} of p{p.relative_to:g} or {p.gamma.distance:g} shift; lowest {info['min_gamma_pass_to_finer']:.1%})"
+                    ),
+                )
+            else:
+                limit = f"{p.tolerance:g}" + (
+                    f" (or its own tolerance, up to {max(m['tolerance'] for m in metric_tolerances):g})" if metric_tolerances else ""
+                )
+                verdict, reason = "converged", f"every assessed QoI changes <= {limit} at the next finer level"
         else:
-            verdict, reason = "not_converged", f"max relative change {info['worst']['rel_change_to_finer']:.3g} > {info['worst']['tolerance']:g}"
+            w = info["worst"]
+            if w["criterion"] == "gamma_pass":
+                assert p.gamma is not None
+                reason = f"gamma pass rate {w['gamma_pass_to_finer']:.1%} < {p.gamma.pass_rate:.0%} ({w['metric']}, {w['region']})"
+            elif w["criterion"] == "settled_change":
+                assert p.gamma is not None
+                reason = f"settled translation of {w['region']} changes {w['rms_diff_to_finer']:.3g} > {p.gamma.distance:g}"
+            else:
+                reason = f"max relative change {w['rel_change_to_finer']:.3g} > {w['tolerance']:g} ({w['metric']}, {w['region']})"
+            verdict = "not_converged"
     summary.update(verdict=verdict, reason=reason)
     return summary
 
@@ -1060,11 +1171,12 @@ def mesh_convergence(
             finally:
                 for r in results:
                     r.close()
-        if p.replay:
+        if p.replay or p.free_bodies:
             opened: list[FebioResult] = []
             try:
-                opened.extend(FebioResult(path) for path in (*settled_paths, *paths))
-                motion = motion_rows(opened[: len(paths)], opened[len(paths) :], p)
+                opened.extend(FebioResult(path) for path in ((*settled_paths, *paths) if p.replay else paths))
+                free = opened[: len(paths)]
+                motion = motion_rows(free, opened[len(paths) :] if p.replay else free, p)
             finally:
                 for r in opened:
                     r.close()
@@ -1086,11 +1198,8 @@ def mesh_convergence(
                     "n_elements": sum(n_elements.values()),
                 }
             )
-        df = _relative_changes(pl.concat(frames, how="diagonal_relaxed"), p.abs_floor)
-        df = df.with_columns(
-            (pl.col("rel_change_to_finer") <= pl.col("tolerance")).alias("within_tolerance"),
-            pl.lit(subject).alias("subject"),
-        ).sort(["level_index", "metric", "region", "time_point"])
+        df = _judge(_relative_changes(pl.concat(frames, how="diagonal_relaxed"), p.abs_floor), p)
+        df = df.with_columns(pl.lit(subject).alias("subject")).sort(["level_index", "metric", "region", "time_point"])
         summary = _summary(df, levels, p)
 
         pq = act.workdir / "mesh_convergence.parquet"

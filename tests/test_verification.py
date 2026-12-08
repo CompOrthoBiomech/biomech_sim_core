@@ -829,9 +829,10 @@ def test_gamma_allows_a_small_shift_but_not_a_different_magnitude(tmp_path):
     assert compare([shifted, fine], metric)["rms_principal_1_stress", "cartilage"][0]["gamma_pass_to_finer"] is None  # off by default
 
 
-def moving_result(path: Path, n: int, slide: float, force: float) -> Path:
-    """A cube result plus a rigid "femur" (one tri3) that slides by `slide` along y."""
-    cube_result(path, n, smooth)
+def moving_result(path: Path, n: int, slide: float, force: float, stress_scale: float = 1.0) -> Path:
+    """A cube result (stress `stress_scale` x smooth) plus a rigid "femur" (one tri3) that slides
+    by `slide` along y."""
+    cube_result(path, n, lambda c: stress_scale * smooth(c))
     with h5py.File(path, "a") as f:
         n_nodes = len(f["meshes/0/nodes"])
         f["meshes/0/domains/femur"] = np.array([[10**6, 0, 1, 2]])
@@ -902,3 +903,57 @@ def test_body_path_allows_the_slight_turn_of_a_penalty_held_body():
     assert path["time"] == [0.0, 1.0] and path["x"][1] == pytest.approx(0.5, abs=1e-2) and path["y"][1] == pytest.approx(-0.2, abs=1e-2)
     with pytest.raises(ValueError, match="rotates or deforms at t = 1"):
         body_path(result(1e-3), "femur", ["x", "y"])  # type: ignore[arg-type]
+
+
+def test_gamma_criterion_judges_free_solves_by_pass_rate_and_settled_pose(ctx, tmp_path):
+    """criterion: gamma -> a field passes when gamma <= 1 on >= pass_rate of its compared
+    volume (the RMS change is only reported); free_bodies' settled translations must
+    change <= gamma.distance. No replay: the free solves are compared directly."""
+
+    def handle(name: str, n: int, slide: float, scale: float = 1.0) -> Path:
+        return result_handle(ctx, tmp_path, name, moving_result(tmp_path / f"{name}.hdf5", n, slide, 0.0, stress_scale=scale))
+
+    metrics = [{"variable": "stress", "measure": "principal_1", "statistic": "rms", "regions": ["cartilage"], "tolerance": 1e-9}]
+    params = {
+        "levels": {"coarse": {}, "fine": {}},
+        "production_level": "coarse",
+        "metrics": metrics,
+        "times": [2.0],
+        "baseline_time": 1.0,
+        "criterion": "gamma",
+        "gamma": {"distance": 0.05, "value": 0.05, "pass_rate": 0.95},
+        "free_bodies": {"femur": ["x", "y"]},
+    }
+    fine = handle("fine", 16, 2.0)
+
+    def judge(coarse: Path, **change) -> tuple[dict, dict]:
+        out = tmp_path / "handles" / "mc.json"
+        mesh_convergence(ctx, "s1", [coarse, fine], params | change, out)
+        with ctx.tracker().activity("read", "analysis") as act:
+            h = ArtifactHandle.read(out)
+            df = pl.read_parquet(act.use(h.one("table"), role="t")).filter(pl.col("level") == "coarse")
+            summary = json.loads(act.use(h.one("summary"), role="s").read_text())
+        return {r["metric"]: r for r in df.to_dicts()}, summary
+
+    rows, summary = judge(handle("close", 8, 2.02))
+    field, pose = rows["rms_principal_1_stress"], rows["settled_translation"]
+    assert field["criterion"] == "gamma_pass" and field["gamma_pass_to_finer"] == pytest.approx(1.0) and field["within_tolerance"]
+    assert field["rel_change_to_finer"] > 1e-9  # the RMS change would fail its tolerance, but only gamma judges
+    assert pose["assessed"] and pose["criterion"] == "settled_change" and pose["rms_diff_to_finer"] == pytest.approx(0.02)
+    assert pose["margin"] == pytest.approx(0.4) and "replay_force" not in rows
+    coarse = summary["levels"][0]
+    assert summary["verdict"] == "converged" and summary["criterion"] == "gamma" and coarse["min_gamma_pass_to_finer"] == pytest.approx(1.0)
+    assert "lowest 100.0%" in summary["reason"]
+
+    _, summary = judge(handle("drifted", 8, 2.1))  # the pose moves more than the allowed shift
+    assert summary["verdict"] == "not_converged" and "settled translation of femur changes 0.1 > 0.05" in summary["reason"]
+
+    rows, summary = judge(handle("off", 8, 2.0, scale=1.2))  # 20% too high everywhere
+    assert rows["rms_principal_1_stress"]["gamma_pass_to_finer"] < 0.95
+    assert summary["verdict"] == "not_converged" and summary["reason"].startswith("gamma pass rate")
+    assert summary["levels"][0]["worst"]["criterion"] == "gamma_pass"
+
+    with pytest.raises(ValidationError, match="needs the gamma settings"):
+        MeshConvergenceParams.model_validate({k: v for k, v in params.items() if k != "gamma"})
+    with pytest.raises(ValidationError, match="free_bodies is for comparing free solves"):
+        MeshConvergenceParams.model_validate(params | {"replay": {"femur": ["x", "y"]}})
