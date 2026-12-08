@@ -242,6 +242,39 @@ def test_rendered_surfaces_are_smooth_shaded_and_follow_the_state(result_path):
     view.close()
 
 
+def test_smoothing_toggle_colours_by_the_nodal_field(result_path):
+    """Averaging to the nodes moves the field from cells to points. The scalar mode used to
+    follow the shading filter's stale output, so the toggle coloured by a field that was
+    no longer there: all grey."""
+    import vtk
+
+    from biomech_sim_core.dashboard.pipeline import ResultView
+    from biomech_sim_core.dashboard.results import ResultEntry
+    from biomech_sim_core.io.febio_result import FebioScene
+    from biomech_sim_core.models import UnitSystem
+    from biomech_sim_core.storage.local import LocalBlobStore
+
+    store = LocalBlobStore(result_path.parent / "blobs")
+    digest, _ = store.put_file(result_path)
+    view = ResultView(vtk.vtkRenderer())
+    view.load(ResultEntry("r", digest, store, UnitSystem(), True))
+    d = view.default_display()
+    d.variable, d.measure = "element:stress", "effective"
+    mapper = view.actors["domain:block"].GetMapper()
+    for smooth, mode, data in ((False, vtk.VTK_SCALAR_MODE_USE_CELL_FIELD_DATA, "cell"), (True, vtk.VTK_SCALAR_MODE_USE_POINT_FIELD_DATA, "point")):
+        d.smooth = smooth
+        view.update(d)
+        mapper.Update()  # what a render does
+        drawn = mapper.GetInput()
+        assert mapper.GetScalarMode() == mode and mapper.GetScalarVisibility()
+        assert (drawn.GetPointData() if data == "point" else drawn.GetCellData()).HasArray(FebioScene.ARRAY), smooth
+    d.smooth = False  # and back
+    view.update(d)
+    mapper.Update()
+    assert mapper.GetScalarMode() == vtk.VTK_SCALAR_MODE_USE_CELL_FIELD_DATA and mapper.GetInput().GetCellData().HasArray(FebioScene.ARRAY)
+    view.close()
+
+
 def test_preview_blocks_are_smooth_shaded(tmp_path):
     pytest.importorskip("trame")
     from uuid import UUID

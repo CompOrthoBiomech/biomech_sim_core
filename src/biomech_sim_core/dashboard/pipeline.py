@@ -148,7 +148,10 @@ class ResultView:
             visible = name in (d.domains if kind == "domain" else d.surfaces)
             actor.SetVisibility(visible)
             mapper = actor.GetMapper()
-            if mapper.GetInput().GetPointData().HasArray(FebioScene.ARRAY):
+            # The scene's own dataset, not the mapper's input: that is the shading filter's
+            # output, which still has the previous arrays until it re-runs at render time.
+            source = self.scene.domains[name] if kind == "domain" else self.scene.surfaces[name]
+            if source.GetPointData().HasArray(FebioScene.ARRAY):
                 mapper.SetScalarModeToUsePointFieldData()
             else:
                 mapper.SetScalarModeToUseCellFieldData()
