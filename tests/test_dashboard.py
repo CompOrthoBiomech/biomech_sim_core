@@ -352,3 +352,31 @@ def test_shown_nodes_shared_by_blocks_count_once(tmp_path):
     panel._set(visible=["mesh", "edge"])
     panel.update()
     assert panel.get("message") == "2 of 2 block(s) shown: 6 nodes, 3 cells"
+
+
+def test_block_colours_repeat_the_palette_instead_of_turning_grey(tmp_path):
+    """Past the palette's length, blocks used to fall back to grey (the medial meniscus and
+    the cartilage of kneemesh's assembled mesh)."""
+    pytest.importorskip("trame")
+    from biomech_sim_core.dashboard.preview import PALETTE, PreviewPanel, _rgb
+    from biomech_sim_core.dashboard.viewer import make_server
+    from biomech_sim_core.io.transfer import block, write_blocks
+    from biomech_sim_core.models import Artifact, FileFormat, MeshMeta
+
+    points = np.array([[x, y, 0.0] for y in (0.0, 1.0) for x in (0.0, 1.0)])
+    names = [f"s{i}" for i in range(len(PALETTE) + 1)]
+    path = tmp_path / "many.vtkhdf"
+    write_blocks(path, {n: block(points, np.array([[0, 1, 3, 2]])) for n in names})
+    art = Artifact(
+        study_id=UUID(int=1),
+        name="m",
+        digest="sha256:" + "0" * 64,
+        size_bytes=1,
+        format=FileFormat.VTKHDF,
+        metadata=MeshMeta(n_points=4, n_cells=1, cell_types=["quad4"]),
+    )
+    panel = PreviewPanel(make_server("test_colours"))
+    panel.load(path, art)
+    colours = [panel.actors[n].GetProperty().GetColor() for n in names]
+    assert colours[: len(PALETTE)] == [pytest.approx(_rgb(c)) for c in PALETTE]  # one each
+    assert colours[-1] == pytest.approx(colours[0])  # then round again, not grey

@@ -40,7 +40,6 @@ IMAGE_FORMATS = {FileFormat.NRRD, FileFormat.NIFTI, FileFormat.MHA}
 #: Block colours: the dataviz reference categorical palette, in its fixed order; blocks
 #: past the eighth are grey (their names are in the block list).
 PALETTE = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"]
-_GREY = "#a0a09a"
 _NAN = (0.82, 0.82, 0.8)  # cells without a value
 
 
@@ -98,8 +97,7 @@ def _cell(v: Any) -> Any:
     return str(v)
 
 
-def read_blocks(path: Path, fmt: FileFormat, name: str | None = None) -> dict[str, vtk.vtkDataSet]:
-    """Name -> dataset; a single-dataset file is one block called `name`."""
+def _reader(path: Path, fmt: FileFormat) -> vtk.vtkAlgorithm:
     readers = {
         FileFormat.VTU: vtk.vtkXMLUnstructuredGridReader,
         FileFormat.VTP: vtk.vtkXMLPolyDataReader,
@@ -110,11 +108,25 @@ def read_blocks(path: Path, fmt: FileFormat, name: str | None = None) -> dict[st
     reader = readers[fmt]()
     reader.SetFileName(str(path))
     reader.Update()
-    out = reader.GetOutputDataObject(0)
+    return reader
+
+
+def read_blocks(path: Path, fmt: FileFormat, name: str | None = None) -> dict[str, vtk.vtkDataSet]:
+    """Name -> dataset; a single-dataset file is one block called `name`."""
+    return {n: ds for n, _, ds in read_block_tree(path, fmt, name)}
+
+
+def read_block_tree(path: Path, fmt: FileFormat, name: str | None = None) -> list[tuple[str, str, vtk.vtkDataSet]]:
+    """(block name, structure, dataset) per non-empty block. The structure is the block's
+    top-level group (kneemesh: femur, tibia, ...), so a structure's mesh, surfaces and
+    node sets can share a colour. A single-dataset file is one block called `name`."""
+    out = _reader(path, fmt).GetOutputDataObject(0)
     if not isinstance(out, vtk.vtkCompositeDataSet):
-        return {name or path.stem: out}
+        single = name or path.stem
+        return [(single, single, out)]
     leaves = [(p, ds) for p, ds in _leaves(out, ()) if ds.GetNumberOfCells()]
-    return dict(zip(_short_names([p for p, _ in leaves]), (ds for _, ds in leaves), strict=True))
+    names = _short_names([p for p, _ in leaves])
+    return [(n, p[0] if p else n, ds) for n, (p, ds) in zip(names, leaves, strict=True)]
 
 
 def _leaves(obj: vtk.vtkDataObject, path: tuple[str, ...]) -> list[tuple[tuple[str, ...], vtk.vtkDataSet]]:
@@ -280,13 +292,20 @@ class PreviewPanel:
             if preview_kind(artifact) == "segmentation":
                 assert isinstance(artifact.metadata, SegmentationMeta)
                 self.blocks = dict(segmentation_surfaces(path, artifact.metadata.labels, artifact.format))
+                structure = {n: n for n in self.blocks}
             else:
-                self.blocks = read_blocks(path, artifact.format, artifact.name)
+                tree = read_block_tree(path, artifact.format, artifact.name)
+                self.blocks = {n: ds for n, _, ds in tree}
+                structure = {n: group for n, group, _ in tree}
         except (RuntimeError, OSError, ValueError, KeyError, ImportError) as exc:  # say so instead of failing the app
             self._set(loaded=False, message=f"cannot preview: {exc}")
             self._render()
             return
-        for i, (name, ds) in enumerate(self.blocks.items()):
+        # One colour per structure (its mesh, surfaces and node sets alike), in order of
+        # appearance; the palette repeats rather than running out.
+        groups = list(dict.fromkeys(structure.values()))
+        for name, ds in self.blocks.items():
+            colour = PALETTE[groups.index(structure[name]) % len(PALETTE)]
             surface, normals = smooth_surface(ds)
             mapper = vtk.vtkPolyDataMapper()
             mapper.SetInputConnection(normals.GetOutputPort())
@@ -295,7 +314,7 @@ class PreviewPanel:
             mapper.ScalarVisibilityOff()
             actor = vtk.vtkActor()
             actor.SetMapper(mapper)
-            actor.GetProperty().SetColor(*_rgb(PALETTE[i] if i < len(PALETTE) else _GREY))
+            actor.GetProperty().SetColor(*_rgb(colour))
             self.renderer.AddActor(actor)
             self.actors[name], self.surfaces[name] = actor, surface
             _, whole = smooth_surface(ds)
