@@ -21,9 +21,11 @@ dashboard = ["biomech-sim-core[mesh,imaging]", "polars>=1.10", "pyyaml>=6", "tra
 # Tool adapters for the shared workflow steps (biomech_sim_core.steps).
 kneemesh = ["biomech-sim-core[imaging,mesh]", "kneemesh>=0.2.6"]
 febio = ["pyfebio>=0.3.3", "meshio>=5.3", "h5py>=3.11"]
+# Measured data: simVITRO robotic joint tests (biomech_sim_core.io.simvitro; ADR-0022).
+experiments = ["nptdms>=1.9", "polars>=1.10"]
 # Everything a study repo generated from template/ needs (it adds its own science deps).
-workflow = ["biomech-sim-core[tables,imaging,mesh,kneemesh,febio]", "snakemake>=9", "snakemake-executor-plugin-slurm>=1"]
-all = ["biomech-sim-core[postgres,tables,imaging,mesh,s3,cli,kneemesh,febio,dashboard]"]
+workflow = ["biomech-sim-core[tables,imaging,mesh,kneemesh,febio,experiments]", "snakemake>=9", "snakemake-executor-plugin-slurm>=1"]
+all = ["biomech-sim-core[postgres,tables,imaging,mesh,s3,cli,kneemesh,febio,dashboard,experiments]"]
 
 [project.scripts]
 biomech-sim-viewer = "biomech_sim_core.dashboard.viewer:main"

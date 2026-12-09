@@ -146,6 +146,28 @@ class LogMeta(BioSimModel):
     stream: Literal["stdout", "stderr", "combined", "solver"] = "combined"
 
 
+class ExperimentMeta(BioSimModel):
+    """Measured data from an experiment, e.g. a robotic joint test (ADR-0022).
+
+    `time_series`: one trial's channels over time (Parquet; `columns` gives each
+    channel's unit). `setup`: what the trials need to be interpreted - probed points,
+    sensor transforms, registration markers (JSON)."""
+
+    kind: Literal["experiment"] = "experiment"
+    content: Literal["time_series", "setup"]
+    apparatus: str  # e.g. "simVITRO (Cleveland Clinic)"
+    specimen: str  # the source's specimen id, e.g. "oks003"
+    trial: str | None = None  # the source's trial name, e.g. "014_AllLaxity 90deg"
+    #: e.g. "laxity", "combined_loads", "passive_flexion", "preconditioning"
+    condition: str | None = None
+    flexion_deg: float | None = None  # nominal flexion angle of the trial
+    n_rows: int | None = None
+    #: channel -> unit ("mm", "deg", "N", "N mm", "s", "1")
+    columns: dict[str, str] = Field(default_factory=dict)
+    frame: CoordinateFrame | None = None
+    description: str | None = None
+
+
 class GenericMeta(BioSimModel):
     """Escape hatch. Prefer adding a proper kind once a pattern repeats."""
 
@@ -155,7 +177,17 @@ class GenericMeta(BioSimModel):
 
 
 ArtifactMetadata = Annotated[
-    ImageMeta | SegmentationMeta | SurfaceMeta | CadMeta | MeshMeta | ModelDefinitionMeta | SimulationResultMeta | TableMeta | LogMeta | GenericMeta,
+    ImageMeta
+    | SegmentationMeta
+    | SurfaceMeta
+    | CadMeta
+    | MeshMeta
+    | ModelDefinitionMeta
+    | SimulationResultMeta
+    | TableMeta
+    | LogMeta
+    | ExperimentMeta
+    | GenericMeta,
     Field(discriminator="kind"),
 ]
 

@@ -1,0 +1,19 @@
+# Joint-mechanics ingest (workflows/joint_mechanics.smk); read on top of
+# config/config.yaml. Runs only on request: the production workflow does not need it.
+#
+# Per subject: the simVITRO export of its robotic joint tests, as a zip or extracted
+# folder (a folder is zipped deterministically). The ingest keeps the export whole and
+# converts the tibiofemoral trials (Parquet) and configuration (JSON; ADR-0022).
+joint_mechanics:
+  knee001:
+    # joint_mechanics-oks003.zip from the SimTK oks003 package (needs a SimTK login;
+    # https://simtk.org/frs/?group_id=485), extracted: raw_data/joint_mechanics
+    path: data/knee001/joint_mechanics
+    specimen: oks003
+    source:
+      name: Open Knee(s) oks003 joint mechanics (Generation 2, specimen 3)
+      url: https://simtk.org/frs/?group_id=485#pack_1690
+      version: g2-s3-v0.2.0.20151013 (joint_mechanics-oks003.zip, Oct 13, 2015)
+      license: CC BY 4.0 (Open Knee(s) Development Team)
+      apparatus: simVITRO (Cleveland Clinic)
+      phi_level: deidentified

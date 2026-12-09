@@ -64,18 +64,22 @@ rule all:
 
 
 # Same as the production workflow (same outputs): reused if it already ran.
+# segmentation: a multi-label image, or {masks: <folder>, compose: {structure: file}} -
+# a folder of single-structure masks (e.g. an archive's), ingested losslessly and
+# composed into the label map (ADR-0022).
 rule ingest_segmentation:
     input:
-        lambda w: subject_cfg(w)["segmentation"],
+        lambda w: ingest.segmentation_inputs(subject_cfg(w)["segmentation"]),
     output:
         f"{H}/{{subject}}/segmentation.json",
     params:
+        segmentation=lambda w: subject_cfg(w)["segmentation"],
         labels=lambda w: subject_cfg(w).get("labels", config["labels"]),
         source=lambda w: subject_cfg(w)["source"],
     localrule: True
     run:
-        ingest.segmentation(CTX, wildcards.subject, Path(input[0]), dict(params.labels),
-                            dict(params.source), Path(output[0]))
+        ingest.subject_segmentation(CTX, wildcards.subject, params.segmentation, dict(params.labels),
+                                    dict(params.source), Path(output[0]))
 
 
 rule kneemesh_brep:

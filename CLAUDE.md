@@ -82,6 +82,11 @@ Read before designing anything: `docs/requirements.md`, `docs/architecture.md`,
   results only: `uv run biomech-sim-viewer workflows/knee_contact`. Add `--server --port 8080`
   to skip opening a browser.
 - Inspect provenance: `uv run python -m biomech_sim_core.catalog.spool show <spool_dir>`
+- Archived external sources (ADR-0022): a subject's `segmentation` may be a mask folder
+  (`{masks: <folder>, compose: {structure: file}}`), ingested losslessly (cropped uint8 NRRD,
+  SHA-256 per raw file); robotic joint tests via `steps.ingest.joint_mechanics` (simVITRO;
+  `experiment` artifacts; knee_contact: `-s workflows/joint_mechanics.smk`). Delete local raw
+  copies only with `uv run python -m biomech_sim_core.maintenance discard-sources <study> <folder> [--execute]`.
 - Discard superseded re-runs + GC their blobs (dry run without `--execute`; ADR-0003):
   `uv run python -m biomech_sim_core.maintenance gc workflows/knee_contact --superseded --grace 1h --execute`
   (retention for drafts only: add `--drafts-only --older-than 14d`; ADR-0015)

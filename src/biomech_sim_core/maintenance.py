@@ -24,6 +24,14 @@ marks runs that died without an ending as aborted and puts back the results from
 them. The next run does this by itself; `--force` is for a run that died on another
 machine, where this one cannot tell.
 
+    python -m biomech_sim_core.maintenance discard-sources <study root> <folder> [--allow-drafts] [--execute]
+
+deletes local copies of archived sources that a succeeded ingest has fully taken in
+(ADR-0022): each file's SHA-256 must be recorded by the ingest (`sources` of
+`ingest_masks`, the members of a kept archive), the ingest's outputs must be live with
+their blobs present, and it must be from a record run (`--allow-drafts` also accepts
+drafts). Other files are listed and left. Dry run without `--execute`.
+
 Refuses to run while Snakemake holds a lock in the study (a workflow is running, so
 handles may be about to change and new blobs may not be recorded yet).
 """
@@ -155,6 +163,80 @@ def settle_study(study_root: Path, force: bool) -> None:
         print("no run without an ending")
 
 
+def _sha256(path: Path) -> str:
+    import hashlib
+
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def ingested_digests(catalog: InMemoryCatalog, store, allow_drafts: bool = False) -> dict[str, str]:
+    """{SHA-256: where it is kept} of source files a succeeded ingest took in fully:
+    `sources` recorded by the activity, or members of a kept archive (`GenericMeta`
+    extra "members"). Only if every output of that activity is live with its blob
+    present, and (unless `allow_drafts`) the activity's run is a record run."""
+    from .catalog.standing import artifact_standing
+    from .models import ActivityStatus, GenericMeta
+
+    outputs: dict[UUID, list] = {}
+    for art in catalog.artifacts.values():
+        if art.generated_by is not None:
+            outputs.setdefault(art.generated_by, []).append(art)
+    kept: dict[str, str] = {}
+    for act in catalog.activities.values():
+        arts = outputs.get(act.id, [])
+        if act.status is not ActivityStatus.SUCCEEDED or act.activity_type != "ingest" or not arts:
+            continue
+        if any(a.id in catalog.tombstoned or not store.exists(a.digest) for a in arts):
+            continue
+        if not allow_drafts and any(artifact_standing(catalog, a.id)[0] != "record" for a in arts):
+            continue
+        sources = act.parameters.get("sources")
+        if isinstance(sources, dict):
+            for name, digest in sources.items():
+                kept[str(digest)] = f"{act.name}: {name}"
+        for a in arts:
+            members = a.metadata.extra.get("members") if isinstance(a.metadata, GenericMeta) else None
+            if isinstance(members, dict):
+                for name, digest in members.items():
+                    kept[str(digest)] = f"{a.name}: {name}"
+    return kept
+
+
+def discard_sources(study_root: Path, folder: Path, allow_drafts: bool, execute: bool) -> None:
+    from .dashboard.results import Studies
+
+    if _locked(study_root):
+        raise SystemExit(f"{study_root}: Snakemake holds a lock (a workflow is running); try again when it is done")
+    studies = Studies.load([study_root])
+    [store] = set(studies.stores.values()) or {None}
+    if store is None:
+        raise SystemExit(f"{study_root}: no study records in the spool")
+    kept = ingested_digests(studies.catalog, store, allow_drafts)
+    files = sorted(p for p in folder.rglob("*") if p.is_file())
+    delete, leave = [], []
+    for p in files:
+        (delete if _sha256(p) in kept else leave).append(p)
+    size = sum(p.stat().st_size for p in delete)
+    print(f"{folder}: {len(delete)} of {len(files)} files are held by ingested artifacts ({size / 1e9:.2f} GB)")
+    for p in leave:
+        print(f"  not ingested, left: {p.relative_to(folder)}")
+    if not execute:
+        print("dry run: nothing deleted (add --execute)")
+        return
+    for p in delete:
+        p.unlink()
+    for d in sorted((d for d in folder.rglob("*") if d.is_dir()), key=lambda d: len(d.parts), reverse=True):
+        if not any(d.iterdir()):
+            d.rmdir()
+    if folder.is_dir() and not any(folder.iterdir()):
+        folder.rmdir()
+    print(f"deleted {len(delete)} files, {size / 1e9:.2f} GB")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Discard superseded artifacts and garbage-collect their blobs.")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -169,7 +251,15 @@ def main() -> None:
     s = sub.add_parser("settle", help="mark runs that died as aborted and put back the results from before them")
     s.add_argument("study", type=Path, help="study root (config/config.yaml, handles/)")
     s.add_argument("--force", action="store_true", help="also runs started on another machine: only if you know they are dead")
+    d = sub.add_parser("discard-sources", help="delete local copies of archived sources that an ingest has taken in (ADR-0022)")
+    d.add_argument("study", type=Path, help="study root (config/config.yaml, handles/)")
+    d.add_argument("folder", type=Path, help="folder of raw source files (searched recursively)")
+    d.add_argument("--allow-drafts", action="store_true", help="also accept ingests from draft runs")
+    d.add_argument("--execute", action="store_true", help="really delete (default: dry run)")
     args = parser.parse_args()
+    if args.cmd == "discard-sources":
+        discard_sources(args.study.resolve(), args.folder.resolve(), args.allow_drafts, args.execute)
+        return
     if args.cmd == "settle":
         settle_study(args.study.resolve(), args.force)
         return

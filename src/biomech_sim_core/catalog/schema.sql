@@ -18,7 +18,7 @@ CREATE TYPE activity_status AS ENUM ('running', 'succeeded', 'failed');
 CREATE TYPE blob_state      AS ENUM ('present', 'evicted');
 CREATE TYPE artifact_kind   AS ENUM (
     'image', 'segmentation', 'surface', 'cad', 'mesh', 'model_definition',
-    'simulation_result', 'table', 'log', 'other'
+    'simulation_result', 'table', 'log', 'experiment', 'other'
 );
 
 -- ---------------------------------------------------------------- study / subject

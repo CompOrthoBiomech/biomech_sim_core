@@ -1,6 +1,6 @@
 # knee_contact: femoral compression of a hex8 knee with menisci
 
-Open Knee(s) geometry (kneemesh `examples/knee.nrrd`, patella excluded): rigid tri3 femur
+Open Knee(s) specimen oks003 (its SimTK segmentations, patella excluded): rigid tri3 femur
 and tibia, hex8 cartilage and menisci (uncoupled Mooney-Rivlin, v = 0.49; menisci
 transversely isotropic with tension-only circumferential fibers), horns rigidly attached
 to pinned dummy bodies, placeholder ligaments (pyfebio's example), sliding-elastic contact,
@@ -23,13 +23,43 @@ ingest_segmentation → kneemesh_brep → kneemesh_mesh → build_febio_model �
 ```bash
 cd workflows/knee_contact
 uv sync
-cp ~/gitrepos/kneemesh/examples/knee.nrrd data/knee001/knee.nrrd   # input
+scripts/fetch_oks003_segmentation.sh                   # input: SimTK masks (anonymous, ~7 GB)
 uv run snakemake --profile profiles/local -n           # dry run: the plan
 uv run snakemake --profile profiles/local              # run (FEBio ~3 min on 20 cores)
 uv run python -m biomech_sim_core.catalog.spool show .biomech_sim/spool
 ```
 
 FEBio must be on `PATH` (or set `febio.executable` in `config/config.yaml`).
+
+## Input data (ADR-0022)
+
+The segmentation comes from Open Knee(s) oks003's archive on SimTK (Subversion revision
+3413, CC BY 4.0): one NIfTI mask per structure and segmenter, mostly int16 on the full
+MRI grid. `ingest_segmentation` stores every file, the masks cropped to their voxels as
+uint8 gzip NRRD (checked to restore the source exactly; 7.1 GB -> 1.6 MB), records each
+file's SHA-256, and composes the label map from the masks named in `config/config.yaml`
+(`subjects.knee001.segmentation.compose`). That composition is kneemesh's
+`examples/knee.nrrd` voxel for voxel, which this study used before 2026-12-08.
+
+The specimen's robotic joint tests (simVITRO; laxity and combined loads at 0-90 deg,
+passive flexion) are ingested on request by `workflows/joint_mechanics.smk`
+(`config/joint_mechanics.yaml`): the export is kept whole, and each processed trial
+becomes a Parquet `experiment` artifact, with the configuration (MRI-sphere probes,
+landmarks, sensor transforms) as JSON. The export needs a SimTK login: download
+`joint_mechanics-oks003.zip` from the oks003 package and extract it to
+`data/knee001/joint_mechanics`.
+
+```bash
+uv run snakemake -s workflows/joint_mechanics.smk --profile profiles/local
+```
+
+Once a record run has ingested them, the local copies can go: the command checks each
+file's SHA-256 against the ingest records and the blobs, and only deletes what they hold.
+
+```bash
+uv run python -m biomech_sim_core.maintenance discard-sources . data/knee001/simtk_segmentation          # dry run
+uv run python -m biomech_sim_core.maintenance discard-sources . data/knee001/simtk_segmentation --execute
+```
 
 ## How it fits together
 

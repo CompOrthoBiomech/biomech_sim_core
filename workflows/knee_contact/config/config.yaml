@@ -16,8 +16,8 @@ storage:
   delta_root: .biomech_sim/tables
   scratch_root: .biomech_sim/scratch   # Kamiak: a scratch workspace
 
-# Structures in the model and their label values in the segmentation. Patella (3)
-# and patellar cartilage (8) are present in knee.nrrd but deliberately left out.
+# Structures in the model and their label values in the composed segmentation. The
+# specimen's patella and patellar cartilage are segmented too, but left out.
 labels:
   femur: 1
   tibia: 2
@@ -29,16 +29,35 @@ labels:
 
 subjects:
   knee001:
-    # cp ~/gitrepos/kneemesh/examples/knee.nrrd data/knee001/knee.nrrd
-    segmentation: data/knee001/knee.nrrd
+    # Open Knee(s) Generation 2 specimen oks003: its segmentations, one mask per
+    # structure and segmenter, from the SimTK Subversion repository (anonymous):
+    #   scripts/fetch_oks003_segmentation.sh  -> data/knee001/simtk_segmentation
+    # Every file is ingested (cropped uint8 NRRD, checked lossless; ADR-0022), and the
+    # label map is composed from the AGS segmenter's final masks, in label order (a
+    # higher label wins where masks overlap). This reproduces kneemesh's
+    # examples/knee.nrrd voxel for voxel (2026-12-08), which the study used before.
+    # The two meniscus masks (_02) are a third of a voxel off the others' lattice and
+    # are resampled (nearest neighbour), as knee.nrrd was. After a record run, the
+    # folder can go: maintenance discard-sources (it is re-fetchable).
+    segmentation:
+      masks: data/knee001/simtk_segmentation
+      compose:
+        femur: oks003_FMB_AGS.nii
+        tibia: oks003_TBB_AGS.nii
+        lateral_meniscus: oks003_MNS-L_AGS_02.nii
+        medial_meniscus: oks003_MNS-M_AGS_02.nii
+        lateral_tibial_cartilage: oks003_TBC-L_AGS.nii
+        medial_tibial_cartilage: oks003_TBC-M_AGS.nii
+        femoral_cartilage: oks003_FMC_AGS_03.nii
     source:
-      name: Open Knee(s) via kneemesh examples/knee.nrrd
-      url: https://simtk.org/projects/openknee
-      version: kneemesh@ccd9618
+      name: Open Knee(s) oks003 segmentation (Generation 2, specimen 3)
+      url: https://simtk.org/svn/openknee/oks/oks003/segmentation/
+      version: svn r3413
+      license: CC BY 4.0 (Open Knee(s) Development Team)
       method: manual
       phi_level: deidentified
     source_type: cadaver
-    attributes: {}
+    attributes: {open_knee_specimen: oks003}
 
 # kneemesh settings WITHOUT paths (paths are supplied by the workflow).
 # From kneemesh examples/knee_brep_hex.json and knee_mesh_hex8.json; bones are left
