@@ -59,16 +59,17 @@ knee is meshed at four refinement levels (`h1_4` coarse, `h1_0`, `h0_7` = produc
 step, each tissue's stress and strain fields (cartilage: effective and 3rd principal;
 menisci: 1st and 3rd principal; cartilage contact pressure) point by point: every
 level's field is interpolated to the finest mesh's element (facet) centres with
-`vtkProbeFilter`, and the criterion is a weighted RMS change, relative to the next finer
-level, <= 5%. Items near zero in both levels (unloaded tissue) are left out. Each
-level's 99th/95th percentiles and single-element peaks are reported, not judged. The
-bone shells are refined along with the soft tissue, and meniscus elements within 10% of
-the horn-to-horn arc of either horn are left out (horn attachments concentrate stress).
-The femur's AP/ML translations are free in the load step, and where it settles depends
-on the mesh. So h0_5 settles freely, and the coarser levels are solved a second time
-(`<level>/replay`) along its path before the fields are compared; the free solves give
-each level's settled position. The gamma index (agreement within 5% or a 0.05 mm shift)
-is reported next to each RMS change (ADR-0017 items 8 and 9).
+`vtkProbeFilter`. A field passes when the gamma index (agreement with the next finer
+level within 5% of its 99th percentile or a 0.05 mm shift) is <= 1 on at least 95% of
+its compared volume (ADR-0021); the pass rate and the volume-weighted RMS change are
+reported. Items near zero in both levels (unloaded tissue) are left out. Each level's
+99th/95th percentiles and single-element peaks are reported, not judged. The bone shells
+are refined along with the soft tissue, and meniscus elements within 10% of the
+horn-to-horn arc of either horn are left out (horn attachments concentrate stress). The
+femur's AP/ML translations are free, and the levels are compared as solved: its settled
+translation must change by no more than 0.05 mm to the next finer level (`free_bodies`).
+`replay` instead re-solves the coarser levels along the finest level's path (ADR-0017
+item 8).
 Re-running only the comparison (e.g. after changing its config) reuses the solved
 levels; no FEBio runs are repeated.
 Run from this directory:
@@ -92,6 +93,25 @@ uv run python -m biomech_sim_core.fetch handles/mesh_convergence/knee001/mesh_co
 The finest level is the costly one (~6x production
 elements). Needs pyfebio >= 0.3.1 (earlier versions can't convert FEBio 4.13 plot files).
 
+## Flexion to 90 degrees (sub-workflow, on request)
+
+`workflows/flexion.smk` with `config/flexion.yaml`: the production mesh (h0_7, the
+converged level) loaded to 200 N, then flexed to 90 deg at 1 deg per plotted state, with
+ML/AP translations and varus-valgus and internal-external rotations free. Everything
+else is production's; `config/flexion.yaml` overrides only the joint phases and plot
+variables (no nodal stress/strain). The production workflow does not depend on it, so it
+runs only when asked for:
+
+```bash
+uv run snakemake -s workflows/flexion.smk --profile profiles/remote -n
+uv run snakemake -s workflows/flexion.smk --profile profiles/remote
+```
+
+It reuses the production segmentation, B-rep and mesh handles and records its runs as
+`knee_contact_flexion`. Outputs: `handles/flexion/<subject>/`, QoIs in the Delta table
+`knee_contact_flexion_qois`. The mesh was verified in compression at full extension, not
+in flexion. Needs the patched FEBio (ADR-0020).
+
 ## Making it a real study
 
 Don't copy this directory: generate a study repo from the template (ADR-0011),
@@ -106,7 +126,7 @@ FE model in `steps/model_definition.py:build_model`.
 ## Solving on another machine
 
 ```bash
-uv run snakemake --profile profiles/remote      # also with -s workflows/mesh_convergence.smk
+uv run snakemake --profile profiles/remote      # also with -s workflows/mesh_convergence.smk or flexion.smk
 ```
 
 Runs FEBio on the Windows machine in `config/remote.yaml` (an alias in your `~/.ssh/config`)

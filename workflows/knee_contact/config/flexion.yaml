@@ -1,0 +1,35 @@
+# Flexion sub-workflow (workflows/flexion.smk); read on top of config/config.yaml. Runs
+# only on request: the production workflow (Snakefile) does not depend on it.
+#
+# Same subjects, production mesh (h0_7, the converged level; config/mesh_convergence.yaml),
+# materials, ligaments, contact and solver as production. Only `febio` changes: this
+# section is deep-merged into config.yaml's `febio` (mappings key by key; lists such as
+# joint.phases and plot_variables replace the production ones).
+#
+# Solution verification is production's (compression at full extension): the mesh was not
+# checked under flexion.
+
+flexion:
+  febio:
+    model:
+      # Grood & Suntay phases (see config.yaml, febio.model.joint). ML/AP translations and
+      # the varus-valgus (e2) and internal-external (e3) rotations are free throughout;
+      # flexion (e1) is held until the flex phase. As in the 2026-12-07 trials (h1_0,
+      # gaptol 0.2, PCL prestretch 0.55), which reached 90 deg:
+      #   load:   compressive force along -e3 ramped to 200 N, firm springs (10 N/mm) on the
+      #           flexion axis hold the free joint until contact and the ligaments do;
+      #   settle: the springs fade to 0.01 N/mm at constant load;
+      #   flex:   flexion 0 -> 90 deg at 200 N, 1 deg per must point (dtmax).
+      # 200 N, not production's 1000 N: 90 deg at 1000 N has not been tried.
+      joint:
+        phases:
+          - {name: load, rotation: {e1: 0}, force: {e3: -200.0}, spring: 10.0, time_steps: 10}
+          - {name: settle, rotation: {e1: hold}, force: {e3: -200.0}, spring: 0.01, time_steps: 10}
+          - {name: flex, rotation: {e1: 90}, force: {e3: -200.0}, time_steps: 90}
+      # Production's without nodal stress / strain (8 values per hex8, for mesh convergence
+      # only): the 111 plotted states would make the plot file several times larger.
+      plot_variables: [displacement, stress, Lagrange strain, contact pressure, contact gap, rigid force, discrete element force, discrete element stretch]
+
+  # QoIs (steps.qoi.extract) go to their own Delta table, not production's.
+  qoi:
+    table: knee_contact_flexion_qois
