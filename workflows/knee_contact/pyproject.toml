@@ -13,7 +13,7 @@ package = false
 
 
 [tool.uv.sources]
-biomech-sim-core = { git = "ssh://git@github.com/CompOrthoBiomech/biomech_sim_core.git", rev = "ff8bc7aabfe1d61a9c8edf1e84fb7a62a09efd9f" }
+biomech-sim-core = { git = "ssh://git@github.com/CompOrthoBiomech/biomech_sim_core.git", rev = "17d9238800225413a935c6c960ecef1e0bcbaee0" }
 
 [tool.ty]
 # ty uses this directory's .venv and requires-python automatically; default rules

@@ -92,7 +92,7 @@ wheels = [
 [[package]]
 name = "biomech-sim-core"
 version = "0.1.1"
-source = { git = "ssh://git@github.com/CompOrthoBiomech/biomech_sim_core.git?rev=ff8bc7aabfe1d61a9c8edf1e84fb7a62a09efd9f#ff8bc7aabfe1d61a9c8edf1e84fb7a62a09efd9f" }
+source = { git = "ssh://git@github.com/CompOrthoBiomech/biomech_sim_core.git?rev=17d9238800225413a935c6c960ecef1e0bcbaee0#17d9238800225413a935c6c960ecef1e0bcbaee0" }
 dependencies = [
     { name = "pydantic" },
     { name = "pydantic-settings" },
@@ -104,6 +104,7 @@ workflow = [
     { name = "h5py" },
     { name = "kneemesh" },
     { name = "meshio" },
+    { name = "nptdms" },
     { name = "polars" },
     { name = "pyfebio" },
     { name = "pynrrd" },
@@ -811,7 +812,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "biomech-sim-core", extras = ["workflow"], git = "ssh://git@github.com/CompOrthoBiomech/biomech_sim_core.git?rev=ff8bc7aabfe1d61a9c8edf1e84fb7a62a09efd9f" },
+    { name = "biomech-sim-core", extras = ["workflow"], git = "ssh://git@github.com/CompOrthoBiomech/biomech_sim_core.git?rev=17d9238800225413a935c6c960ecef1e0bcbaee0" },
     { name = "scipy", specifier = ">=1.11" },
 ]
 
@@ -1179,6 +1180,18 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/55/ee/0b04db4e7b7572dbec669321541c591838eb6db5df7375c9353cd619e1a1/netcdf4-1.7.5.1.post1-cp315-cp315t-manylinux_2_28_x86_64.whl", hash = "sha256:4194f5b45cc9b69c79a577114662f65e90d2de2a76569ac9727a5a19fd37c7d7", size = 10874251, upload-time = "2026-10-23T16:47:11.894Z" },
     { url = "https://files.pythonhosted.org/packages/1e/df/848536c2ae26fc24161e1e6562593bc3c402c1ad111aaf91515f2563839b/netcdf4-1.7.5.1.post1-cp315-cp315t-win_amd64.whl", hash = "sha256:78896567d3467730461c8afd87515b5d2c42d02a582a9e23355663e87acf9d06", size = 23373686, upload-time = "2026-10-23T16:47:13.786Z" },
     { url = "https://files.pythonhosted.org/packages/c8/5c/d3dc00175df6ee22fc947d9afe0cea7a9a08a382bb75a25b127d2f9ea46c/netcdf4-1.7.5.1.post1-cp315-cp315t-win_arm64.whl", hash = "sha256:f63b52b8966a0a9f0ccb30278089c4dcc8d47aa251ff0fa5ee24c2bd81539617", size = 2951354, upload-time = "2026-10-23T16:47:16.056Z" },
+]
+
+[[package]]
+name = "nptdms"
+version = "1.14.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/56/6d/36a3db9b40b47d7188f57c5f5ef313a08c6008dc3a260da1fe1b9f0360af/nptdms-1.14.0.tar.gz", hash = "sha256:32a24627da13d1c8c323df4fc1e5e001ba56c3da2f358b7b05175e3a6495c32b", size = 193871, upload-time = "2026-11-07T09:14:51.59Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f5/99/483d8f6ea332b6c8980c1eabb66ba40a5e8fcc7b91843ca0694dfc51b275/nptdms-1.14.0-py3-none-any.whl", hash = "sha256:e0f618937ae28d63613f800764667b4af0e4cb0e7f81efd1d54c9d5ddfea843e", size = 182088, upload-time = "2026-11-07T09:14:50.049Z" },
 ]
 
 [[package]]
