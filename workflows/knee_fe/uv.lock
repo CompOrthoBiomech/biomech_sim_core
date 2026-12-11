@@ -104,6 +104,7 @@ workflow = [
     { name = "h5py" },
     { name = "kneemesh" },
     { name = "meshio" },
+    { name = "nptdms" },
     { name = "polars" },
     { name = "pyfebio" },
     { name = "pynrrd" },
@@ -118,20 +119,22 @@ requires-dist = [
     { name = "alembic", marker = "extra == 'postgres'", specifier = ">=1.13" },
     { name = "biomech-sim-core", extras = ["imaging", "mesh"], marker = "extra == 'kneemesh'" },
     { name = "biomech-sim-core", extras = ["mesh", "imaging"], marker = "extra == 'dashboard'" },
-    { name = "biomech-sim-core", extras = ["postgres", "tables", "imaging", "mesh", "s3", "cli", "kneemesh", "febio", "dashboard"], marker = "extra == 'all'" },
-    { name = "biomech-sim-core", extras = ["tables", "imaging", "mesh", "kneemesh", "febio"], marker = "extra == 'workflow'" },
+    { name = "biomech-sim-core", extras = ["postgres", "tables", "imaging", "mesh", "s3", "cli", "kneemesh", "febio", "dashboard", "experiments"], marker = "extra == 'all'" },
+    { name = "biomech-sim-core", extras = ["tables", "imaging", "mesh", "kneemesh", "febio", "experiments"], marker = "extra == 'workflow'" },
     { name = "deltalake", marker = "extra == 'tables'", specifier = ">=0.22" },
     { name = "h5py", marker = "extra == 'febio'", specifier = ">=3.11" },
     { name = "h5py", marker = "extra == 'mesh'", specifier = ">=3.11" },
-    { name = "kneemesh", marker = "extra == 'kneemesh'", specifier = ">=0.2.4" },
+    { name = "kneemesh", marker = "extra == 'kneemesh'", specifier = ">=0.2.7" },
     { name = "meshio", marker = "extra == 'febio'", specifier = ">=5.3" },
+    { name = "nptdms", marker = "extra == 'experiments'", specifier = ">=1.9" },
     { name = "obstore", marker = "extra == 's3'", specifier = ">=0.4" },
     { name = "polars", marker = "extra == 'dashboard'", specifier = ">=1.10" },
+    { name = "polars", marker = "extra == 'experiments'", specifier = ">=1.10" },
     { name = "polars", marker = "extra == 'tables'", specifier = ">=1.10" },
     { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.2" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pydantic-settings", specifier = ">=2.5" },
-    { name = "pyfebio", marker = "extra == 'febio'", specifier = ">=0.3.1" },
+    { name = "pyfebio", marker = "extra == 'febio'", specifier = ">=0.3.3" },
     { name = "pynrrd", marker = "extra == 'imaging'", specifier = ">=1.0" },
     { name = "pyyaml", marker = "extra == 'dashboard'", specifier = ">=6" },
     { name = "simpleitk", marker = "extra == 'imaging'", specifier = ">=2.4" },
@@ -144,14 +147,15 @@ requires-dist = [
     { name = "typer", marker = "extra == 'cli'", specifier = ">=0.12" },
     { name = "vtk", marker = "extra == 'mesh'", specifier = ">=9.3" },
 ]
-provides-extras = ["postgres", "tables", "imaging", "mesh", "s3", "cli", "dashboard", "kneemesh", "febio", "workflow", "all"]
+provides-extras = ["postgres", "tables", "imaging", "mesh", "s3", "cli", "dashboard", "kneemesh", "febio", "experiments", "workflow", "all"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "biomech-sim-core", extras = ["all"] },
-    { name = "mypy", specifier = ">=1.11" },
+    { name = "copier", specifier = ">=9" },
     { name = "pytest", specifier = ">=8" },
     { name = "ruff", specifier = ">=0.6" },
+    { name = "ty", specifier = ">=1.0" },
 ]
 
 [[package]]
@@ -854,7 +858,7 @@ requires-dist = [{ name = "biomech-sim-core", extras = ["workflow"], editable = 
 
 [[package]]
 name = "kneemesh"
-version = "0.2.4"
+version = "0.2.7"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "gmsh" },
@@ -865,9 +869,9 @@ dependencies = [
     { name = "simpleitk" },
     { name = "vtk" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/27/9a/a5341e827ec742d1f75cb641a3ab288b3ead02cdd5e76129784a88923959/kneemesh-0.2.4.tar.gz", hash = "sha256:355fc1ef2fb167ed83eaaa8e82f45913b38f6b2797652c09d2dbc99d8bd65545", size = 159091, upload-time = "2026-11-24T19:33:55.753Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a5/93/a6392629099f9a656ff4647ef2fd8006cb33b7cfd94e2bcc459d123f5a1f/kneemesh-0.2.7.tar.gz", hash = "sha256:705de9b43cfca98133d1d7b880c10dc5292c44fb226eb94d1ffb5f4b4240f8e5", size = 194670, upload-time = "2026-12-10T22:17:48.739Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/87/94/01c44cf732ba004e32e5fdf2cae18b113871d9b8eb5365fea4de27a8473d/kneemesh-0.2.4-py3-none-any.whl", hash = "sha256:4d8a856bdaae217d7b4ff740713ec5e0e2a962d776ed6a31336e10351890fa0e", size = 176514, upload-time = "2026-11-24T19:33:54.383Z" },
+    { url = "https://files.pythonhosted.org/packages/a4/99/03db2d67d9fc11e9cde080fc08bc50607c1fd1044849cbbba13ac5282257/kneemesh-0.2.7-py3-none-any.whl", hash = "sha256:2fb502ce733e96d990a18206e8833d5b38ad43274070954543c30217e10fcdce", size = 212973, upload-time = "2026-12-10T22:17:47.31Z" },
 ]
 
 [[package]]
@@ -1216,6 +1220,18 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/55/ee/0b04db4e7b7572dbec669321541c591838eb6db5df7375c9353cd619e1a1/netcdf4-1.7.5.1.post1-cp315-cp315t-manylinux_2_28_x86_64.whl", hash = "sha256:4194f5b45cc9b69c79a577114662f65e90d2de2a76569ac9727a5a19fd37c7d7", size = 10874251, upload-time = "2026-10-23T16:47:11.894Z" },
     { url = "https://files.pythonhosted.org/packages/1e/df/848536c2ae26fc24161e1e6562593bc3c402c1ad111aaf91515f2563839b/netcdf4-1.7.5.1.post1-cp315-cp315t-win_amd64.whl", hash = "sha256:78896567d3467730461c8afd87515b5d2c42d02a582a9e23355663e87acf9d06", size = 23373686, upload-time = "2026-10-23T16:47:13.786Z" },
     { url = "https://files.pythonhosted.org/packages/c8/5c/d3dc00175df6ee22fc947d9afe0cea7a9a08a382bb75a25b127d2f9ea46c/netcdf4-1.7.5.1.post1-cp315-cp315t-win_arm64.whl", hash = "sha256:f63b52b8966a0a9f0ccb30278089c4dcc8d47aa251ff0fa5ee24c2bd81539617", size = 2951354, upload-time = "2026-10-23T16:47:16.056Z" },
+]
+
+[[package]]
+name = "nptdms"
+version = "1.14.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/56/6d/36a3db9b40b47d7188f57c5f5ef313a08c6008dc3a260da1fe1b9f0360af/nptdms-1.14.0.tar.gz", hash = "sha256:32a24627da13d1c8c323df4fc1e5e001ba56c3da2f358b7b05175e3a6495c32b", size = 193871, upload-time = "2026-11-07T09:14:51.59Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f5/99/483d8f6ea332b6c8980c1eabb66ba40a5e8fcc7b91843ca0694dfc51b275/nptdms-1.14.0-py3-none-any.whl", hash = "sha256:e0f618937ae28d63613f800764667b4af0e4cb0e7f81efd1d54c9d5ddfea843e", size = 182088, upload-time = "2026-11-07T09:14:50.049Z" },
 ]
 
 [[package]]
@@ -1613,7 +1629,7 @@ wheels = [
 
 [[package]]
 name = "pyfebio"
-version = "0.3.1"
+version = "0.3.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "h5py" },
@@ -1621,9 +1637,9 @@ dependencies = [
     { name = "meshio", extra = ["all"] },
     { name = "pydantic-xml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/5b/86/4d1121d8ee2b80e943b4eb3b2bfcb7ea5343758500b1243a709ff933d92e/pyfebio-0.3.1.tar.gz", hash = "sha256:57abdb5ed8ea84f53f3eeaca63e2785509a129196089f7827100dcd760b4d24c", size = 37677, upload-time = "2026-11-23T20:41:23.195Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/60/2a/68a2876398b404ff92e48765f5866a87c229b8cdd317109045d06d016bf7/pyfebio-0.3.3.tar.gz", hash = "sha256:261670a6bb45ce76c41c93f0a9993b50f0452481aa4d8ed3d85b14a825bdd314", size = 39134, upload-time = "2026-12-07T20:59:08.24Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/35/1d/e38c1f1f9728251b18ce1617a0b8592347225c9bcf43f9c91b910735d743/pyfebio-0.3.1-py3-none-any.whl", hash = "sha256:6cfa736d4d615d2ebebcf806b0395eafe47cb2ee2922d5fe8982339f016bc3a1", size = 44991, upload-time = "2026-11-23T20:41:22.01Z" },
+    { url = "https://files.pythonhosted.org/packages/36/fa/76b1f9f0a7d5629365bd4d6e5e74a7e24b07cfa87df97d6adb2ba9435408/pyfebio-0.3.3-py3-none-any.whl", hash = "sha256:5bfdca657dc3ed1d056e38aa5b71e13125f70db242f3f30e62c61c124d536adc", size = 46475, upload-time = "2026-12-07T20:59:07.157Z" },
 ]
 
 [[package]]
