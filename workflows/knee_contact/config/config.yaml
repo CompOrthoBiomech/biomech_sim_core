@@ -88,14 +88,22 @@ kneemesh:
     # at 0.6 mm) than 0.2.4 did (45,475 at 0.7 mm). Meniscal compressive stress changed
     # 5.8-5.9% at 0.7 mm (0.2.4) and 8.5% at 0.6 mm (0.2.5) against the next finer level
     # (the RMS criterion, ADR-0017); cartilage and contact pressure stayed <= 3.7%.
-    meniscus: {transverse_size: 0.5, circumferential_size: 0.5, optimize: true, surface_deviation: 0.01}
+    # Grading (kneemesh >= 0.2.7; 2026-12-10, for the flexion stall at ~57 deg): half-size
+    # elements at the cartilage perimeter (the sharp edge where the articular side meets
+    # the wall) and at the meniscal horns, grading back to the interior size at 0.1 per
+    # unit of distance. kneemesh's default 0.25 is too abrupt here: on oks003 it left
+    # tibial cartilage elements at scaled Jacobian 0.07-0.18 where the graded band meets
+    # the interior; at 0.1 the minima are 0.57 (lateral) and 0.62 (medial). It adds about
+    # 45% cartilage elements. The gradient is a ratio, so it stays the same at every
+    # convergence level; the perimeter and horn sizes scale with the level.
+    meniscus: {transverse_size: 0.5, circumferential_size: 0.5, horn_size: 0.25, horn_gradient: 0.1, optimize: true, surface_deviation: 0.01}
     # quad_algorithm: frontal_delaunay is deterministic (bit-identical meshes on re-runs).
     # quasi_structured aligns quads with the knee's typical motion directions but is
     # NOT reproducible: gmsh's algorithm moves nodes run to run (along the surface by up
     # to ~0.6 of an edge after optimization; off-surface < 0.06 of an edge). Opt in only
     # deliberately, and note it in the study's methods.
-    cartilage: {element_size: 0.7, elements_through: 4, optimize: true, surface_deviation: 0.01, quad_algorithm: frontal_delaunay}
-    femoral_cartilage: {element_size: 0.7, elements_through: 4, optimize: true, surface_deviation: 0.01, quad_algorithm: frontal_delaunay}
+    cartilage: {element_size: 0.7, perimeter_size: 0.35, perimeter_gradient: 0.1, elements_through: 4, optimize: true, surface_deviation: 0.01, quad_algorithm: frontal_delaunay}
+    femoral_cartilage: {element_size: 0.7, perimeter_size: 0.35, perimeter_gradient: 0.1, elements_through: 4, optimize: true, surface_deviation: 0.01, quad_algorithm: frontal_delaunay}
     femur: {element_type: tri3, element_size: 1.4}
     tibia: {element_type: tri3, element_size: 1.4}
 

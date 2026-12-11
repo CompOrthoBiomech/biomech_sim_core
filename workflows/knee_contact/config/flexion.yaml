@@ -20,7 +20,16 @@ flexion:
       #           flexion axis hold the free joint until contact and the ligaments do;
       #   settle: the springs fade to 0.01 N/mm at constant load;
       #   flex:   flexion 0 -> 90 deg at 200 N, 1 deg per must point (dtmax).
-      # 200 N, not production's 1000 N: 90 deg at 1000 N has not been tried.
+      # 200 N, not production's 1000 N: 90 deg at 1000 N has not been tried. 90 deg is
+      # the usual setting of clinical laxity testing (owner, 2026-12-08).
+      # smooth_aug off for flexion (owner, 2026-12-11): with it, h0_7 stalled at 57 deg
+      # (graded mesh: 53 deg), each failing step diverging from its first iterate; without
+      # it the graded h0_7 mesh reaches 90 deg (1 h 41 min on 24 threads). A compromise:
+      # the convergence study runs with smooth_aug 1. Contact is judged by traction
+      # pressure (ADR-0023), which changed 1-4% RMS between the settings; FEBio's contact
+      # pressure changed 9-15% and has spikes without smoothing.
+      contact:
+        settings: {smooth_aug: 0}
       joint:
         phases:
           - {name: load, rotation: {e1: 0}, force: {e3: -200.0}, spring: 10.0, time_steps: 10}

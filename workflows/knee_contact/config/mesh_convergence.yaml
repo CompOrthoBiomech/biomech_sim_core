@@ -11,25 +11,26 @@ mesh_convergence:
   # same size as the cartilage until 2026-12-01; their compressive stress was then the
   # only QoI above 5% at h0_7 (5.8-5.9%). 0.6 mm menisci on kneemesh 0.2.5 (fewer
   # elements than 0.7 mm on 0.2.4) changed 8.5%, so production went to 0.5 mm. The bone geometry (B-rep: 1 mm triangles) is shared by every level; only its
-  # discretization changes. Soft-tissue elements grow ~2.5x per level.
+  # discretization changes. Soft-tissue elements grow ~2.5x per level. Perimeter and horn
+  # sizes (kneemesh 0.2.7 grading, config.yaml) are half the level's size; the gradient is shared.
   levels:
     h1_4:
-      cartilage: {element_size: 1.4}
-      femoral_cartilage: {element_size: 1.4}
-      meniscus: {transverse_size: 1.0, circumferential_size: 1.0}
+      cartilage: {element_size: 1.4, perimeter_size: 0.7}
+      femoral_cartilage: {element_size: 1.4, perimeter_size: 0.7}
+      meniscus: {transverse_size: 1.0, circumferential_size: 1.0, horn_size: 0.5}
       femur: {element_size: 2.8}
       tibia: {element_size: 2.8}
     h1_0:
-      cartilage: {element_size: 1.0}
-      femoral_cartilage: {element_size: 1.0}
-      meniscus: {transverse_size: 0.7, circumferential_size: 0.7}
+      cartilage: {element_size: 1.0, perimeter_size: 0.5}
+      femoral_cartilage: {element_size: 1.0, perimeter_size: 0.5}
+      meniscus: {transverse_size: 0.7, circumferential_size: 0.7, horn_size: 0.35}
       femur: {element_size: 2.0}
       tibia: {element_size: 2.0}
-    h0_7: {}                  # production: cartilage 0.7, menisci 0.5, bones 1.4
+    h0_7: {}                  # production: cartilage 0.7 (0.35 at the perimeter), menisci 0.5 (0.25 at the horns), bones 1.4
     h0_5:
-      cartilage: {element_size: 0.5}
-      femoral_cartilage: {element_size: 0.5}
-      meniscus: {transverse_size: 0.35, circumferential_size: 0.35}
+      cartilage: {element_size: 0.5, perimeter_size: 0.25}
+      femoral_cartilage: {element_size: 0.5, perimeter_size: 0.25}
+      meniscus: {transverse_size: 0.35, circumferential_size: 0.35, horn_size: 0.175}
       femur: {element_size: 1.0}
       tibia: {element_size: 1.0}
   production_level: h0_7
@@ -54,19 +55,20 @@ mesh_convergence:
   gamma: {distance: 0.05, value: 0.05, pass_rate: 0.95}
   # QoIs by tissue model, each a measure over a region's items (elements or facets)
   # of Cauchy stress ("stress"), Green-Lagrange strain ("Lagrange strain") or
-  # contact pressure (all must be in febio.model.plot_variables):
+  # contact pressure (all must be in febio.model.plot_variables), or traction pressure
+  # (computed from stress and contact pressure):
   #   isotropic (cartilage, neo-Hookean / Mooney-Rivlin): effective (von Mises) stress
   #     and strain; 3rd principal (compression). 1st principal
   #     tension is small and not what loads isotropic cartilage.
   #   fibre-reinforced (menisci): 1st principal (hoop tension carried by the fibres);
   #     3rd principal.
-  #   cartilage contact surfaces: contact pressure over the contact patch
-  #     (nonzero_only; most facets are out of contact). Each interface has its own
-  #     copy of a surface (<surface>@<other surface>); sum_copies adds them facet by
-  #     facet, so each cartilage surface (the kneemesh face set) is judged on its total
-  #     pressure from the other cartilage and the meniscus, as FEBio Studio shows it.
-  #     Pressures on the secondary copies need two_pass (contact.settings). Meniscal
-  #     surfaces are left out: only 65-80 of their facets are in contact at the
+  #   cartilage contact surfaces: traction pressure (below) over the contact patch
+  #     (nonzero_only; most facets are out of contact): one value per facet of the
+  #     kneemesh face set, the total from the other cartilage and the meniscus. FEBio's
+  #     contact pressure (reported) has a copy of each surface per interface
+  #     (<surface>@<other surface>); sum_copies adds them facet by facet, as FEBio Studio
+  #     shows it. Pressures on the secondary copies need two_pass (contact.settings).
+  #     Meniscal surfaces are left out: only 65-80 of their facets are in contact at the
   #     production mesh.
   # Assessed: each measure's pointwise RMS change (statistic: rms). Every level's field
   # is interpolated to the finest level's element (facet) centres with vtkProbeFilter,
@@ -179,20 +181,29 @@ mesh_convergence:
     - {variable: Lagrange strain, measure: principal_3, statistic: min, regions: *anisotropic, assess: false}
     - {variable: Lagrange strain, measure: principal_3, statistic: min, regions: *anisotropic, percentile: 99, assess: false}
     - {variable: Lagrange strain, measure: principal_3, statistic: min, regions: *anisotropic, percentile: 95, assess: false}
-    # contact (cartilage surfaces, all interfaces summed)
-    - variable: contact pressure
+    # contact (cartilage surfaces): judged by traction pressure, the contact pressure
+    # recovered from the cartilage's stress (-n.sigma.n of the element under each facet,
+    # on the facets in contact; FebioResult.traction_pressure), not by FEBio's contact
+    # pressure. Flexion needs smooth_aug 0 (stalls at 53-57 deg with 1), and FEBio's
+    # contact pressure depends on it: on graded h0_7, smooth_aug 1 vs 0 changed it by
+    # 9-15% RMS (spikes to 8.4 MPa at 90 deg against a p99 of 5.8), traction pressure by
+    # 1-4%; with smooth_aug 1 the two agree within 3-6% RMS (2026-12-11; owner's choice).
+    # So one contact QoI holds for both settings. FEBio's (summed over its per-interface
+    # copies) is still reported.
+    - variable: traction pressure
       measure: value
       location: surface
       nonzero_only: true
-      sum_copies: true
       statistic: rms
       regions: &cartilage_contact
         - femoral_cartilage_articular_side
         - lateral_tibial_cartilage_articular_side
         - medial_tibial_cartilage_articular_side
-    - {variable: contact pressure, measure: value, location: surface, nonzero_only: true, sum_copies: true, statistic: max, regions: *cartilage_contact, assess: false}
+    - {variable: traction pressure, measure: value, location: surface, nonzero_only: true, statistic: max, regions: *cartilage_contact, assess: false}
+    - {variable: traction pressure, measure: value, location: surface, nonzero_only: true, statistic: max, regions: *cartilage_contact, percentile: 99, assess: false}
+    - {variable: traction pressure, measure: value, location: surface, nonzero_only: true, statistic: max, regions: *cartilage_contact, percentile: 95, assess: false}
+    - {variable: contact pressure, measure: value, location: surface, nonzero_only: true, sum_copies: true, statistic: rms, regions: *cartilage_contact, assess: false}
     - {variable: contact pressure, measure: value, location: surface, nonzero_only: true, sum_copies: true, statistic: max, regions: *cartilage_contact, percentile: 99, assess: false}
-    - {variable: contact pressure, measure: value, location: surface, nonzero_only: true, sum_copies: true, statistic: max, regions: *cartilage_contact, percentile: 95, assess: false}
   # Leave out each meniscus's elements within `fraction` of its horn-to-horn arc length
   # of either horn end (arc length along each element's circumferential chord; 0.1 is
   # ~6.5 mm of a ~65 mm arc). The rigid horn attachments and the posterior horn's kink

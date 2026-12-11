@@ -460,7 +460,10 @@ def build_model(mesh_paths: dict[str, Path], params: dict[str, Any]) -> feb.mode
     for phase, n in zip(phases, time_steps, strict=True):
         must += [(start + (j + 1) * phase.duration / n, phase.duration / n) for j in range(n)]
         start += phase.duration
-    points = feb.loaddata.CurvePoints(points=[f"{t:.8g},{dt:.8g}" for t, dt in must])
+    # Full precision: FEBio snaps a step to a must point only within 1e-12 of the analysis
+    # time; at 8 digits, gaps of 1/90 rounded longer than dtmax left steps ~1e-7 short of
+    # the must point and an unsolvable sliver step after them (2026-12-10).
+    points = feb.loaddata.CurvePoints(points=[f"{t:.17g},{dt:.17g}" for t, dt in must])
     model.loaddata_.add_load_curve(feb.loaddata.LoadCurve(id=1, interpolate="STEP", points=points))
 
     plan = add_joint(
@@ -509,7 +512,7 @@ def _add_ligaments(model: feb.model.Model, ligaments: dict[str, dict[str, Any]],
     if not ligaments:
         return
     ramp = max(c.id for c in model.loaddata_.load_controllers) + 1
-    model.loaddata_.add_load_curve(feb.loaddata.LoadCurve(id=ramp, points=feb.loaddata.CurvePoints(points=["0,0", f"{ramp_until:.8g},1"])))
+    model.loaddata_.add_load_curve(feb.loaddata.LoadCurve(id=ramp, points=feb.loaddata.CurvePoints(points=["0,0", f"{ramp_until:.17g},1"])))
     node = max(n.id for domain in model.mesh_.nodes for n in domain.all_nodes) + 1
     first_material = len(model.discrete_.discrete_materials) + 1
     for i, (name, lig) in enumerate(ligaments.items()):
