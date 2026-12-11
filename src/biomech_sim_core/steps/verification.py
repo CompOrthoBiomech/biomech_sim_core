@@ -624,12 +624,23 @@ class DifferenceMaps:
                 put("rel_diff", diff / norm, level, finer)
 
     def write(self, path: Path, frame: CoordinateFrame, contains_facial_surface: bool = False) -> MeshMeta:
+        from ..io.mesh import vtk_counts_by_dimension
         from ..io.transfer import write_blocks
 
         write_blocks(path, self.blocks)
+        counts = [vtk_counts_by_dimension(b) for b in self.blocks.values()]
+        cells: dict[int, int] = {}
+        points: dict[int, int] = {}
+        for c, pts in counts:
+            for d, n in c.items():
+                cells[d] = cells.get(d, 0) + n
+            for d, n in pts.items():
+                points[d] = points.get(d, 0) + n
         return MeshMeta(
             n_points=sum(b.GetNumberOfPoints() for b in self.blocks.values()),
             n_cells=sum(b.GetNumberOfCells() for b in self.blocks.values()),
+            cells_by_dimension=dict(sorted(cells.items(), reverse=True)),
+            points_by_dimension=dict(sorted(points.items(), reverse=True)),
             cell_types=sorted(self.cell_types),
             frame=frame,
             structures=sorted(self.blocks),

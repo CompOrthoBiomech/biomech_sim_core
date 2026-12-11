@@ -6,7 +6,10 @@ for large/time-varying fields. STL accepted at ingest, converted to VTP.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
+
+import numpy as np
 
 from ..models import CoordinateFrame, MeshMeta, SurfaceMeta
 
@@ -24,6 +27,36 @@ _VTK_CELL_NAMES = {
     28: "quad9",
     29: "hex27",
 }
+
+
+def counts_by_dimension(cells: Iterable[tuple[int, np.ndarray]]) -> tuple[dict[int, int], dict[int, int]]:
+    """({dimension: cells}, {dimension: distinct points}) from (dimension, connectivity)
+    pairs; connectivity is (n, nodes per cell) point indices."""
+    n_cells: dict[int, int] = {}
+    points: dict[int, list[np.ndarray]] = {}
+    for dim, conn in cells:
+        conn = np.asarray(conn)
+        if not len(conn):
+            continue
+        n_cells[dim] = n_cells.get(dim, 0) + len(conn)
+        points.setdefault(dim, []).append(conn.ravel())
+    return dict(sorted(n_cells.items(), reverse=True)), {d: len(np.unique(np.concatenate(p))) for d, p in sorted(points.items(), reverse=True)}
+
+
+def vtk_counts_by_dimension(data) -> tuple[dict[int, int], dict[int, int]]:
+    """counts_by_dimension of a VTK dataset, of any cell types."""
+    import vtk
+
+    utilities = getattr(vtk, "vtkCellTypeUtilities", vtk.vtkCellTypes)  # VTK >= 9.6 / older
+    cells: dict[int, int] = {}
+    points: dict[int, set[int]] = {}
+    ids = vtk.vtkIdList()
+    for i in range(data.GetNumberOfCells()):
+        dim = utilities.GetDimension(data.GetCellType(i))
+        data.GetCellPoints(i, ids)
+        cells[dim] = cells.get(dim, 0) + 1
+        points.setdefault(dim, set()).update(ids.GetId(k) for k in range(ids.GetNumberOfIds()))
+    return dict(sorted(cells.items(), reverse=True)), {d: len(p) for d, p in sorted(points.items(), reverse=True)}
 
 
 def _read(path: Path):
@@ -55,10 +88,13 @@ def describe_surface(path: Path, structure: str | None = None, **kw) -> SurfaceM
 def describe_mesh(path: Path, **kw) -> MeshMeta:
     data = _read(Path(path))
     types = {data.GetCellType(i) for i in range(data.GetNumberOfCells())}
+    cells, points = vtk_counts_by_dimension(data)
     return MeshMeta(
         n_points=data.GetNumberOfPoints(),
         n_cells=data.GetNumberOfCells(),
         cell_types=sorted(_VTK_CELL_NAMES.get(t, f"vtk{t}") for t in types),
+        cells_by_dimension=cells,
+        points_by_dimension=points,
         frame=kw.pop("frame", CoordinateFrame()),
         **kw,
     )

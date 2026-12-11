@@ -85,8 +85,16 @@ class MeshMeta(BioSimModel):
 
     kind: Literal["mesh"] = "mesh"
     n_points: int
+    #: All cells, of every dimension: a volume mesh's boundary facets count too.
     n_cells: int
     cell_types: list[str]  # e.g. ["tet4"], ["hex8", "quad4"]
+    #: Cells by topological dimension, e.g. {3: 40944, 2: 22728}: hexahedra and their
+    #: boundary quadrilaterals. 3 is what a solver calls elements. Empty if not recorded
+    #: (meshes described before 2026-12-10).
+    cells_by_dimension: dict[int, int] = Field(default_factory=dict)
+    #: Distinct points used by the cells of each dimension, e.g. {3: all of a volume
+    #: mesh's nodes, 2: those on its boundary}. Empty if not recorded.
+    points_by_dimension: dict[int, int] = Field(default_factory=dict)
     frame: CoordinateFrame = CoordinateFrame()
     #: Summary stats, e.g. {"scaled_jacobian_min": 0.21, "scaled_jacobian_mean": 0.78}
     quality: dict[str, float] = Field(default_factory=dict)

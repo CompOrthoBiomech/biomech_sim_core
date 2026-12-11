@@ -9,7 +9,7 @@ import numpy as np
 from kneemesh.config import BONE_STRUCTURES, BrepMesh, LabelMapBrep
 from kneemesh.pipeline import run_brep, run_mesh
 
-from ..io.mesh import describe_surface
+from ..io.mesh import counts_by_dimension, describe_surface
 from ..models import Artifact, CadMeta, CoordinateFrame, FileFormat, MeshMeta, SegmentationMeta
 from ..workflow import ArtifactHandle, WorkflowContext
 
@@ -76,6 +76,24 @@ def brep(ctx: WorkflowContext, subject: str, seg_handle: Path, params: dict[str,
     ArtifactHandle(activity_id=act.id, artifacts=arts).write(out)
 
 
+def _dimension(gmsh_name: str) -> int:
+    """Topological dimension of a gmsh element name ("Hexahedron 8" -> 3)."""
+    kind = gmsh_name.split()[0].lower()
+    if kind in ("tetrahedron", "hexahedron", "prism", "pyramid"):
+        return 3
+    if kind in ("triangle", "quadrilateral"):
+        return 2
+    return 1 if kind == "line" else 0
+
+
+def _summed(counts: Any) -> dict[int, int]:
+    out: dict[int, int] = {}
+    for c in counts:
+        for d, n in c.items():
+            out[d] = out.get(d, 0) + n
+    return dict(sorted(out.items(), reverse=True))
+
+
 def _quality(mesh: Any) -> dict[str, float]:
     stats = {}
     for name, values in mesh.quality.items():
@@ -112,6 +130,8 @@ def mesh(ctx: WorkflowContext, subject: str, brep_handle: Path, params: dict[str
             }
         )
         meshes = run_mesh(cfg)
+        # element_count is elements and boundary faces together: count them apart
+        dims = {s: counts_by_dimension((_dimension(k), c) for k, c in (*m.elements.items(), *m.faces.items())) for s, m in meshes.items()}
         arts = {}
         for structure, m in meshes.items():
             path = cfg.output_path(structure)
@@ -123,6 +143,8 @@ def mesh(ctx: WorkflowContext, subject: str, brep_handle: Path, params: dict[str
                     n_points=len(m.nodes),
                     n_cells=m.element_count,
                     cell_types=sorted(_CELL_NAMES.get(k, k) for k in m.elements),
+                    cells_by_dimension=dims[structure][0],
+                    points_by_dimension=dims[structure][1],
                     frame=LPS,
                     quality=_quality(m),
                     structures=[structure],
@@ -138,6 +160,9 @@ def mesh(ctx: WorkflowContext, subject: str, brep_handle: Path, params: dict[str
                 n_points=sum(len(m.nodes) for m in meshes.values()),
                 n_cells=sum(m.element_count for m in meshes.values()),
                 cell_types=sorted({_CELL_NAMES.get(k, k) for m in meshes.values() for k in m.elements}),
+                # structures do not share nodes: their counts add up
+                cells_by_dimension=_summed(c for c, _ in dims.values()),
+                points_by_dimension=_summed(p for _, p in dims.values()),
                 frame=LPS,
                 structures=sorted(meshes),
                 node_sets=sorted(f"{s}_{n}" for s, m in meshes.items() for n in m.node_sets),
