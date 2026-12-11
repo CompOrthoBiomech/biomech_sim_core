@@ -362,3 +362,51 @@ def test_nodal_stress_is_averaged_at_the_nodes_of_a_domain(result_path):
         np.testing.assert_allclose(xx[:12], np.select([x == 0, x == 1], [2.0, 4.0], 6.0))  # shared nodes: the mean
         with pytest.raises(ValueError, match="expected 16"):
             r.domains["block"].to_nodes("nodal stress", np.zeros((2, 6)), len(r.points))
+
+
+def write_contact_cube(path: Path, sigma: list[float], in_contact: list[float], flip: bool = False) -> None:
+    """One hex8 unit cube under a two-copy surface of its top face and a one-facet
+    "bottom" surface; a rigid tri3 shell with its own surface. Stress `sigma` (FEBio
+    order) at state 1, zero at state 0."""
+    pts = np.array([[x, y, z] for z in (0.0, 1.0) for y in (0.0, 1.0) for x in (0.0, 1.0)] + [[0, 0, -1], [1, 0, -1], [0, 1, -1]], dtype=float)
+    nodes = np.zeros(len(pts), dtype=[("id", "<i4"), ("x", "<f4"), ("y", "<f4"), ("z", "<f4")])
+    nodes["id"] = np.arange(1, len(pts) + 1)
+    nodes["x"], nodes["y"], nodes["z"] = pts.T
+    top = [4, 5, 7, 6][::-1] if flip else [4, 5, 7, 6]  # winding must not matter
+    with h5py.File(path, "w") as f:
+        f["meshes/0/nodes"] = nodes
+        d = f.create_dataset("meshes/0/domains/cube", data=np.array([[1, 0, 1, 3, 2, 4, 5, 7, 6]], dtype=np.int32))
+        d.attrs["etype"], d.attrs["id"] = [0], [1]
+        d = f.create_dataset("meshes/0/domains/plate", data=np.array([[2, 8, 9, 10]], dtype=np.int32))
+        d.attrs["etype"], d.attrs["id"] = [4], [2]
+        for name in ("top@a", "top@b"):
+            f[f"meshes/0/surfaces/{name}"] = np.array([[1, 4, *top]], dtype=np.int32)
+        f["meshes/0/surfaces/bottom"] = np.array([[1, 4, 0, 1, 3, 2]], dtype=np.int32)
+        f["meshes/0/surfaces/plate_surface"] = np.array([[1, 3, 8, 9, 10]], dtype=np.int32)
+        for i in range(2):
+            g = f.create_group(f"states/{i}")
+            g.attrs["time"] = [float(i)]
+            g["node_data/displacement/cube"] = np.zeros((len(pts), 3))
+            g["element_data/stress/cube"] = np.array([sigma]) * i
+            g["surface_data/contact pressure/top@a"] = np.array([[in_contact[0] * i]])
+            g["surface_data/contact pressure/top@b"] = np.array([[in_contact[1] * i]])
+            g["surface_data/contact pressure/bottom"] = np.array([[0.0]])
+            g["surface_data/contact pressure/plate_surface"] = np.array([[1.0]])
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_traction_pressure_is_the_normal_traction_of_the_solid_on_facets_in_contact(tmp_path, flip):
+    path = tmp_path / "c.hdf5"
+    # zz compression 2 and xz shear 0.3 under the top face (normal +z); FEBio's own
+    # contact pressure (5) is not used, only where it is nonzero.
+    write_contact_cube(path, [0.5, 0.7, -2.0, 0.1, 0.0, 0.3], [5.0, 0.0], flip)
+    with FebioResult(path) as r:
+        assert "traction pressure" in {v.name for v in r.variables() if v.location == "surface"}
+        assert r.traction_pressure(1, "top") == pytest.approx([2.0])
+        assert r.traction_pressure(1, "top", tangential=True) == pytest.approx([0.3])
+        assert r.traction_pressure(1, "bottom") == pytest.approx([0.0])  # not in contact
+        assert r.traction_pressure(1, "plate_surface") is None  # no solid under a rigid shell
+        raw = r.raw(1, "surface", "traction pressure", "top", baseline=0)
+        assert raw is not None and raw.shape == (1, 1)
+        data = r.surface_data(1, "traction pressure", "value")
+        assert set(data) == {"top", "bottom"} and data["top"][""] == pytest.approx([2.0])

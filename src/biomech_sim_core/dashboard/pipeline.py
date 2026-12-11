@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import vtk
 
-from ..fields import tensor_kind
+from ..fields import is_derived, tensor_kind
 from ..io.febio_result import FebioResult, FebioScene, Variable
 from ..models import UnitSystem
 from .results import ResultEntry
@@ -123,7 +123,7 @@ class ResultView:
 
     def copies(self, variable: str | None) -> list[str]:
         """Interfaces with their own copy of a surface variable ("" = the sum)."""
-        if self.result is None or not variable or not variable.startswith("surface:"):
+        if self.result is None or not variable or not variable.startswith("surface:") or is_derived(variable.split(":", 1)[1]):
             return []
         others = {other for s in self.result.surfaces.values() for other in s.copies.values() if other}
         return ["", *sorted(others)]

@@ -53,6 +53,18 @@ def tensor_kind(variable: str) -> Literal["stress", "strain"] | None:
 ELEMENT_NODAL = ("nodal stress", "nodal strain")
 
 
+#: Surface variables computed from the result rather than read from it
+#: (`FebioResult.traction_pressure`): the contact pressure recovered from the solid's
+#: stress, p = -n . sigma . n.
+TRACTION_PRESSURE = "traction pressure"
+DERIVED_SURFACE = (TRACTION_PRESSURE,)
+
+
+def is_derived(variable: str) -> bool:
+    """Surface variables computed from other plot variables (`DERIVED_SURFACE`)."""
+    return variable in DERIVED_SURFACE
+
+
 def is_spr(variable: str) -> bool:
     """FEBio's superconvergent patch recovery variables ("SPR stress", "SPR-P1 stress", ...)."""
     return variable.startswith(("SPR ", "SPR-"))

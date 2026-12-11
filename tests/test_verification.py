@@ -957,3 +957,21 @@ def test_gamma_criterion_judges_free_solves_by_pass_rate_and_settled_pose(ctx, t
         MeshConvergenceParams.model_validate({k: v for k, v in params.items() if k != "gamma"})
     with pytest.raises(ValidationError, match="free_bodies is for comparing free solves"):
         MeshConvergenceParams.model_validate(params | {"replay": {"femur": ["x", "y"]}})
+
+
+def test_traction_pressure_metrics_are_per_surface_and_need_the_result(tmp_path):
+    from biomech_sim_core.io.febio_result import FebioResult
+    from tests.test_febio_result import write_contact_cube
+
+    with pytest.raises(ValidationError, match="one value per facet"):
+        FieldMetric(variable="traction pressure", measure="value", statistic="max", location="surface", sum_copies=True)
+    path = tmp_path / "c.hdf5"
+    write_contact_cube(path, [0.0, 0.0, -2.0, 0.0, 0.0, 0.0], [1.0, 1.0])
+    metric = {"variable": "traction pressure", "measure": "value", "statistic": "max", "location": "surface", "nonzero_only": True}
+    params = MeshConvergenceParams.model_validate({"levels": {"a": {}, "b": {}}, "production_level": "a", "metrics": [metric]})
+    with FebioResult(path) as r:
+        rows = {row["region"]: row for row in field_extremes(r, params)}
+    assert rows["top"]["value"] == pytest.approx(2.0)
+    assert rows["bottom"]["value"] is None  # no facet in contact
+    with h5py.File(path) as f, pytest.raises(TypeError, match="FebioResult"):
+        field_extremes(f, params)

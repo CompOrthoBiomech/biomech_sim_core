@@ -33,6 +33,23 @@ does not give their layout; it was established on FEBio 4.13 results:
   them (by correlation with the centroid values).
 
 Quadratic surfaces are drawn with their corner nodes only.
+
+Derived surface variable "traction pressure" (`fields.TRACTION_PRESSURE`,
+`FebioResult.traction_pressure`): the contact pressure recovered from the stress of the
+solid under each facet, p = -n . sigma . n, with sigma the Cauchy "stress" of the
+element the facet belongs to (one value per element) and n the facet's outward normal in
+the deformed configuration. It is the normal traction the solid carries, so it holds
+with or without friction; for frictionless contact the tangential part of sigma n is
+zero, which `traction_pressure(..., tangential=True)` reports as a check. It is set on
+the facets FEBio reports in contact ("contact pressure" nonzero on any interface's copy)
+and zero elsewhere, so it needs both "stress" and "contact pressure" plotted. Unlike the
+contact pressure, which comes from the gap and the augmented Lagrange multipliers, it
+does not depend on how the contact algorithm smooths its multipliers: knee_contact
+2026-12-11, h0_7, sliding-elastic smooth_aug 1 vs 0 changed it by 1-4% RMS on the
+cartilage surfaces, the contact pressure by 9-15%; with smooth_aug 1 the two agree
+within 3-6% and carry the same force (1%). It is an element average, so it stands for
+the outer element layer, not the surface itself, and cannot resolve a pressure gradient
+finer than an element; on fibre-reinforced menisci it was much less consistent (7-12%).
 """
 
 from __future__ import annotations
@@ -49,7 +66,17 @@ import numpy as np
 if TYPE_CHECKING:
     import vtk
 
-from ..fields import TENSOR_COMPONENTS, effective_values, is_nodal, is_spr, principal_values, tensor_kind
+from ..fields import (
+    TENSOR_COMPONENTS,
+    TRACTION_PRESSURE,
+    effective_values,
+    is_derived,
+    is_nodal,
+    is_spr,
+    principal_values,
+    tensor_kind,
+    tensor_matrices,
+)
 
 Location = Literal["node", "element", "surface"]
 
@@ -71,6 +98,29 @@ _ETYPE = {
 #: swaps the face-centre nodes 20-23 relative to VTK (inverse of the model
 #: definition's _TO_FEBIO).
 _FROM_FEBIO = {"hex27": np.argsort([*range(20), 22, 21, 23, 20, 24, 25, 26])}
+
+#: Corner-node faces of solid elements (VTK corner order; quadratic elements start with
+#: their corners), for finding the element a surface facet belongs to.
+_FACES = {
+    "hex": ((0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)),
+    "tet": ((0, 1, 2), (0, 1, 3), (1, 2, 3), (0, 2, 3)),
+}
+
+
+def _owners(connectivity: np.ndarray, faces: tuple[tuple[int, ...], ...], facets: np.ndarray) -> np.ndarray:
+    """The element each facet is a face of (-1: none), by its corner nodes."""
+    k = facets.shape[1]
+    candidates = np.sort(np.concatenate([connectivity[:, f] for f in faces if len(f) == k]), axis=1)
+    if not len(candidates):
+        return np.full(len(facets), -1)
+    _, inverse = np.unique(np.vstack([candidates, np.sort(facets, axis=1)]), axis=0, return_inverse=True)
+    inverse = inverse.ravel()
+    first = np.full(inverse.max() + 1, -1)
+    m = len(candidates)
+    first[inverse[:m][::-1]] = np.arange(m)[::-1]
+    hit = first[inverse[m:]]
+    return np.where(hit >= 0, hit % len(connectivity), -1)
+
 
 #: Measures offered per data shape (number of components).
 TENSOR_MEASURES = ("effective", "principal_1", "principal_2", "principal_3", *TENSOR_COMPONENTS)
@@ -224,6 +274,7 @@ class FebioResult:
                     if not np.array_equal(np.asarray(surfaces[name])[:, 1:], first[:, 1:]):
                         raise ValueError(f"surface copies of {base!r} do not have the same facets: {sorted(copies)}")
                 self.surfaces[base] = Surface(base, first[:, 2 : 2 + corners].astype(np.int64), copies)
+        self._owner_cache: dict[str, tuple[Domain, np.ndarray] | None] = {}
         states = self._group("states")
         self._state_keys = sorted((str(k) for k in states), key=int)
         self.times = [float(np.ravel(states[k].attrs.get("time", [np.nan]))[0]) for k in self._state_keys]
@@ -247,6 +298,8 @@ class FebioResult:
                 first = next(iter(sets.values()), None) if isinstance(sets, h5py.Group) else None
                 if isinstance(first, h5py.Dataset):
                     out.append(Variable(str(name), location, int(np.prod(first.shape[1:])) if first.ndim > 1 else 1))
+        if "element_data/stress" in state and "surface_data/contact pressure" in state:
+            out.append(Variable(TRACTION_PRESSURE, "surface", 1))
         return out
 
     def node_data(self, index: int, variable: str) -> np.ndarray | None:
@@ -270,7 +323,13 @@ class FebioResult:
 
     def raw(self, index: int, location: str, variable: str, key: str, baseline: int | None = None) -> np.ndarray | None:
         """A dataset at a state, minus the same dataset at `baseline` (if given and
-        present there)."""
+        present there). Derived surface variables (`fields.DERIVED_SURFACE`) are
+        computed, (n, 1), for a surface (not its per-interface copies)."""
+        if location == "surface" and is_derived(variable):
+            data = self.traction_pressure(index, key)
+            if data is not None and baseline is not None and (base := self.traction_pressure(baseline, key)) is not None:
+                data = data - base
+            return None if data is None else data[:, None]
         ds = self._state(index).get(f"{location}_data/{variable}/{key}")
         if not isinstance(ds, h5py.Dataset):
             return None
@@ -304,7 +363,11 @@ class FebioResult:
     def surface_data(self, index: int, variable: str, how: str, baseline: int | None = None) -> dict[str, dict[str, np.ndarray]]:
         """Surface -> {"": facet-wise sum over its copies, other surface: that copy}
         (a surface without copies has only ""), for the surfaces it is plotted on.
-        `baseline` as in `element_data`."""
+        `baseline` as in `element_data`. Derived variables: {"": the surface's value},
+        for the surfaces it can be computed on."""
+        if is_derived(variable):
+            computed = {name: self.raw(index, "surface", variable, name, baseline) for name in self.surfaces}
+            return {name: {"": measure(v, variable, how)} for name, v in computed.items() if v is not None}
         out = {}
         for name, s in self.surfaces.items():
             raw = {other: r for key, other in s.copies.items() if (r := self.raw(index, "surface", variable, key, baseline)) is not None}
@@ -315,6 +378,52 @@ class FebioResult:
                 values |= {other: measure(v, variable, how) for other, v in raw.items()}
             out[name] = values
         return out
+
+    def facet_owner(self, surface: str) -> tuple[Domain, np.ndarray] | None:
+        """The solid domain a surface's facets are faces of, and each facet's element; None
+        if there is none (e.g. a rigid body's shell)."""
+        if surface not in self._owner_cache:
+            facets, found = self.surfaces[surface].facets, None
+            for d in self.domains.values():
+                faces = _FACES.get(d.element_type[:3])
+                if d.rigid_or_shell or faces is None or not np.isin(facets, d.connectivity).all():
+                    continue
+                if ((elements := _owners(d.connectivity, faces, facets)) >= 0).all():
+                    found = (d, elements)
+                    break
+            self._owner_cache[surface] = found
+        return self._owner_cache[surface]
+
+    def traction_pressure(self, index: int, surface: str, tangential: bool = False) -> np.ndarray | None:
+        """(n_facets,) contact pressure recovered from the solid's stress, -n . sigma . n
+        (see the module docstring), on the facets in contact and 0 elsewhere; with
+        `tangential` the tangential traction |sigma n - (n . sigma n) n| instead (0 for
+        frictionless contact; its size against the pressure measures the recovery's
+        error). None if no solid is under the surface or "stress" or "contact pressure"
+        is not plotted."""
+        s = self.surfaces.get(surface)
+        if s is None or (owner := self.facet_owner(surface)) is None:
+            return None
+        domain, elements = owner
+        stress = self.raw(index, "element", "stress", domain.dataset)
+        contact = [c for key in s.copies if (c := self.raw(index, "surface", "contact pressure", key)) is not None]
+        if stress is None or not contact:
+            return None
+        x = self.displaced_points(index)
+        c = x[s.facets]
+        if s.facets.shape[1] == 4:
+            n = np.cross(c[:, 2] - c[:, 0], c[:, 3] - c[:, 1])
+        else:
+            n = np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0])
+        n /= np.linalg.norm(n, axis=1)[:, None]
+        corners = 8 if domain.element_type.startswith("hex") else 4
+        outward = c.mean(axis=1) - x[domain.connectivity[elements, :corners]].mean(axis=1)
+        n *= np.sign(np.einsum("ij,ij->i", n, outward))[:, None]
+        traction = np.einsum("fij,fj->fi", tensor_matrices(stress.reshape(len(stress), 6)[elements]), n)
+        normal = np.einsum("fi,fi->f", traction, n)
+        value = np.linalg.norm(traction - normal[:, None] * n, axis=1) if tangential else -normal
+        in_contact = np.any([np.any(cp.reshape(len(c), -1) != 0, axis=1) for cp in contact], axis=0)
+        return np.where(in_contact, value, 0.0)
 
     def state_at(self, time: float) -> int:
         """The state closest to `time`."""

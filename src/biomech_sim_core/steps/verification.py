@@ -12,7 +12,12 @@ symmetric tensor, its effective (von Mises equivalent) value, or a scalar's valu
 metric can name its own `regions`, so e.g. isotropic tissues can be judged by effective
 and 3rd principal values, fibre-reinforced ones by 1st and 3rd principal values, and
 contact surfaces by contact pressure (`nonzero_only`: over the contact patch, not the
-whole surface; `sum_copies`: the total over every interface acting on a surface).
+whole surface; `sum_copies`: the total over every interface acting on a surface), or by
+"traction pressure", the contact pressure recovered from the solid's stress
+(-n . sigma . n, `FebioResult.traction_pressure`; one value per facet of the surface, so
+no `sum_copies`). knee_contact judges contact by traction pressure: it hardly depends on
+how the contact algorithm smooths its multipliers (sliding-elastic smooth_aug), which
+the contact pressure does.
 
 Two kinds of statistic:
 
@@ -136,7 +141,7 @@ import numpy as np
 import polars as pl
 from pydantic import Field, JsonValue, model_validator
 
-from ..fields import difference_array, effective_values, is_nodal, is_spr, principal_values, tensor_kind
+from ..fields import difference_array, effective_values, is_derived, is_nodal, is_spr, principal_values, tensor_kind
 from ..io.febio_result import FebioResult
 from ..knee.meniscus import near_horns
 from ..models import CoordinateFrame, FileFormat, GenericMeta, MeshMeta, SimulationResultMeta, TableMeta, UnitSystem
@@ -151,7 +156,10 @@ class FieldMetric(BioSimModel):
     one measure of a plot variable: a principal value or the effective (von Mises)
     value of a symmetric tensor, or a scalar's value."""
 
-    variable: str  # FEBio plot variable, e.g. "stress" (Cauchy), "Lagrange strain" (Green-Lagrange), "contact pressure"
+    #: FEBio plot variable, e.g. "stress" (Cauchy), "Lagrange strain" (Green-Lagrange),
+    #: "contact pressure", or the derived "traction pressure" (surface; needs "stress"
+    #: and "contact pressure" plotted).
+    variable: str
     #: principal_1 = largest, principal_3 = smallest; effective = von Mises equivalent
     #: (sqrt(3/2 s:s) of the deviator s for stress, sqrt(2/3 e:e) for strain); value = a
     #: scalar variable.
@@ -217,6 +225,8 @@ class FieldMetric(BioSimModel):
     def _consistent(self) -> FieldMetric:
         if self.sum_copies and self.location != "surface":
             raise ValueError("sum_copies is for surface metrics (location: surface)")
+        if is_derived(self.variable) and (self.location != "surface" or self.sum_copies or self.measure != "value"):
+            raise ValueError(f"{self.variable!r} is one value per facet of a surface: location: surface, measure: value, no sum_copies")
         if is_nodal(self.variable) and (self.statistic != "rms" or self.location != "element" or self.interpolation != "point"):
             raise ValueError(f"{self.variable!r} has nodal values: only for rms metrics on elements with interpolation: point")
         if self.unit is None and self._kind is None:
@@ -429,16 +439,23 @@ def _included(h5: h5py.File, p: MeshConvergenceParams) -> tuple[dict[str, np.nda
 
 
 def _surface_mask(h5: h5py.File, surface: str, nodes: set[int]) -> np.ndarray:
-    """Facets of `surface` (True = use) whose nodes are all in `nodes`."""
-    facets = h5.get(f"meshes/0/surfaces/{surface}")
+    """Facets of `surface` (True = use) whose nodes are all in `nodes`. A surface with
+    per-interface copies only (<surface>@<other>) has their facets."""
+    surfaces = h5.get("meshes/0/surfaces")
+    facets = surfaces.get(surface) if isinstance(surfaces, h5py.Group) else None
+    if facets is None and isinstance(surfaces, h5py.Group):
+        facets = next((surfaces[k] for k in sorted(surfaces) if str(k).startswith(f"{surface}@")), None)
     if not isinstance(facets, h5py.Dataset):
         raise KeyError(f"horn_exclusion: no surface {surface!r} in the result's mesh")
     rows = np.asarray(facets, dtype=np.int64)  # [facet id, n nodes, 0-based node indices...]
     return np.array([all(int(n) in nodes for n in row[2 : 2 + row[1]]) for row in rows], dtype=bool)
 
 
-def field_extremes(h5: h5py.File, p: MeshConvergenceParams) -> list[dict[str, Any]]:
-    """One row per (time point, metric, region) of one result file."""
+def field_extremes(source: h5py.File | FebioResult, p: MeshConvergenceParams) -> list[dict[str, Any]]:
+    """One row per (time point, metric, region) of one result file. Derived variables
+    (traction pressure) need it as a `FebioResult`."""
+    result = source if isinstance(source, FebioResult) else None
+    h5 = source.h5 if isinstance(source, FebioResult) else source
     states = h5.get("states")
     if not isinstance(states, h5py.Group):
         raise TypeError("the result has no `states` group (not a pyfebio HDF5 result?)")
@@ -458,6 +475,13 @@ def field_extremes(h5: h5py.File, p: MeshConvergenceParams) -> list[dict[str, An
     base_key = None
     if p.baseline_time is not None:
         [(_, base_key, _)] = _select_states(states, [p.baseline_time], p.time_tolerance)
+
+    order = sorted(states, key=int)
+
+    def derived(key: str, metric: FieldMetric, name: str) -> np.ndarray | None:
+        if result is None:
+            raise TypeError(f"{metric.variable!r} is computed from the result: pass field_extremes a FebioResult")
+        return result.raw(order.index(key), "surface", metric.variable, name)
 
     def plotted(key: str, metric: FieldMetric) -> h5py.Group:
         group = states.get(f"{key}/{metric.location}_data/{metric.variable}")
@@ -482,6 +506,12 @@ def field_extremes(h5: h5py.File, p: MeshConvergenceParams) -> list[dict[str, An
         return names
 
     def data(key: str, metric: FieldMetric, names: list[str]) -> np.ndarray:
+        if is_derived(metric.variable):
+            if (values := derived(key, metric, names[0])) is None:
+                raise KeyError(
+                    f"{metric.variable!r} can't be computed on {names[0]!r} at state {key}: needs a solid under it, and stress and contact pressure plotted"
+                )
+            return values
         group = plotted(key, metric)
         out = []
         for name in names:
@@ -494,6 +524,10 @@ def field_extremes(h5: h5py.File, p: MeshConvergenceParams) -> list[dict[str, An
     def default_regions(key: str, metric: FieldMetric) -> list[str]:
         if metric.location == "element" and p.regions:
             return p.regions
+        if is_derived(metric.variable):
+            if result is None:
+                raise TypeError(f"{metric.variable!r} is computed from the result: pass field_extremes a FebioResult")
+            return sorted(result.surface_data(order.index(key), metric.variable, "value"))
         names = sorted(plotted(key, metric))
         return sorted({n.split("@")[0] for n in names if "@" in n}) if metric.sum_copies else names
 
@@ -752,6 +786,8 @@ def field_differences(results: Sequence[FebioResult], p: MeshConvergenceParams, 
             if p.regions:
                 return p.regions
             return [n for n, d in ref.domains.items() if ref.raw(ref.n_states - 1, "element", metric.variable, d.dataset) is not None]
+        if is_derived(metric.variable):
+            return sorted(ref.surface_data(ref.n_states - 1, metric.variable, "value"))
         names = [k for s in ref.surfaces.values() for k in s.copies if ref.raw(ref.n_states - 1, "surface", metric.variable, k) is not None]
         return sorted({n.split("@")[0] for n in names if "@" in n}) if metric.sum_copies else sorted(names)
 
@@ -1170,8 +1206,12 @@ def mesh_convergence(
         settled_paths = [act.use(a, role=f"settled:{level}") for level, a in zip(p.levels, settled, strict=False)]
         extremes = []
         for path in paths:
-            with h5py.File(path) as f:
-                extremes.append(field_extremes(f, p))
+            if any(is_derived(m.variable) for m in p.metrics if m.statistic != "rms"):
+                with FebioResult(path) as r:
+                    extremes.append(field_extremes(r, p))
+            else:
+                with h5py.File(path) as f:
+                    extremes.append(field_extremes(f, p))
         differences: list[list[dict[str, Any]]] = [[] for _ in paths]
         maps = DifferenceMaps(metas[-1].units) if p.difference_maps else None
         if any(m.statistic == "rms" for m in p.metrics):  # needs every level's mesh at once
