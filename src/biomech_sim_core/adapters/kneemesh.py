@@ -22,7 +22,11 @@ Integration rules
    `frobenius_aspect` cell arrays kneemesh writes; `node_sets` / `surface_sets` /
    `element_sets` from its set names; `structures` for assembled meshes.
    `min_scaled_jacobian` in the mesh params is the step's quality gate (ADR-0024),
-   recorded with the parameters but not passed to kneemesh.
+   recorded with the parameters but not passed to kneemesh. kneemesh >= 0.2.8 has its
+   own per-section `min_scaled_jacobian`: it re-meshes at lengths scaled by a few
+   percent and keeps the best attempt, with a warning, if none passes; the factor
+   (`Mesh.size_factor`) goes to `MeshMeta.size_factors`. The step's gate stays the
+   hard stop.
 4. **Frames:** kneemesh works in LPS physical space from SimpleITK (its
    anterior-horn logic depends on it). Record `CoordinateFrame(convention="LPS")`.
 5. **GUI runs** (kneemesh-gui, trame): either wrap the GUI's job runner with a

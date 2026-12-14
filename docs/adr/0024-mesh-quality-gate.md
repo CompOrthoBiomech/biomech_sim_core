@@ -52,6 +52,22 @@ h1_4 level uses a tibial `perimeter_size` of 0.75 instead of 0.7 (lateral 0.64, 
   fail or distort a solve.
 - **Gate in kneemesh:** kneemesh produces the meshes; whether a mesh is acceptable
   depends on the study, so the threshold belongs in the study config. kneemesh
-  could offer a retry with perturbed sizes later.
+  could offer a retry with perturbed sizes later (it does since 0.2.8; see Update).
 - **Finer perimeter (0.25 / 0.2) in production:** quality minima 0.40 / 0.50 / 0.38
   versus 0.57 / 0.62 / 0.41 now; the edge-loading gain matters only in rare poses.
+
+## Update 2026-12-14: kneemesh retry (kneemesh 0.2.8)
+kneemesh 0.2.8 (CompOrthoBiomech/kneemesh#1, #2) has a per-section
+`min_scaled_jacobian` for hexahedral structures. Below it, kneemesh meshes the
+structure again with that section's lengths scaled by 1.02, 0.98, 1.04, 0.96, 1.06,
+0.94 in turn and keeps the first that passes; if none does it keeps the best, with a
+warning. Uniform scaling by 2% cleared all four poor oks003 meshes found above.
+Tetrahedra ignore it; their measure would be the smallest dihedral angle.
+
+- Core requires kneemesh >= 0.2.8 and records the factor used, by structure, in
+  `MeshMeta.size_factors` (empty: configured sizes).
+- The step's gate stays: kneemesh keeps a poor mesh rather than fail, so the gate is
+  what stops one reaching the solver. The two keys share a name but differ in place:
+  the gate is top level in `kneemesh.mesh`, kneemesh's own is inside a section.
+- A study opts in by setting the floor in its kneemesh sections; this changes the
+  recorded mesh parameters, so the meshes and everything after them are made again.

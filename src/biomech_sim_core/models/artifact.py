@@ -98,6 +98,10 @@ class MeshMeta(BioSimModel):
     frame: CoordinateFrame = CoordinateFrame()
     #: Summary stats, e.g. {"scaled_jacobian_min": 0.21, "scaled_jacobian_mean": 0.78}
     quality: dict[str, float] = Field(default_factory=dict)
+    #: Structures kneemesh meshed at scaled lengths to reach its section's
+    #: `min_scaled_jacobian` (kneemesh >= 0.2.8), with the factor, e.g.
+    #: {"lateral_tibial_cartilage": 1.02}. Empty: every structure at its configured sizes.
+    size_factors: dict[str, float] = Field(default_factory=dict)
     #: Structures in an assembled mesh, e.g. ["femur", "medial_meniscus", ...]
     structures: list[str] = Field(default_factory=list)
     #: Named sets (kneemesh: "<structure>_<set>", e.g. "lateral_meniscus_anterior_horn")

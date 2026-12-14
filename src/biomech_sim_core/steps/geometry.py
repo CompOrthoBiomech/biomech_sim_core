@@ -151,7 +151,9 @@ def mesh(ctx: WorkflowContext, subject: str, brep_handle: Path, params: dict[str
     A structure with elements below it fails the step with `MeshQualityError`; its mesh
     is kept with the failed activity, to look at. Hexahedral paving can leave a few
     poor elements at any setting, so the remedy is a small change of that structure's
-    sizes. The key is recorded with the parameters but not passed to kneemesh."""
+    sizes, which kneemesh >= 0.2.8 tries itself when the structure's section sets its
+    own `min_scaled_jacobian`; the factor it used is in `MeshMeta.size_factors`. The
+    key is recorded with the parameters but not passed to kneemesh."""
     breps = ArtifactHandle.read(brep_handle).artifacts
     tracker = ctx.tracker()
     with tracker.activity(
@@ -178,6 +180,8 @@ def mesh(ctx: WorkflowContext, subject: str, brep_handle: Path, params: dict[str
         meshes = run_mesh(cfg)
         # element_count is elements and boundary faces together: count them apart
         dims = {s: counts_by_dimension((_dimension(k), c) for k, c in (*m.elements.items(), *m.faces.items())) for s, m in meshes.items()}
+        # lengths kneemesh scaled to reach a section's own min_scaled_jacobian
+        factors: dict[str, float] = {s: float(m.size_factor) for s, m in sorted(meshes.items()) if m.size_factor != 1.0}
         failed = {}
         for structure, m in meshes.items():
             if (limit := gates.get(structure)) is None:
@@ -200,6 +204,7 @@ def mesh(ctx: WorkflowContext, subject: str, brep_handle: Path, params: dict[str
                     points_by_dimension=dims[structure][1],
                     frame=LPS,
                     quality=_quality(m),
+                    size_factors={structure: factors[structure]} if structure in factors else {},
                     structures=[structure],
                     node_sets=sorted(m.node_sets),
                     surface_sets=sorted(m.element_sets),
@@ -210,7 +215,8 @@ def mesh(ctx: WorkflowContext, subject: str, brep_handle: Path, params: dict[str
             raise MeshQualityError(
                 f"Scaled Jacobian below {MIN_SCALED_JACOBIAN} in "
                 + "; ".join(failed.values())
-                + ". Change that structure's sizes a little (e.g. perimeter_size) and re-mesh (ADR-0024)"
+                + ". Change that structure's sizes a little (e.g. perimeter_size), or set min_scaled_jacobian"
+                " in its kneemesh section to let kneemesh try scaled sizes, and re-mesh (ADR-0024)"
             )
         arts["assembled"] = act.produce(
             assembled,
@@ -224,6 +230,7 @@ def mesh(ctx: WorkflowContext, subject: str, brep_handle: Path, params: dict[str
                 cells_by_dimension=_summed(c for c, _ in dims.values()),
                 points_by_dimension=_summed(p for _, p in dims.values()),
                 frame=LPS,
+                size_factors=factors,
                 structures=sorted(meshes),
                 node_sets=sorted(f"{s}_{n}" for s, m in meshes.items() for n in m.node_sets),
                 surface_sets=sorted(f"{s}_{n}" for s, m in meshes.items() for n in m.element_sets),

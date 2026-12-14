@@ -190,6 +190,7 @@ class FakeMesh:
     node_sets: dict[str, np.ndarray] = field(default_factory=dict)
     element_sets: dict[str, np.ndarray] = field(default_factory=dict)
     element_count: int = 2
+    size_factor: float = 1.0
 
 
 @pytest.fixture
@@ -244,6 +245,28 @@ def test_mesh_quality_gate(ctx, brep_handle, tmp_path, monkeypatch, gate, fails)
     assert failed.status.value == "failed" and failed.parameters == params
     kept = {a.name for a in cat.artifacts.values() if a.generated_by == failed.id}
     assert kept == {f"{fails.split(':')[0]}_mesh"}  # the failing mesh, to look at
+
+
+def test_mesh_records_the_size_factor_kneemesh_used(ctx, brep_handle, tmp_path, monkeypatch):
+    factors = {"medial_meniscus": 1.0, "lateral_tibial_cartilage": 1.02}
+
+    def run_mesh(cfg):
+        for s in cfg.breps:
+            cfg.output_path(s).parent.mkdir(parents=True, exist_ok=True)
+            cfg.output_path(s).write_bytes(s.encode())
+        cfg.assembled_mesh.write_bytes(b"all")
+        return {s: FakeMesh(quality={"scaled_jacobian": np.array([0.6])}, size_factor=factors[s]) for s in cfg.breps}
+
+    monkeypatch.setattr(geometry, "run_mesh", run_mesh)
+    geometry.mesh(ctx, "s1", brep_handle, {}, tmp_path / "handles" / "mesh.json")
+    cat = InMemoryCatalog()
+    ingest_spool(ctx.storage.spool_dir, cat, move=False)
+    got = {a.name: a.metadata.size_factors for a in cat.artifacts.values() if isinstance(a.metadata, MeshMeta) and a.name.endswith("_mesh")}
+    assert got == {
+        "medial_meniscus_mesh": {},
+        "lateral_tibial_cartilage_mesh": {"lateral_tibial_cartilage": 1.02},
+        "assembled_mesh": {"lateral_tibial_cartilage": 1.02},
+    }
 
 
 def test_mesh_quality_gate_rejects_unknown_names(ctx, brep_handle, tmp_path):

@@ -383,7 +383,7 @@ requires-dist = [
     { name = "deltalake", marker = "extra == 'tables'", specifier = ">=0.22" },
     { name = "h5py", marker = "extra == 'febio'", specifier = ">=3.11" },
     { name = "h5py", marker = "extra == 'mesh'", specifier = ">=3.11" },
-    { name = "kneemesh", marker = "extra == 'kneemesh'", specifier = ">=0.2.7" },
+    { name = "kneemesh", marker = "extra == 'kneemesh'", specifier = ">=0.2.8" },
     { name = "meshio", marker = "extra == 'febio'", specifier = ">=5.3" },
     { name = "nptdms", marker = "extra == 'experiments'", specifier = ">=1.9" },
     { name = "obstore", marker = "extra == 's3'", specifier = ">=0.4" },
@@ -1189,7 +1189,7 @@ wheels = [
 
 [[package]]
 name = "kneemesh"
-version = "0.2.7"
+version = "0.2.8"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "gmsh" },
@@ -1200,9 +1200,9 @@ dependencies = [
     { name = "simpleitk" },
     { name = "vtk" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a5/93/a6392629099f9a656ff4647ef2fd8006cb33b7cfd94e2bcc459d123f5a1f/kneemesh-0.2.7.tar.gz", hash = "sha256:705de9b43cfca98133d1d7b880c10dc5292c44fb226eb94d1ffb5f4b4240f8e5", size = 194670, upload-time = "2026-12-10T22:17:48.739Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/9c/85/bc9537dd83237a64cbcf56b47ac8922dcad0c5ea96c96d518d1766318e93/kneemesh-0.2.8.tar.gz", hash = "sha256:62532f0f26fefff394c15ae1fc0cdd287905e882b0dd27750547825a727e13e7", size = 195865, upload-time = "2026-12-14T19:42:39.54Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a4/99/03db2d67d9fc11e9cde080fc08bc50607c1fd1044849cbbba13ac5282257/kneemesh-0.2.7-py3-none-any.whl", hash = "sha256:2fb502ce733e96d990a18206e8833d5b38ad43274070954543c30217e10fcdce", size = 212973, upload-time = "2026-12-10T22:17:47.31Z" },
+    { url = "https://files.pythonhosted.org/packages/ee/24/5301404d279d7b00a9913644f31b863d0fd772ed619a6a01c05189a5b81b/kneemesh-0.2.8-py3-none-any.whl", hash = "sha256:de4ed948ec02ad751c233869e394747b09611adf76c061fe0fa8bb935a9de14e", size = 214225, upload-time = "2026-12-14T19:42:38.258Z" },
 ]
 
 [[package]]
