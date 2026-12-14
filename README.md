@@ -4,7 +4,9 @@ A core suite for designing and deploying provenance-tracked data management
 systems for computational biomechanics: medical images, segmentations,
 geometry, meshes, model definitions, simulation results, and logs.
 
-**Status:** early skeleton. Read [`docs/architecture.md`](docs/architecture.md) first,
+**Status:** early and under active development; interfaces may change between
+releases. Issues, questions, and feedback are welcome on the
+[issue tracker](https://github.com/CompOrthoBiomech/biomech_sim_core/issues). Read [`docs/architecture.md`](docs/architecture.md) first,
 then the decision records in [`docs/adr/`](docs/adr/).
 
 ## The idea in one picture
@@ -67,3 +69,7 @@ workflows/     reference workflows, run against this checkout
 docs/
   architecture.md  requirements.md  open-questions.md  adr/
 ```
+
+## License
+
+Apache License 2.0; see [`LICENSE`](LICENSE).

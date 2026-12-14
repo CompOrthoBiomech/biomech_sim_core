@@ -8,26 +8,14 @@ gets a catalog (PostgreSQL), a content-addressed blob store, and Delta results t
 Read before designing anything: `docs/requirements.md`, `docs/architecture.md`,
 `docs/adr/*.md` (decisions + rationale), `docs/open-questions.md`.
 
-## Owner context & preferences
-- Domain expert in biomechanics simulation; NOT a data-engineering specialist -
-  explain data-architecture trade-offs plainly, recommend one option.
-- Daily tools: Python, pydantic (v2) everywhere, VTK, SimpleITK, HDF5, Parquet + polars.
-- Image formats: NRRD preferred, NIfTI accepted. Simulation: FEBio, an in-house
-  fast knee simulator (Python), Newton (GPU physics) planned.
-- Related owner projects (pipeline stages this suite tracks):
-  - **kneemesh** (github.com/CompOrthoBiomech/kneemesh): segmentation -> B-rep -> mesh;
-    pydantic configs, VTU/VTKHDF outputs with named sets. Adapter notes: `adapters/kneemesh.py`.
-  - **pyfebio** (github.com/febiosoftware/pyfebio): pydantic(-xml) FEBio model builder +
-    xplt -> HDF5 converter. Adapter notes: `adapters/febio.py`, ADR-0010.
-  - An in-house fast knee simulator (Python); Newton (GPU physics) planned.
-- Infrastructure: WSU Kamiak HPC (Slurm, no DB hosting) and CougShare (campus SMB share); no cloud
-  budget. Postgres host TBD (WSU ITS VM preferred; see ADR-0008).
-  Compute nodes may lack DB access -> `catalog/spool.py` (ADR-0008).
-- Remote Windows compute machine (`win-compute`, over SSH); details: @~/.claude/context/win-compute.md
-  Studies solve FEBio there with `--profile profiles/remote` (`biomech_sim_core.remote`, ADR-0018).
-- Past pain with DVC: unbounded remote growth (scary GC) and git/.dvc pointer
-  files drifting out of sync. Designs must not depend on humans remembering to
-  run sync commands. See ADR-0003.
+## Related projects
+- **kneemesh** (github.com/CompOrthoBiomech/kneemesh): segmentation -> B-rep -> mesh;
+  pydantic configs, VTU/VTKHDF outputs with named sets. Adapter notes: `adapters/kneemesh.py`.
+- **pyfebio** (github.com/febiosoftware/pyfebio): pydantic(-xml) FEBio model builder +
+  xplt -> HDF5 converter. Adapter notes: `adapters/febio.py`, ADR-0010.
+- Storage and HPC deployment (Slurm, compute nodes without DB access -> `catalog/spool.py`):
+  ADR-0008. Remote FEBio solves over SSH (`--profile profiles/remote`): ADR-0018.
+- Site- and owner-specific context, if present, is in `CLAUDE.local.md` (gitignored).
 
 ## Non-negotiable invariants
 1. **Artifacts are immutable.** New content = new artifact. Never mutate bytes or records
