@@ -104,6 +104,14 @@ kneemesh:
     # deliberately, and note it in the study's methods.
     cartilage: {element_size: 0.7, perimeter_size: 0.35, perimeter_gradient: 0.1, elements_through: 4, optimize: true, surface_deviation: 0.01, quad_algorithm: frontal_delaunay}
     femoral_cartilage: {element_size: 0.7, perimeter_size: 0.35, perimeter_gradient: 0.1, elements_through: 4, optimize: true, surface_deviation: 0.01, quad_algorithm: frontal_delaunay}
+    # Quality gate (core's geometry.mesh, ADR-0024; read by the step, not kneemesh): meshing
+    # fails if a structure has elements below this scaled Jacobian, keeping the bad mesh
+    # with the failed activity. Hex paving leaves a few poor elements (a single column through
+    # the thickness) at scattered settings that no trend predicts (oks003, 2026-12-13:
+    # minima swing 0.40-0.62 for 0.01 mm changes of perimeter_size). If it trips, change
+    # that structure's sizes a little. The menisci sit at 0.21-0.28 at every level (their
+    # wedge shape, not paving) and solve fine, so they are gated lower.
+    min_scaled_jacobian: {cartilage: 0.3, femoral_cartilage: 0.3, meniscus: 0.2}
     femur: {element_type: tri3, element_size: 1.4}
     tibia: {element_type: tri3, element_size: 1.4}
 

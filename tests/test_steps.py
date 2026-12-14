@@ -1,11 +1,14 @@
 """Shared workflow steps (biomech_sim_core.steps) without Snakemake or real tools.
 
-kneemesh (`steps.geometry`) is exercised by the reference workflows, not here.
+kneemesh (`steps.geometry`) is exercised by the reference workflows; here only the
+mesh step's quality gate, with kneemesh's run_mesh faked.
 """
 
 from __future__ import annotations
 
+import re
 import stat
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +23,7 @@ from biomech_sim_core.catalog import InMemoryCatalog
 from biomech_sim_core.catalog.spool import ingest_spool
 from biomech_sim_core.models import CoordinateFrame, FileFormat, MeshMeta, ModelDefinitionMeta, SegmentationMeta, SimulationResultMeta
 from biomech_sim_core.remote import RemoteRunner
-from biomech_sim_core.steps import febio, ingest, qoi
+from biomech_sim_core.steps import febio, geometry, ingest, qoi
 from biomech_sim_core.workflow import RUN_ID_ENV, ArtifactHandle, WorkflowContext
 
 from .test_remote import CONFIG, ENDED, LOG, RUNNING, FakeSsh
@@ -174,3 +177,75 @@ def test_qoi_extract_summarises_every_variable(ctx, tmp_path):
         df = pl.read_parquet(act.use(pq, role="qois"))
     assert df.sort("state")["max"].to_list() == [0.0, 5.0]  # vector norm per node
     assert set(df["subject"]) == {"s1"}
+
+
+@dataclass
+class FakeMesh:
+    """The parts of a kneemesh Mesh the mesh step reads."""
+
+    quality: dict[str, np.ndarray]
+    nodes: np.ndarray = field(default_factory=lambda: np.zeros((8, 3)))
+    elements: dict[str, np.ndarray] = field(default_factory=lambda: {"Hexahedron 8": np.zeros((2, 8), int)})
+    faces: dict[str, np.ndarray] = field(default_factory=dict)
+    node_sets: dict[str, np.ndarray] = field(default_factory=dict)
+    element_sets: dict[str, np.ndarray] = field(default_factory=dict)
+    element_count: int = 2
+
+
+@pytest.fixture
+def brep_handle(ctx, tmp_path) -> Path:
+    with ctx.tracker().activity("brep", "meshing", subject_id=ctx.subject_id("s1")) as act:
+        arts = {}
+        for s in ("medial_meniscus", "lateral_tibial_cartilage"):
+            (act.workdir / f"{s}.brep").write_bytes(s.encode())
+            meta = MeshMeta(n_points=1, n_cells=1, cell_types=["tri3"], frame=FRAME)
+            arts[s] = act.produce(act.workdir / f"{s}.brep", name=f"{s}_brep", format=FileFormat.OTHER, metadata=meta)
+    path = tmp_path / "handles" / "brep.json"
+    ArtifactHandle(activity_id=act.id, artifacts=arts).write(path)
+    return path
+
+
+@pytest.mark.parametrize(
+    ("gate", "fails"),
+    [
+        (None, None),
+        (0.2, "lateral_tibial_cartilage: 1 elements below 0.2 (min 0.150)"),
+        ({"cartilage": 0.3, "meniscus": 0.2}, "lateral_tibial_cartilage: 1 elements below 0.3"),
+        ({"meniscus": 0.3}, "medial_meniscus: 1 elements below 0.3 (min 0.250)"),
+        ({"cartilage": 0.1, "lateral_tibial_cartilage": 0.2}, "lateral_tibial_cartilage"),  # own name first
+        ({"cartilage": 0.1, "meniscus": 0.2}, None),
+    ],
+)
+def test_mesh_quality_gate(ctx, brep_handle, tmp_path, monkeypatch, gate, fails):
+    sj = {"medial_meniscus": [0.25, 0.7], "lateral_tibial_cartilage": [0.15, np.nan]}
+
+    def run_mesh(cfg):
+        assert "min_scaled_jacobian" not in cfg.model_dump()  # not passed on to kneemesh
+        out = {}
+        for s in cfg.breps:
+            cfg.output_path(s).parent.mkdir(parents=True, exist_ok=True)
+            cfg.output_path(s).write_bytes(s.encode())
+            out[s] = FakeMesh(quality={"scaled_jacobian": np.array(sj[s])})
+        cfg.assembled_mesh.write_bytes(b"all")
+        return out
+
+    monkeypatch.setattr(geometry, "run_mesh", run_mesh)
+    params = {} if gate is None else {"min_scaled_jacobian": gate}
+    out = tmp_path / "handles" / "mesh.json"
+    if fails is None:
+        geometry.mesh(ctx, "s1", brep_handle, params, out)
+        assert set(ArtifactHandle.read(out).artifacts) == {*sj, "assembled"}
+        return
+    with pytest.raises(geometry.MeshQualityError, match=re.escape(fails)):
+        geometry.mesh(ctx, "s1", brep_handle, params, out)
+    cat = InMemoryCatalog()
+    ingest_spool(ctx.storage.spool_dir, cat, move=False)
+    [failed] = [a for a in cat.activities.values() if a.name == "kneemesh_mesh"]
+    assert failed.status.value == "failed" and failed.parameters == params
+    kept = {a.name for a in cat.artifacts.values() if a.generated_by == failed.id}
+    assert kept == {f"{fails.split(':')[0]}_mesh"}  # the failing mesh, to look at
+
+
+def test_mesh_quality_gate_rejects_unknown_names(ctx, brep_handle, tmp_path):
+    with pytest.raises(ValueError, match="names no kneemesh structure or section"):
+        geometry.mesh(ctx, "s1", brep_handle, {"min_scaled_jacobian": {"menisci": 0.2}}, tmp_path / "m.json")

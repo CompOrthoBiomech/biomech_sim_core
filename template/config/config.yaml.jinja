@@ -115,6 +115,11 @@ kneemesh:
     # deliberately, and note it in the study's methods.
     cartilage: {element_size: 1.0, elements_through: 4, optimize: true, surface_deviation: 0.01, quad_algorithm: frontal_delaunay{{ ", max_size: 1.0" if any_tet }}}
     femoral_cartilage: {element_size: 1.0, elements_through: 4, optimize: true, surface_deviation: 0.01, quad_algorithm: frontal_delaunay{{ ", max_size: 1.0" if any_tet }}}
+    # Quality gate (ADR-0024; read by the mesh step, not kneemesh): fail meshing if a
+    # structure has elements below this scaled Jacobian (one number, or by structure or
+    # section). Off by default; knee_contact uses {cartilage: 0.3, femoral_cartilage: 0.3,
+    # meniscus: 0.2} for hexahedra (its menisci sit at ~0.21-0.28 and solve fine).
+    # min_scaled_jacobian: {cartilage: 0.3, femoral_cartilage: 0.3, meniscus: 0.2}
     # Bones (rigid in the FE model): tri3/tri6/quad4/quad8 shells, or tet4/tet10 solids
     # (a tetrahedral bone is ~10^5 elements, and rigid either way).
     femur: {element_type: {{ femur_element_type }}}

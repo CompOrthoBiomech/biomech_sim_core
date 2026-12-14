@@ -21,6 +21,8 @@ Integration rules
 3. **Mesh metadata:** populate `MeshMeta.quality` from the `scaled_jacobian` /
    `frobenius_aspect` cell arrays kneemesh writes; `node_sets` / `surface_sets` /
    `element_sets` from its set names; `structures` for assembled meshes.
+   `min_scaled_jacobian` in the mesh params is the step's quality gate (ADR-0024),
+   recorded with the parameters but not passed to kneemesh.
 4. **Frames:** kneemesh works in LPS physical space from SimpleITK (its
    anterior-horn logic depends on it). Record `CoordinateFrame(convention="LPS")`.
 5. **GUI runs** (kneemesh-gui, trame): either wrap the GUI's job runner with a

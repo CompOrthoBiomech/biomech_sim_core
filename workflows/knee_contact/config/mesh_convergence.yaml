@@ -15,7 +15,9 @@ mesh_convergence:
   # sizes (kneemesh 0.2.7 grading, config.yaml) are half the level's size; the gradient is shared.
   levels:
     h1_4:
-      cartilage: {element_size: 1.4, perimeter_size: 0.7}
+      # 0.75, not 0.7: at 0.7 the lateral tibial cartilage had 4 elements at scaled Jacobian
+      # 0.22 (the quality gate in config.yaml); 0.75 gives 0.64 lateral, 0.60 medial (2026-12-13).
+      cartilage: {element_size: 1.4, perimeter_size: 0.75}
       femoral_cartilage: {element_size: 1.4, perimeter_size: 0.7}
       meniscus: {transverse_size: 1.0, circumferential_size: 1.0, horn_size: 0.5}
       femur: {element_size: 2.8}
