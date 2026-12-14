@@ -96,14 +96,14 @@ kneemesh:
     # the interior; at 0.1 the minima are 0.57 (lateral) and 0.62 (medial). It adds about
     # 45% cartilage elements. The gradient is a ratio, so it stays the same at every
     # convergence level; the perimeter and horn sizes scale with the level.
-    meniscus: {transverse_size: 0.5, circumferential_size: 0.5, horn_size: 0.25, horn_gradient: 0.1, optimize: true, surface_deviation: 0.01}
+    meniscus: {transverse_size: 0.5, circumferential_size: 0.5, horn_size: 0.25, horn_gradient: 0.1, optimize: true, surface_deviation: 0.01, min_scaled_jacobian: 0.2}
     # quad_algorithm: frontal_delaunay is deterministic (bit-identical meshes on re-runs).
     # quasi_structured aligns quads with the knee's typical motion directions but is
     # NOT reproducible: gmsh's algorithm moves nodes run to run (along the surface by up
     # to ~0.6 of an edge after optimization; off-surface < 0.06 of an edge). Opt in only
     # deliberately, and note it in the study's methods.
-    cartilage: {element_size: 0.7, perimeter_size: 0.35, perimeter_gradient: 0.1, elements_through: 4, optimize: true, surface_deviation: 0.01, quad_algorithm: frontal_delaunay}
-    femoral_cartilage: {element_size: 0.7, perimeter_size: 0.35, perimeter_gradient: 0.1, elements_through: 4, optimize: true, surface_deviation: 0.01, quad_algorithm: frontal_delaunay}
+    cartilage: {element_size: 0.7, perimeter_size: 0.35, perimeter_gradient: 0.1, elements_through: 4, optimize: true, surface_deviation: 0.01, quad_algorithm: frontal_delaunay, min_scaled_jacobian: 0.3}
+    femoral_cartilage: {element_size: 0.7, perimeter_size: 0.35, perimeter_gradient: 0.1, elements_through: 4, optimize: true, surface_deviation: 0.01, quad_algorithm: frontal_delaunay, min_scaled_jacobian: 0.3}
     # Quality gate (core's geometry.mesh, ADR-0024; read by the step, not kneemesh): meshing
     # fails if a structure has elements below this scaled Jacobian, keeping the bad mesh
     # with the failed activity. Hex paving leaves a few poor elements (a single column through
@@ -111,6 +111,10 @@ kneemesh:
     # minima swing 0.40-0.62 for 0.01 mm changes of perimeter_size). If it trips, change
     # that structure's sizes a little. The menisci sit at 0.21-0.28 at every level (their
     # wedge shape, not paving) and solve fine, so they are gated lower.
+    # The sections above set the same floors for kneemesh itself (>= 0.2.8): below them it
+    # re-meshes the structure with its lengths scaled by 1.02, 0.98, 1.04, ... and keeps the
+    # first that passes (the factor is recorded in MeshMeta.size_factors). It keeps the best
+    # attempt if none passes, so this gate is still the hard stop.
     min_scaled_jacobian: {cartilage: 0.3, femoral_cartilage: 0.3, meniscus: 0.2}
     femur: {element_type: tri3, element_size: 1.4}
     tibia: {element_type: tri3, element_size: 1.4}
