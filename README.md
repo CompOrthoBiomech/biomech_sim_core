@@ -1,5 +1,10 @@
 # biomech_sim_core
 
+[![Release](https://github.com/CompOrthoBiomech/biomech_sim_core/actions/workflows/release.yml/badge.svg)](https://github.com/CompOrthoBiomech/biomech_sim_core/actions/workflows/release.yml)
+[![Coverage](https://img.shields.io/endpoint?url=https://comporthobiomech.github.io/biomech_sim_core/coverage.json)](https://github.com/CompOrthoBiomech/biomech_sim_core/actions/workflows/release.yml)
+[![Docs](https://img.shields.io/badge/docs-gh--pages-blue)](https://comporthobiomech.github.io/biomech_sim_core/)
+[![PyPI](https://img.shields.io/pypi/v/biomech-sim-core)](https://pypi.org/project/biomech-sim-core/)
+
 Keeps track of every file a computational biomechanics study makes - medical images,
 segmentations, geometry, meshes, model definitions, simulation results, logs - and of
 how each one was made: from which inputs, by which step, with which settings and which
@@ -14,9 +19,9 @@ the reference studies use [kneemesh](https://github.com/CompOrthoBiomech/kneemes
 releases. Issues, questions, and feedback are welcome on the
 [issue tracker](https://github.com/CompOrthoBiomech/biomech_sim_core/issues).
 
-**Documentation** (Sphinx, in [`docs/`](docs/)): the ideas in plain words, getting started, using your own tools, a walkthrough of the
+**Documentation:** <https://comporthobiomech.github.io/biomech_sim_core/> (Sphinx, in [`docs/`](https://github.com/CompOrthoBiomech/biomech_sim_core/tree/main/docs)): the ideas in plain words, getting started, using your own tools, a walkthrough of the
 reference knee contact study with its sub-workflows, the architecture, the decision
-records ([`docs/adr/`](docs/adr/)) and the API. Build it with
+records ([`docs/adr/`](https://github.com/CompOrthoBiomech/biomech_sim_core/tree/main/docs/adr)) and the API. Build it with
 `uv sync --group dev --group docs && uv run sphinx-build -W -b html docs docs/_build/html`.
 
 ## The idea in one picture
@@ -48,7 +53,7 @@ uv run pytest
 docker compose up -d   # local PostgreSQL 17 (schema applied on first start); its tests skip without it
 ```
 
-Try the end-to-end demo workflow: see [`workflows/knee_fe/README.md`](workflows/knee_fe/README.md).
+Try the end-to-end demo workflow: see [`workflows/knee_fe/README.md`](https://github.com/CompOrthoBiomech/biomech_sim_core/blob/main/workflows/knee_fe/README.md).
 
 Start a study as its own git repo (ADR-0011):
 
@@ -82,4 +87,4 @@ docs/          Sphinx site: index, getting-started, walkthrough/ (knee_contact),
 
 ## License
 
-Apache License 2.0; see [`LICENSE`](LICENSE).
+Apache License 2.0; see [`LICENSE`](https://github.com/CompOrthoBiomech/biomech_sim_core/blob/main/LICENSE).

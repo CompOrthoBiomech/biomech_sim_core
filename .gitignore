@@ -9,3 +9,5 @@ __pycache__/
 dist/
 CLAUDE.local.md
 docs/_build/
+.coverage
+coverage.xml

@@ -1,10 +1,18 @@
 [project]
 name = "biomech-sim-core"
-version = "0.1.1"
+version = "0.2.0"
 description = "Core suite for provenance-tracked data management in computational biomechanics."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
+authors = [{ name = "Scott Sibole", email = "scott.sibole@gmail.com" }]
+keywords = ["biomechanics", "provenance", "finite element", "FEBio", "simulation data management"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering",
+]
 requires-python = ">=3.13"
 dependencies = [
     "pydantic>=2.9",
@@ -29,6 +37,11 @@ experiments = ["nptdms>=1.9", "polars>=1.10"]
 workflow = ["biomech-sim-core[tables,imaging,mesh,kneemesh,febio,experiments]", "snakemake>=9", "snakemake-executor-plugin-slurm>=1"]
 all = ["biomech-sim-core[postgres,tables,imaging,mesh,s3,cli,kneemesh,febio,dashboard,experiments]"]
 
+[project.urls]
+Homepage = "https://github.com/CompOrthoBiomech/biomech_sim_core"
+Documentation = "https://comporthobiomech.github.io/biomech_sim_core/"
+Issues = "https://github.com/CompOrthoBiomech/biomech_sim_core/issues"
+
 [project.scripts]
 biomech-sim-viewer = "biomech_sim_core.dashboard.viewer:main"
 biomech-sim-dashboard = "biomech_sim_core.dashboard.app:main"
@@ -36,7 +49,7 @@ biomech-sim-dashboard = "biomech_sim_core.dashboard.app:main"
 [dependency-groups]
 # The core dev env installs every extra so all of src/ type-checks and tests run.
 # Study/workflow environments install only the extras they need (see workflows/*/pyproject.toml).
-dev = ["biomech-sim-core[all]", "pytest>=8", "ruff>=0.6", "ty>=1.0", "copier>=9"]
+dev = ["biomech-sim-core[all]", "pytest>=8", "pytest-cov>=6", "ruff>=0.6", "ty>=1.0", "copier>=9"]
 # Sphinx documentation (docs/): uv sync --group dev --group docs; see docs/README.md.
 docs = ["sphinx>=8", "furo>=2025.9", "myst-parser>=4", "autodoc-pydantic>=2.2", "sphinx-copybutton>=0.5", "matplotlib>=3.9"]
 
