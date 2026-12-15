@@ -6,6 +6,11 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      publish_pypi:
+        description: "Also publish to PyPI (a release always does)"
+        type: boolean
+        default: false
 
 # Never run two releases at once; a second waits for the first.
 concurrency:
@@ -122,6 +127,8 @@ jobs:
   pypi:
     name: Publish to PyPI
     needs: docs
+    # A manual run tests and publishes the docs; it publishes the package only if asked.
+    if: github.event_name == 'release' || inputs.publish_pypi
     runs-on: ubuntu-latest
     environment:
       name: pypi
