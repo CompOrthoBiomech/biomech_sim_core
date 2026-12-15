@@ -93,7 +93,7 @@ If you already have an entry for the machine, add the alias to its `Host` line
 Spools are ingested into PostgreSQL with `python -m biomech_sim_core.catalog.spool ingest`,
 which reads the connection from `--database-url` or `BIOMECH_SIM_DATABASE_URL`
 ({doc}`adr/0025-postgres-catalog-implementation`). Where that server runs is a site decision; ADR-0008
-lists the usual options for a group without cloud budget. Don't put passwords in a
+lists the usual options for a group without cloud services. Don't put passwords in a
 study repository; use `~/.pgpass` or the environment.
 
 ## Keeping site settings and notes private

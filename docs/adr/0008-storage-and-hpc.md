@@ -6,7 +6,7 @@
 ## Context
 The target is a typical academic group, not a cloud deployment:
 
-- No budget for cloud object storage or compute.
+- Cloud object storage and compute are not assumed (an S3-compatible blob store remains an option).
 - A **campus file share** (SMB/NFS, managed by central IT, often VPN-only off campus),
   where data has historically lived (e.g. DVC remotes).
 - A **shared Slurm cluster**: a small home quota, a group storage allocation visible

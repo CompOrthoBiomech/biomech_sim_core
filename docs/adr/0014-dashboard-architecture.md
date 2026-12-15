@@ -13,8 +13,8 @@
 - Open question #9 proposed a read-only FastAPI service over the catalog, with a
   browser UI on top, possibly trame.
 - Where would the dashboard run? The blob store is on a campus file share (SMB) or cluster
-  group storage, the catalog is Postgres (the host is still open, ADR-0008), and there is no
-  cloud budget. A trame app always has a Python process (state, data reading, VTK) and
+  group storage, the catalog is Postgres (the host is still open, ADR-0008), and cloud
+  hosting is not assumed. A trame app always has a Python process (state, data reading, VTK) and
   a browser page. The question is where the Python process runs relative to the data.
 - Results are large, but each view needs little of them. Take knee_contact `h0_5`
   (305k nodes, 229k hex8 elements, 11 states) as an example:
