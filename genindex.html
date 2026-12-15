@@ -1,0 +1,1681 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="./">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><link rel="index" title="Index" href="#"><link rel="search" title="Search" href="search.html">
+
+    <!-- Generated with Sphinx 9.2.0 and Furo 2025.12.19 --><title>Index - biomech_sim_core</title>
+<link rel="stylesheet" type="text/css" href="_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="_static/autodoc_pydantic.css" />
+    <link rel="stylesheet" type="text/css" href="_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo-extensions.css?v=8dab3a3b" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="index.html"><div class="brand">biomech_sim_core</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon no-toc" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="index.html">
+  
+  <span class="sidebar-brand-text">biomech_sim_core</span>
+  
+</a><form class="sidebar-search-container" method="get" action="search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Learn</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="concepts.html">The ideas in plain words</a></li>
+<li class="toctree-l1"><a class="reference internal" href="getting-started.html">Getting started</a></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="walkthrough/index.html">Walkthrough: a knee contact study</a><input aria-label="Toggle navigation of Walkthrough: a knee contact study" class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="walkthrough/study-repo.html">1. The study repository</a></li>
+<li class="toctree-l2"><a class="reference internal" href="walkthrough/production.html">2. The production workflow</a></li>
+<li class="toctree-l2"><a class="reference internal" href="walkthrough/provenance.html">3. Provenance: what the run recorded</a></li>
+<li class="toctree-l2"><a class="reference internal" href="walkthrough/mesh-convergence.html">4. Is the mesh fine enough?</a></li>
+<li class="toctree-l2"><a class="reference internal" href="walkthrough/flexion.html">5. Flexion to 90°</a></li>
+<li class="toctree-l2"><a class="reference internal" href="walkthrough/joint-mechanics.html">6. The robotic test data</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="your-tools.html">Using your own tools</a></li>
+<li class="toctree-l1"><a class="reference internal" href="working-with-ai.html">Working on a study: by hand or with an AI assistant</a></li>
+<li class="toctree-l1"><a class="reference internal" href="site.html">Adapting to your site</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Understand</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="architecture.html">Architecture</a></li>
+<li class="toctree-l1"><a class="reference internal" href="requirements.html">Requirements</a></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="adr/index.html">Decision records</a><input aria-label="Toggle navigation of Decision records" class="toctree-checkbox" id="toctree-checkbox-2" name="toctree-checkbox-2" role="switch" type="checkbox"/><label for="toctree-checkbox-2"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="adr/0001-postgres-catalog.html">ADR-0001: PostgreSQL as the metadata &amp; lineage catalog</a></li>
+<li class="toctree-l2"><a class="reference internal" href="adr/0002-prov-model-and-tracker.html">ADR-0002: W3C PROV data model, captured by a Tracker API</a></li>
+<li class="toctree-l2"><a class="reference internal" href="adr/0003-content-addressed-blobs.html">ADR-0003: Content-addressed blob store; catalog-driven versioning (no DVC pointer files)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="adr/0004-delta-tables-lakefs-deferred.html">ADR-0004: Delta Lake (via polars) for results tables; lakeFS deferred</a></li>
+<li class="toctree-l2"><a class="reference internal" href="adr/0005-canonical-file-formats.html">ADR-0005: Canonical file formats</a></li>
+<li class="toctree-l2"><a class="reference internal" href="adr/0006-privacy-zones.html">ADR-0006: Privacy zones and PHI handling</a></li>
+<li class="toctree-l2"><a class="reference internal" href="adr/0007-vv40-credibility.html">ADR-0007: V&amp;V40 credibility evidence as first-class, linked records</a></li>
+<li class="toctree-l2"><a class="reference internal" href="adr/0008-storage-and-hpc.html">ADR-0008: Storage locations and HPC operation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="adr/0009-workflow-engine.html">ADR-0009: Snakemake orchestrating plain-Python steps</a></li>
+<li class="toctree-l2"><a class="reference internal" href="adr/0010-febio-results.html">ADR-0010: FEBio results - xplt archive, HDF5 analysis copy, VTKHDF for viewing</a></li>
+<li class="toctree-l2"><a class="reference internal" href="adr/0011-study-repos-from-template.html">ADR-0011: One git repo per study, generated from a copier template</a></li>
+<li class="toctree-l2"><a class="reference internal" href="adr/0012-sub-studies-as-sub-workflows.html">ADR-0012: Sub-studies (mesh convergence, calibration, validation) as sub-workflows of one study</a></li>
+<li class="toctree-l2"><a class="reference internal" href="adr/0013-result-viewer-in-memory-vtk.html">ADR-0013: Result viewer - trame over in-memory VTK built from the HDF5</a></li>
+<li class="toctree-l2"><a class="reference internal" href="adr/0014-dashboard-architecture.html">ADR-0014: Dashboard - one trame app, run locally or hosted, reading only what is shown</a></li>
+<li class="toctree-l2"><a class="reference internal" href="adr/0015-draft-and-record-runs.html">ADR-0015: Draft and record runs - record everything, cite only record runs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="adr/0016-signed-releases.html">ADR-0016: Signed releases - SSH signatures over a release manifest</a></li>
+<li class="toctree-l2"><a class="reference internal" href="adr/0017-pointwise-field-convergence.html">ADR-0017: Mesh convergence judged by pointwise RMS field change, not percentiles</a></li>
+<li class="toctree-l2"><a class="reference internal" href="adr/0018-remote-solves-over-ssh.html">ADR-0018: Remote FEBio solves over SSH</a></li>
+<li class="toctree-l2"><a class="reference internal" href="adr/0019-how-runs-end.html">ADR-0019: How runs end - aborted runs leave no branches</a></li>
+<li class="toctree-l2"><a class="reference internal" href="adr/0020-grood-suntay-in-one-step.html">ADR-0020: Grood &amp; Suntay motion and loads in one analysis step</a></li>
+<li class="toctree-l2"><a class="reference internal" href="adr/0021-gamma-pass-rate-as-convergence-criterion.html">ADR-0021: Gamma pass rate as the mesh convergence criterion; free solves without replay</a></li>
+<li class="toctree-l2"><a class="reference internal" href="adr/0022-ingest-archived-sources-losslessly.html">ADR-0022: Ingest archived external data losslessly, then discard the local copy</a></li>
+<li class="toctree-l2"><a class="reference internal" href="adr/0023-traction-pressure-for-contact-qois.html">ADR-0023: Judge contact by the traction pressure recovered from the solid’s stress</a></li>
+<li class="toctree-l2"><a class="reference internal" href="adr/0024-mesh-quality-gate.html">ADR-0024: Mesh quality gate in the meshing step</a></li>
+<li class="toctree-l2"><a class="reference internal" href="adr/0025-postgres-catalog-implementation.html">ADR-0025: PostgresCatalog: idempotent SQL writes, graph rules on a snapshot</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="open-questions.html">Open questions</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Reference</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="api.html">API reference</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon no-toc" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          
+<section class="genindex-section">
+  <h1 id="index">Index</h1>
+  <div class="genindex-jumpbox"><a href="#A"><strong>A</strong></a> | <a href="#B"><strong>B</strong></a> | <a href="#C"><strong>C</strong></a> | <a href="#D"><strong>D</strong></a> | <a href="#E"><strong>E</strong></a> | <a href="#F"><strong>F</strong></a> | <a href="#G"><strong>G</strong></a> | <a href="#H"><strong>H</strong></a> | <a href="#I"><strong>I</strong></a> | <a href="#J"><strong>J</strong></a> | <a href="#K"><strong>K</strong></a> | <a href="#L"><strong>L</strong></a> | <a href="#M"><strong>M</strong></a> | <a href="#N"><strong>N</strong></a> | <a href="#O"><strong>O</strong></a> | <a href="#P"><strong>P</strong></a> | <a href="#Q"><strong>Q</strong></a> | <a href="#R"><strong>R</strong></a> | <a href="#S"><strong>S</strong></a> | <a href="#T"><strong>T</strong></a> | <a href="#U"><strong>U</strong></a> | <a href="#V"><strong>V</strong></a> | <a href="#W"><strong>W</strong></a></div>
+</section>
+<section id="A" class="genindex-section">
+  <h2>A</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.catalog.browse.Browser.aborted_upstream">aborted_upstream() (biomech_sim_core.catalog.browse.Browser method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.runs.AbortedRunError">AbortedRunError</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.MeshConvergenceParams.abs_floor">abs_floor (biomech_sim_core.steps.verification.MeshConvergenceParams attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.provenance.Activity">Activity (class in biomech_sim_core.models.provenance)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.provenance.ActivityStatus">ActivityStatus (class in biomech_sim_core.models.provenance)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.grood_suntay.add_joint">add_joint() (in module biomech_sim_core.grood_suntay)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.base.CatalogWriter.add_primary_artifact">add_primary_artifact() (biomech_sim_core.catalog.base.CatalogWriter method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.postgres.PostgresCatalog.add_release">add_release() (biomech_sim_core.catalog.postgres.PostgresCatalog method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.base.Catalog.add_release_signature">add_release_signature() (biomech_sim_core.catalog.base.Catalog method)</a>
+
+        <ul>
+          <li><a href="api.html#biomech_sim_core.catalog.postgres.PostgresCatalog.add_release_signature">(biomech_sim_core.catalog.postgres.PostgresCatalog method)</a>
+</li>
+        </ul></li>
+        <li><a href="api.html#biomech_sim_core.models.provenance.Agent">Agent (class in biomech_sim_core.models.provenance)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.provenance.AgentKind">AgentKind (class in biomech_sim_core.models.provenance)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.models.study.Study.agreements">agreements (biomech_sim_core.models.study.Study attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.study.Study.anatomical_regions">anatomical_regions (biomech_sim_core.models.study.Study attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.tables.delta.append_results">append_results() (in module biomech_sim_core.tables.delta)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.grood_suntay.JointPlan.approximations">approximations (biomech_sim_core.grood_suntay.JointPlan attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.knee.meniscus.arc_fraction">arc_fraction() (in module biomech_sim_core.knee.meniscus)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.artifact.Artifact">Artifact (class in biomech_sim_core.models.artifact)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.workflow.ArtifactHandle">ArtifactHandle (class in biomech_sim_core.workflow)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.browse.Node.as_item">as_item() (biomech_sim_core.catalog.browse.Node method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.artifact.Artifact.as_row">as_row() (biomech_sim_core.models.artifact.Artifact method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.FieldMetric.assess">assess (biomech_sim_core.steps.verification.FieldMetric attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.study.Subject.attributes">attributes (biomech_sim_core.models.study.Subject attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.grood_suntay.JointFrame.axes">axes (biomech_sim_core.grood_suntay.JointFrame property)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.knee.meniscus.AXIS_NODES">AXIS_NODES (in module biomech_sim_core.knee.meniscus)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="B" class="genindex-section">
+  <h2>B</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.steps.verification.MeshConvergenceParams.baseline_time">baseline_time (biomech_sim_core.steps.verification.MeshConvergenceParams attribute)</a>
+</li>
+        <li>
+    biomech_sim_core.capture.environment
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.capture.environment">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.capture.tracker
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.capture.tracker">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.catalog.base
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.catalog.base">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.catalog.browse
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.catalog.browse">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.catalog.memory
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.catalog.memory">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.catalog.postgres
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.catalog.postgres">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.catalog.signing
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.catalog.signing">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.catalog.spool
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.catalog.spool">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.catalog.standing
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.catalog.standing">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.config
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.config">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.fetch
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.fetch">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.fields
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.fields">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.gc
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.gc">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.grood_suntay
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.grood_suntay">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.io.febio_result
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.io.febio_result">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.io.imaging
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.io.imaging">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.io.labelmask
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.io.labelmask">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.io.mesh
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.io.mesh">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.io.simvitro
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.io.simvitro">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.knee.meniscus
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.knee.meniscus">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.maintenance
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.maintenance">module</a>
+</li>
+        </ul></li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li>
+    biomech_sim_core.models.artifact
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.models.artifact">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.models.common
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.models.common">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.models.credibility
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.models.credibility">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.models.provenance
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.models.provenance">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.models.study
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.models.study">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.remote
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.remote">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.runs
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.runs">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.steps.febio
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.steps.febio">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.steps.geometry
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.steps.geometry">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.steps.ingest
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.steps.ingest">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.steps.qoi
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.steps.qoi">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.steps.verification
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.steps.verification">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.storage.base
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.storage.base">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.storage.local
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.storage.local">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.tables.delta
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.tables.delta">module</a>
+</li>
+        </ul></li>
+        <li>
+    biomech_sim_core.workflow
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.workflow">module</a>
+</li>
+        </ul></li>
+        <li><a href="api.html#biomech_sim_core.models.common.BioSimModel">BioSimModel (class in biomech_sim_core.models.common)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.artifact.Blob">Blob (class in biomech_sim_core.models.artifact)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.storage.base.BlobStore">BlobStore (class in biomech_sim_core.storage.base)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.febio_result.FebioScene.block_nodes">block_nodes (biomech_sim_core.io.febio_result.FebioScene attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.febio_result.FebioScene.blocks">blocks() (biomech_sim_core.io.febio_result.FebioScene method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.body_path">body_path() (in module biomech_sim_core.steps.verification)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.geometry.brep">brep() (in module biomech_sim_core.steps.geometry)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.browse.Browser">Browser (class in biomech_sim_core.catalog.browse)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.febio.build_model">build_model() (in module biomech_sim_core.steps.febio)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="C" class="genindex-section">
+  <h2>C</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.models.artifact.CadMeta">CadMeta (class in biomech_sim_core.models.artifact)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.common.canonical_json">canonical_json() (in module biomech_sim_core.models.common)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.capture.environment.capture_environment">capture_environment() (in module biomech_sim_core.capture.environment)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.base.Catalog">Catalog (class in biomech_sim_core.catalog.base)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.base.CatalogWriter">CatalogWriter (class in biomech_sim_core.catalog.base)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.artifact.MeshMeta.cells_by_dimension">cells_by_dimension (biomech_sim_core.models.artifact.MeshMeta attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.standing.check_citable">check_citable() (in module biomech_sim_core.catalog.standing)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.runs.check_not_aborted">check_not_aborted() (in module biomech_sim_core.runs)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.knee.meniscus.circumferential_axis">circumferential_axis() (in module biomech_sim_core.knee.meniscus)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.provenance.Activity.code_ref">code_ref (biomech_sim_core.models.provenance.Activity attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.qoi.collect">collect() (in module biomech_sim_core.steps.qoi)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.febio_result.FebioScene.color_by">color_by() (biomech_sim_core.io.febio_result.FebioScene method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.artifact.ExperimentMeta.columns">columns (biomech_sim_core.models.artifact.ExperimentMeta attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.labelmask.compose">compose() (in module biomech_sim_core.io.labelmask)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.models.artifact.ExperimentMeta.condition">condition (biomech_sim_core.models.artifact.ExperimentMeta attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.browse.Condition">Condition (class in biomech_sim_core.catalog.browse)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.artifact.SurfaceMeta.contains_facial_surface">contains_facial_surface (biomech_sim_core.models.artifact.SurfaceMeta attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.credibility.ContextOfUse">ContextOfUse (class in biomech_sim_core.models.credibility)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.febio.convert">convert() (in module biomech_sim_core.steps.febio)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.common.CoordinateFrame">CoordinateFrame (class in biomech_sim_core.models.common)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.grood_suntay.JointFrame.coordinates">coordinates() (biomech_sim_core.grood_suntay.JointFrame method)</a>
+
+        <ul>
+          <li><a href="api.html#biomech_sim_core.grood_suntay.Poses.coordinates">(biomech_sim_core.grood_suntay.Poses method)</a>
+</li>
+        </ul></li>
+        <li><a href="api.html#biomech_sim_core.io.mesh.counts_by_dimension">counts_by_dimension() (in module biomech_sim_core.io.mesh)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.postgres.PostgresCatalog.create_schema">create_schema() (biomech_sim_core.catalog.postgres.PostgresCatalog method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.credibility.CredibilityEvidence">CredibilityEvidence (class in biomech_sim_core.models.credibility)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.credibility.CredibilityFactor">CredibilityFactor (class in biomech_sim_core.models.credibility)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.MeshConvergenceParams.criterion">criterion (biomech_sim_core.steps.verification.MeshConvergenceParams attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.labelmask.crop_mask">crop_mask() (in module biomech_sim_core.io.labelmask)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="D" class="genindex-section">
+  <h2>D</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.workflow.deep_merge">deep_merge() (in module biomech_sim_core.workflow)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.DEFAULT_METRICS">DEFAULT_METRICS (in module biomech_sim_core.steps.verification)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.storage.base.BlobStore.delete">delete() (biomech_sim_core.storage.base.BlobStore method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.imaging.describe_segmentation">describe_segmentation() (in module biomech_sim_core.io.imaging)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.provenance.GitState.diff_digest">diff_digest (biomech_sim_core.models.provenance.GitState attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.fields.difference_array">difference_array() (in module biomech_sim_core.fields)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.MeshConvergenceParams.difference_maps">difference_maps (biomech_sim_core.steps.verification.MeshConvergenceParams attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.DifferenceMaps">DifferenceMaps (class in biomech_sim_core.steps.verification)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.models.provenance.ToolVersion.digest">digest (biomech_sim_core.models.provenance.ToolVersion attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.common.Digest">Digest (in module biomech_sim_core.models.common)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.remote.RemoteConfig.directory">directory (biomech_sim_core.remote.RemoteConfig attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.GammaCriterion.distance">distance (biomech_sim_core.steps.verification.GammaCriterion attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.febio_result.Domain">Domain (class in biomech_sim_core.io.febio_result)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.febio_result.FebioResult.domain_node_data">domain_node_data() (biomech_sim_core.io.febio_result.FebioResult method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.provenance.WorkflowRun.draft_reasons">draft_reasons (biomech_sim_core.models.provenance.WorkflowRun attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.workflow.draft_reasons_for">draft_reasons_for() (in module biomech_sim_core.workflow)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.standing.DraftCitationError">DraftCitationError</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="E" class="genindex-section">
+  <h2>E</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.fields.effective_values">effective_values() (in module biomech_sim_core.fields)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.febio_result.FebioResult.element_data">element_data() (biomech_sim_core.io.febio_result.FebioResult method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.fields.ELEMENT_NODAL">ELEMENT_NODAL (in module biomech_sim_core.fields)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.workflow.WorkflowContext.end_run">end_run() (biomech_sim_core.workflow.WorkflowContext method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.base.CatalogWriter.end_workflow_run">end_workflow_run() (biomech_sim_core.catalog.base.CatalogWriter method)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.models.provenance.WorkflowRun.ended">ended() (biomech_sim_core.models.provenance.WorkflowRun method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.gc.execute_gc">execute_gc() (in module biomech_sim_core.gc)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.workflow.expand_path">expand_path() (in module biomech_sim_core.workflow)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.artifact.ExperimentMeta">ExperimentMeta (class in biomech_sim_core.models.artifact)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.fetch.export_name">export_name() (in module biomech_sim_core.fetch)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.signing.export_signed_release">export_signed_release() (in module biomech_sim_core.catalog.signing)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="F" class="genindex-section">
+  <h2>F</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.knee.meniscus.FACES">FACES (in module biomech_sim_core.knee.meniscus)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.febio_result.FebioResult.facet_owner">facet_owner() (biomech_sim_core.io.febio_result.FebioResult method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.study.Study.facial_reidentification_reviewed">facial_reidentification_reviewed (biomech_sim_core.models.study.Study attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.febio_result.Domain.febio_connectivity">febio_connectivity (biomech_sim_core.io.febio_result.Domain property)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.febio_result.FebioResult">FebioResult (class in biomech_sim_core.io.febio_result)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.febio_result.FebioScene">FebioScene (class in biomech_sim_core.io.febio_result)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.fetch.fetch">fetch() (in module biomech_sim_core.fetch)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.field_differences">field_differences() (in module biomech_sim_core.steps.verification)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.field_extremes">field_extremes() (in module biomech_sim_core.steps.verification)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.browse.field_value">field_value() (in module biomech_sim_core.catalog.browse)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.steps.verification.FieldMetric">FieldMetric (class in biomech_sim_core.steps.verification)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.browse.Browser.fields">fields() (biomech_sim_core.catalog.browse.Browser method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.common.FileFormat">FileFormat (class in biomech_sim_core.models.common)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.browse.Browser.find">find() (biomech_sim_core.catalog.browse.Browser method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.grood_suntay.JointSettings.force_penalty">force_penalty (biomech_sim_core.grood_suntay.JointSettings attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.HornExclusion.fraction">fraction (biomech_sim_core.steps.verification.HornExclusion attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.artifact.ModelDefinitionMeta.frame">frame (biomech_sim_core.models.artifact.ModelDefinitionMeta attribute)</a>
+
+        <ul>
+          <li><a href="api.html#biomech_sim_core.models.artifact.SimulationResultMeta.frame">(biomech_sim_core.models.artifact.SimulationResultMeta attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.MeshConvergenceParams.free_bodies">free_bodies (biomech_sim_core.steps.verification.MeshConvergenceParams attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.standing.from_aborted_run">from_aborted_run() (in module biomech_sim_core.catalog.standing)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.grood_suntay.from_rotation_vector">from_rotation_vector() (in module biomech_sim_core.grood_suntay)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="G" class="genindex-section">
+  <h2>G</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.steps.verification.MeshConvergenceParams.gamma">gamma (biomech_sim_core.steps.verification.MeshConvergenceParams attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.gamma_index">gamma_index() (in module biomech_sim_core.steps.verification)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.GammaCriterion">GammaCriterion (class in biomech_sim_core.steps.verification)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.gc.GcPlan">GcPlan (class in biomech_sim_core.gc)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.models.artifact.Artifact.generated_by">generated_by (biomech_sim_core.models.artifact.Artifact attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.artifact.GenericMeta">GenericMeta (class in biomech_sim_core.models.artifact)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.storage.base.BlobStore.get_to">get_to() (biomech_sim_core.storage.base.BlobStore method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.provenance.GitState">GitState (class in biomech_sim_core.models.provenance)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="H" class="genindex-section">
+  <h2>H</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.runs.handle_files">handle_files() (in module biomech_sim_core.runs)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.runs.JournalState.handles">handles (biomech_sim_core.runs.JournalState attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.storage.base.hash_file">hash_file() (in module biomech_sim_core.storage.base)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.models.study.HEAD_NECK_REGIONS">HEAD_NECK_REGIONS (in module biomech_sim_core.models.study)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.browse.Hit">Hit (class in biomech_sim_core.catalog.browse)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.HornExclusion">HornExclusion (class in biomech_sim_core.steps.verification)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.remote.RemoteConfig.host">host (biomech_sim_core.remote.RemoteConfig attribute)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="I" class="genindex-section">
+  <h2>I</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.models.artifact.ImageGeometry">ImageGeometry (class in biomech_sim_core.models.artifact)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.artifact.ImageMeta">ImageMeta (class in biomech_sim_core.models.artifact)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.runs.JournalState.in_place">in_place (biomech_sim_core.runs.JournalState attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.spool.ingest_spool">ingest_spool() (in module biomech_sim_core.catalog.spool)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.maintenance.ingested_digests">ingested_digests() (in module biomech_sim_core.maintenance)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.steps.verification.FieldMetric.interpolation">interpolation (biomech_sim_core.steps.verification.FieldMetric attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.fields.is_derived">is_derived() (in module biomech_sim_core.fields)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.fields.is_nodal">is_nodal() (in module biomech_sim_core.fields)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.fields.is_spr">is_spr() (in module biomech_sim_core.fields)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.storage.base.BlobStore.iter_digests">iter_digests() (biomech_sim_core.storage.base.BlobStore method)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="J" class="genindex-section">
+  <h2>J</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.runs.join_run">join_run() (in module biomech_sim_core.runs)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.ingest.joint_mechanics">joint_mechanics() (in module biomech_sim_core.steps.ingest)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.grood_suntay.JointCoordinates">JointCoordinates (class in biomech_sim_core.grood_suntay)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.grood_suntay.JointFrame">JointFrame (class in biomech_sim_core.grood_suntay)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.grood_suntay.JointPlan">JointPlan (class in biomech_sim_core.grood_suntay)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.grood_suntay.JointSettings">JointSettings (class in biomech_sim_core.grood_suntay)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.runs.JOURNAL_ENV">JOURNAL_ENV (in module biomech_sim_core.runs)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.runs.journals">journals() (in module biomech_sim_core.runs)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.runs.JournalState">JournalState (class in biomech_sim_core.runs)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="K" class="genindex-section">
+  <h2>K</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.models.study.ReleaseSignature.key_fingerprint">key_fingerprint (biomech_sim_core.models.study.ReleaseSignature attribute)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.catalog.signing.key_fingerprint">key_fingerprint() (in module biomech_sim_core.catalog.signing)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.browse.Browser.kinds">kinds() (biomech_sim_core.catalog.browse.Browser method)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="L" class="genindex-section">
+  <h2>L</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.catalog.browse.Browser.label">label() (biomech_sim_core.catalog.browse.Browser method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.labelmask.lattice_offset">lattice_offset() (in module biomech_sim_core.io.labelmask)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.common.LengthUnit">LengthUnit (class in biomech_sim_core.models.common)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.MeshConvergenceParams.levels">levels (biomech_sim_core.steps.verification.MeshConvergenceParams attribute)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.catalog.base.Catalog.live_digests">live_digests() (biomech_sim_core.catalog.base.Catalog method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.FieldMetric.location">location (biomech_sim_core.steps.verification.FieldMetric attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.artifact.LogMeta">LogMeta (class in biomech_sim_core.models.artifact)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.geometry.LPS">LPS (in module biomech_sim_core.steps.geometry)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="M" class="genindex-section">
+  <h2>M</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.models.study.ReleaseSignature.manifest_digest">manifest_digest (biomech_sim_core.models.study.ReleaseSignature attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.remote.RemoteConfig.max_outage_minutes">max_outage_minutes (biomech_sim_core.remote.RemoteConfig attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.study.Study.max_phi_level">max_phi_level (biomech_sim_core.models.study.Study attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.FieldMetric.measure">measure (biomech_sim_core.steps.verification.FieldMetric attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.febio_result.measure">measure() (in module biomech_sim_core.io.febio_result)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.FieldMetric.measure_of">measure_of() (biomech_sim_core.steps.verification.FieldMetric method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.geometry.mesh">mesh() (in module biomech_sim_core.steps.geometry)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.mesh_convergence">mesh_convergence() (in module biomech_sim_core.steps.verification)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.MeshConvergenceParams">MeshConvergenceParams (class in biomech_sim_core.steps.verification)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.artifact.MeshMeta">MeshMeta (class in biomech_sim_core.models.artifact)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.geometry.MeshQualityError">MeshQualityError</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.geometry.MIN_SCALED_JACOBIAN">MIN_SCALED_JACOBIAN (in module biomech_sim_core.steps.geometry)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.spool.TombstoneRecord.model_config">model_config (biomech_sim_core.catalog.spool.TombstoneRecord attribute)</a>
+
+        <ul>
+          <li><a href="api.html#biomech_sim_core.config.Settings.model_config">(biomech_sim_core.config.Settings attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.gc.GcPlan.model_config">(biomech_sim_core.gc.GcPlan attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.grood_suntay.JointSettings.model_config">(biomech_sim_core.grood_suntay.JointSettings attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.grood_suntay.Phase.model_config">(biomech_sim_core.grood_suntay.Phase attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.artifact.Artifact.model_config">(biomech_sim_core.models.artifact.Artifact attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.artifact.Blob.model_config">(biomech_sim_core.models.artifact.Blob attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.artifact.CadMeta.model_config">(biomech_sim_core.models.artifact.CadMeta attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.artifact.ExperimentMeta.model_config">(biomech_sim_core.models.artifact.ExperimentMeta attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.artifact.GenericMeta.model_config">(biomech_sim_core.models.artifact.GenericMeta attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.artifact.ImageGeometry.model_config">(biomech_sim_core.models.artifact.ImageGeometry attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.artifact.ImageMeta.model_config">(biomech_sim_core.models.artifact.ImageMeta attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.artifact.LogMeta.model_config">(biomech_sim_core.models.artifact.LogMeta attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.artifact.MeshMeta.model_config">(biomech_sim_core.models.artifact.MeshMeta attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.artifact.ModelDefinitionMeta.model_config">(biomech_sim_core.models.artifact.ModelDefinitionMeta attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.artifact.SegmentationMeta.model_config">(biomech_sim_core.models.artifact.SegmentationMeta attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.artifact.SimulationResultMeta.model_config">(biomech_sim_core.models.artifact.SimulationResultMeta attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.artifact.SolverRef.model_config">(biomech_sim_core.models.artifact.SolverRef attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.artifact.SurfaceMeta.model_config">(biomech_sim_core.models.artifact.SurfaceMeta attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.artifact.TableMeta.model_config">(biomech_sim_core.models.artifact.TableMeta attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.common.BioSimModel.model_config">(biomech_sim_core.models.common.BioSimModel attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.common.CoordinateFrame.model_config">(biomech_sim_core.models.common.CoordinateFrame attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.common.UnitSystem.model_config">(biomech_sim_core.models.common.UnitSystem attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.credibility.ContextOfUse.model_config">(biomech_sim_core.models.credibility.ContextOfUse attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.credibility.CredibilityEvidence.model_config">(biomech_sim_core.models.credibility.CredibilityEvidence attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.credibility.ModelRisk.model_config">(biomech_sim_core.models.credibility.ModelRisk attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.provenance.Activity.model_config">(biomech_sim_core.models.provenance.Activity attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.provenance.Agent.model_config">(biomech_sim_core.models.provenance.Agent attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.provenance.GitState.model_config">(biomech_sim_core.models.provenance.GitState attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.provenance.SoftwareEnvironment.model_config">(biomech_sim_core.models.provenance.SoftwareEnvironment attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.provenance.ToolVersion.model_config">(biomech_sim_core.models.provenance.ToolVersion attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.provenance.Usage.model_config">(biomech_sim_core.models.provenance.Usage attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.provenance.WorkflowRun.model_config">(biomech_sim_core.models.provenance.WorkflowRun attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.study.Release.model_config">(biomech_sim_core.models.study.Release attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.study.ReleaseSignature.model_config">(biomech_sim_core.models.study.ReleaseSignature attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.study.Study.model_config">(biomech_sim_core.models.study.Study attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.models.study.Subject.model_config">(biomech_sim_core.models.study.Subject attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.remote.RemoteConfig.model_config">(biomech_sim_core.remote.RemoteConfig attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.remote.RemoteMachine.model_config">(biomech_sim_core.remote.RemoteMachine attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.remote.RemoteResult.model_config">(biomech_sim_core.remote.RemoteResult attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.runs.JournalState.model_config">(biomech_sim_core.runs.JournalState attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.steps.verification.FieldMetric.model_config">(biomech_sim_core.steps.verification.FieldMetric attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.steps.verification.GammaCriterion.model_config">(biomech_sim_core.steps.verification.GammaCriterion attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.steps.verification.HornExclusion.model_config">(biomech_sim_core.steps.verification.HornExclusion attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.steps.verification.MeshConvergenceParams.model_config">(biomech_sim_core.steps.verification.MeshConvergenceParams attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.workflow.ArtifactHandle.model_config">(biomech_sim_core.workflow.ArtifactHandle attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.workflow.ProvenanceConfig.model_config">(biomech_sim_core.workflow.ProvenanceConfig attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.workflow.StorageConfig.model_config">(biomech_sim_core.workflow.StorageConfig attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.workflow.StudyConfig.model_config">(biomech_sim_core.workflow.StudyConfig attribute)</a>
+</li>
+        </ul></li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.steps.febio.ModelBuilder">ModelBuilder (in module biomech_sim_core.steps.febio)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.artifact.ModelDefinitionMeta">ModelDefinitionMeta (class in biomech_sim_core.models.artifact)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.credibility.ModelRisk">ModelRisk (class in biomech_sim_core.models.credibility)</a>
+</li>
+        <li>
+    module
+
+        <ul>
+          <li><a href="api.html#module-biomech_sim_core.capture.environment">biomech_sim_core.capture.environment</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.capture.tracker">biomech_sim_core.capture.tracker</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.catalog.base">biomech_sim_core.catalog.base</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.catalog.browse">biomech_sim_core.catalog.browse</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.catalog.memory">biomech_sim_core.catalog.memory</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.catalog.postgres">biomech_sim_core.catalog.postgres</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.catalog.signing">biomech_sim_core.catalog.signing</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.catalog.spool">biomech_sim_core.catalog.spool</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.catalog.standing">biomech_sim_core.catalog.standing</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.config">biomech_sim_core.config</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.fetch">biomech_sim_core.fetch</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.fields">biomech_sim_core.fields</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.gc">biomech_sim_core.gc</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.grood_suntay">biomech_sim_core.grood_suntay</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.io.febio_result">biomech_sim_core.io.febio_result</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.io.imaging">biomech_sim_core.io.imaging</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.io.labelmask">biomech_sim_core.io.labelmask</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.io.mesh">biomech_sim_core.io.mesh</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.io.simvitro">biomech_sim_core.io.simvitro</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.knee.meniscus">biomech_sim_core.knee.meniscus</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.maintenance">biomech_sim_core.maintenance</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.models.artifact">biomech_sim_core.models.artifact</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.models.common">biomech_sim_core.models.common</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.models.credibility">biomech_sim_core.models.credibility</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.models.provenance">biomech_sim_core.models.provenance</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.models.study">biomech_sim_core.models.study</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.remote">biomech_sim_core.remote</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.runs">biomech_sim_core.runs</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.steps.febio">biomech_sim_core.steps.febio</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.steps.geometry">biomech_sim_core.steps.geometry</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.steps.ingest">biomech_sim_core.steps.ingest</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.steps.qoi">biomech_sim_core.steps.qoi</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.steps.verification">biomech_sim_core.steps.verification</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.storage.base">biomech_sim_core.storage.base</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.storage.local">biomech_sim_core.storage.local</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.tables.delta">biomech_sim_core.tables.delta</a>
+</li>
+          <li><a href="api.html#module-biomech_sim_core.workflow">biomech_sim_core.workflow</a>
+</li>
+        </ul></li>
+        <li><a href="api.html#biomech_sim_core.grood_suntay.Phase.moment">moment (biomech_sim_core.grood_suntay.Phase attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.motion_rows">motion_rows() (in module biomech_sim_core.steps.verification)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="N" class="genindex-section">
+  <h2>N</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.models.artifact.MeshMeta.n_cells">n_cells (biomech_sim_core.models.artifact.MeshMeta attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.FieldMetric.name">name (biomech_sim_core.steps.verification.FieldMetric property)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.signing.NAMESPACE">NAMESPACE (in module biomech_sim_core.catalog.signing)</a>
+
+        <ul>
+          <li><a href="api.html#biomech_sim_core.workflow.NAMESPACE">(in module biomech_sim_core.workflow)</a>
+</li>
+        </ul></li>
+        <li><a href="api.html#biomech_sim_core.knee.meniscus.near_horns">near_horns() (in module biomech_sim_core.knee.meniscus)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.browse.Browser.needed_activities">needed_activities() (biomech_sim_core.catalog.browse.Browser method)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.catalog.browse.Node">Node (class in biomech_sim_core.catalog.browse)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.febio_result.FebioResult.node_data">node_data() (biomech_sim_core.io.febio_result.FebioResult method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.artifact.MeshMeta.node_sets">node_sets (biomech_sim_core.models.artifact.MeshMeta attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.febio_result.Domain.nodes">nodes (biomech_sim_core.io.febio_result.Domain property)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.FieldMetric.nonzero_only">nonzero_only (biomech_sim_core.steps.verification.FieldMetric attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.labelmask.NotABinaryMask">NotABinaryMask</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="O" class="genindex-section">
+  <h2>O</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.storage.base.BlobStore.open">open() (biomech_sim_core.storage.base.BlobStore method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.runs.OrphanedJobsError">OrphanedJobsError</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.models.provenance.WorkflowRun.outcome">outcome (biomech_sim_core.models.provenance.WorkflowRun attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.browse.Browser.outcome">outcome() (biomech_sim_core.catalog.browse.Browser method)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="P" class="genindex-section">
+  <h2>P</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.models.provenance.Activity.parameters_digest">parameters_digest (biomech_sim_core.models.provenance.Activity property)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.simvitro.parse_cfg">parse_cfg() (in module biomech_sim_core.io.simvitro)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.simvitro.parse_value">parse_value() (in module biomech_sim_core.io.simvitro)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.GammaCriterion.pass_rate">pass_rate (biomech_sim_core.steps.verification.GammaCriterion attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.FieldMetric.percentile">percentile (biomech_sim_core.steps.verification.FieldMetric attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.grood_suntay.Phase">Phase (class in biomech_sim_core.grood_suntay)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.remote.RemoteConfig.phi_levels">phi_levels (biomech_sim_core.remote.RemoteConfig attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.common.PhiLevel">PhiLevel (class in biomech_sim_core.models.common)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.base.Catalog.pinned_artifact_ids">pinned_artifact_ids() (biomech_sim_core.catalog.base.Catalog method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.artifact.MeshMeta.points_by_dimension">points_by_dimension (biomech_sim_core.models.artifact.MeshMeta attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.grood_suntay.POSE_DATA">POSE_DATA (in module biomech_sim_core.grood_suntay)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.grood_suntay.Poses">Poses (class in biomech_sim_core.grood_suntay)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.postgres.PostgresCatalog">PostgresCatalog (class in biomech_sim_core.catalog.postgres)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.artifact.POTENTIALLY_IDENTIFYING_KINDS">POTENTIALLY_IDENTIFYING_KINDS (in module biomech_sim_core.models.artifact)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.workflow.WorkflowContext.prepare">prepare() (biomech_sim_core.workflow.WorkflowContext method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.fields.principal_values">principal_values() (in module biomech_sim_core.fields)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.capture.environment.probe_tool">probe_tool() (in module biomech_sim_core.capture.environment)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.MeshConvergenceParams.production_level">production_level (biomech_sim_core.steps.verification.MeshConvergenceParams attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.workflow.ProvenanceConfig">ProvenanceConfig (class in biomech_sim_core.workflow)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.provenance.WorkflowRun.purpose">purpose (biomech_sim_core.models.provenance.WorkflowRun attribute)</a>
+
+        <ul>
+          <li><a href="api.html#biomech_sim_core.workflow.ProvenanceConfig.purpose">(biomech_sim_core.workflow.ProvenanceConfig attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="api.html#biomech_sim_core.storage.base.BlobStore.put_file">put_file() (biomech_sim_core.storage.base.BlobStore method)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="Q" class="genindex-section">
+  <h2>Q</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.models.artifact.MeshMeta.quality">quality (biomech_sim_core.models.artifact.MeshMeta attribute)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.remote.quote">quote() (in module biomech_sim_core.remote)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="R" class="genindex-section">
+  <h2>R</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.io.febio_result.FebioResult.raw">raw() (biomech_sim_core.io.febio_result.FebioResult method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.grood_suntay.read_poses">read_poses() (in module biomech_sim_core.grood_suntay)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.simvitro.read_project">read_project() (in module biomech_sim_core.io.simvitro)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.simvitro.read_trial">read_trial() (in module biomech_sim_core.io.simvitro)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.remote.readable">readable() (in module biomech_sim_core.remote)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.base.CatalogWriter.record_activity">record_activity() (biomech_sim_core.catalog.base.CatalogWriter method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.runs.JournalState.recorded">recorded (biomech_sim_core.runs.JournalState attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.provenance.WorkflowRun.records_outcome">records_outcome (biomech_sim_core.models.provenance.WorkflowRun attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.FieldMetric.regions">regions (biomech_sim_core.steps.verification.FieldMetric attribute)</a>
+
+        <ul>
+          <li><a href="api.html#biomech_sim_core.steps.verification.HornExclusion.regions">(biomech_sim_core.steps.verification.HornExclusion attribute)</a>
+</li>
+          <li><a href="api.html#biomech_sim_core.steps.verification.MeshConvergenceParams.regions">(biomech_sim_core.steps.verification.MeshConvergenceParams attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="api.html#biomech_sim_core.workflow.WorkflowContext.register_run">register_run() (biomech_sim_core.workflow.WorkflowContext method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.FieldMetric.relative_threshold">relative_threshold (biomech_sim_core.steps.verification.FieldMetric attribute)</a>
+
+        <ul>
+          <li><a href="api.html#biomech_sim_core.steps.verification.MeshConvergenceParams.relative_threshold">(biomech_sim_core.steps.verification.MeshConvergenceParams attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.MeshConvergenceParams.relative_to">relative_to (biomech_sim_core.steps.verification.MeshConvergenceParams attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.study.Release">Release (class in biomech_sim_core.models.study)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.signing.release_manifest">release_manifest() (in module biomech_sim_core.catalog.signing)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.study.ReleaseSignature">ReleaseSignature (class in biomech_sim_core.models.study)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.workflow.WorkflowContext.remote_febio">remote_febio (biomech_sim_core.workflow.WorkflowContext attribute)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.remote.RemoteConfig">RemoteConfig (class in biomech_sim_core.remote)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.remote.RemoteConnectionError">RemoteConnectionError</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.remote.RemoteError">RemoteError</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.remote.RemoteMachine">RemoteMachine (class in biomech_sim_core.remote)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.remote.RemoteResult">RemoteResult (class in biomech_sim_core.remote)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.MeshConvergenceParams.replay">replay (biomech_sim_core.steps.verification.MeshConvergenceParams attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.labelmask.restores_exactly">restores_exactly() (in module biomech_sim_core.io.labelmask)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.workflow.ProvenanceConfig.resume_aborted">resume_aborted (biomech_sim_core.workflow.ProvenanceConfig attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.rigid_motion">rigid_motion() (in module biomech_sim_core.steps.verification)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.credibility.ModelRisk.risk_level">risk_level (biomech_sim_core.models.credibility.ModelRisk attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.provenance.WorkflowRun.ro_crate_uri">ro_crate_uri (biomech_sim_core.models.provenance.WorkflowRun attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.grood_suntay.Phase.rotation">rotation (biomech_sim_core.grood_suntay.Phase attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.browse.Run">Run (class in biomech_sim_core.catalog.browse)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.febio.run">run() (in module biomech_sim_core.steps.febio)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.remote.run_job">run_job() (in module biomech_sim_core.remote)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.provenance.run_standing">run_standing() (in module biomech_sim_core.models.provenance)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.browse.Browser.run_subject">run_subject() (biomech_sim_core.catalog.browse.Browser method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.provenance.RunOutcome">RunOutcome (in module biomech_sim_core.models.provenance)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.browse.Browser.runs">runs() (biomech_sim_core.catalog.browse.Browser method)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="S" class="genindex-section">
+  <h2>S</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.catalog.browse.Browser.search">search() (biomech_sim_core.catalog.browse.Browser method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.ingest.segmentation">segmentation() (in module biomech_sim_core.steps.ingest)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.ingest.segmentation_from_masks">segmentation_from_masks() (in module biomech_sim_core.steps.ingest)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.ingest.segmentation_inputs">segmentation_inputs() (in module biomech_sim_core.steps.ingest)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.artifact.SegmentationMeta">SegmentationMeta (class in biomech_sim_core.models.artifact)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.artifact.ImageMeta.series_uid_hash">series_uid_hash (biomech_sim_core.models.artifact.ImageMeta attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.config.Settings">Settings (class in biomech_sim_core.config)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.workflow.WorkflowContext.settle">settle() (biomech_sim_core.workflow.WorkflowContext method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.signing.sign_release">sign_release() (in module biomech_sim_core.catalog.signing)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.study.ReleaseSignature.signature">signature (biomech_sim_core.models.study.ReleaseSignature attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.signing.SignatureError">SignatureError</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.study.ReleaseSignature.signer">signer (biomech_sim_core.models.study.ReleaseSignature attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.artifact.SimulationResultMeta">SimulationResultMeta (class in biomech_sim_core.models.artifact)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.artifact.MeshMeta.size_factors">size_factors (biomech_sim_core.models.artifact.MeshMeta attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.common.Slug">Slug (in module biomech_sim_core.models.common)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.MeshConvergenceParams.snap">snap (biomech_sim_core.steps.verification.MeshConvergenceParams attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.postgres.PostgresCatalog.snapshot">snapshot() (biomech_sim_core.catalog.postgres.PostgresCatalog method)</a>
+
+        <ul>
+          <li><a href="api.html#biomech_sim_core.tables.delta.snapshot">(in module biomech_sim_core.tables.delta)</a>
+</li>
+        </ul></li>
+        <li><a href="api.html#biomech_sim_core.models.provenance.SoftwareEnvironment">SoftwareEnvironment (class in biomech_sim_core.models.provenance)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.artifact.SolverRef">SolverRef (class in biomech_sim_core.models.artifact)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.spool.SpoolCatalog">SpoolCatalog (class in biomech_sim_core.catalog.spool)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.grood_suntay.Phase.spring">spring (biomech_sim_core.grood_suntay.Phase attribute)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.grood_suntay.JointSettings.spring_arm">spring_arm (biomech_sim_core.grood_suntay.JointSettings attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.remote.Ssh">Ssh (class in biomech_sim_core.remote)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.workflow.stable_uuid">stable_uuid() (in module biomech_sim_core.workflow)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.browse.stage_graph">stage_graph() (in module biomech_sim_core.catalog.browse)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.browse.StageEdge">StageEdge (class in biomech_sim_core.catalog.browse)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.browse.StageGraph">StageGraph (class in biomech_sim_core.catalog.browse)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.browse.StageNode">StageNode (class in biomech_sim_core.catalog.browse)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.febio_result.FebioResult.state_at">state_at() (biomech_sim_core.io.febio_result.FebioResult method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.FieldMetric.statistic">statistic (biomech_sim_core.steps.verification.FieldMetric attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.workflow.StorageConfig">StorageConfig (class in biomech_sim_core.workflow)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.artifact.MeshMeta.structures">structures (biomech_sim_core.models.artifact.MeshMeta attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.study.Study">Study (class in biomech_sim_core.models.study)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.workflow.StudyConfig">StudyConfig (class in biomech_sim_core.workflow)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.study.Subject">Subject (class in biomech_sim_core.models.study)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.provenance.Activity.subject_id">subject_id (biomech_sim_core.models.provenance.Activity attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.ingest.subject_segmentation">subject_segmentation() (in module biomech_sim_core.steps.ingest)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.artifact.Artifact.suffix">suffix (biomech_sim_core.models.artifact.Artifact attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.FieldMetric.sum_copies">sum_copies (biomech_sim_core.steps.verification.FieldMetric attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.artifact.ModelDefinitionMeta.summary">summary (biomech_sim_core.models.artifact.ModelDefinitionMeta attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.maintenance.superseded_artifacts">superseded_artifacts() (in module biomech_sim_core.maintenance)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.febio_result.Surface">Surface (class in biomech_sim_core.io.febio_result)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.febio_result.FebioResult.surface_data">surface_data() (biomech_sim_core.io.febio_result.FebioResult method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.artifact.SurfaceMeta">SurfaceMeta (class in biomech_sim_core.models.artifact)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="T" class="genindex-section">
+  <h2>T</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.models.artifact.TableMeta">TableMeta (class in biomech_sim_core.models.artifact)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.FieldMetric.tail_percentile">tail_percentile (biomech_sim_core.steps.verification.FieldMetric property)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.fields.TENSOR_COMPONENTS">TENSOR_COMPONENTS (in module biomech_sim_core.fields)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.fields.tensor_kind">tensor_kind() (in module biomech_sim_core.fields)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.fields.tensor_matrices">tensor_matrices() (in module biomech_sim_core.fields)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.febio_result.TENSOR_MEASURES">TENSOR_MEASURES (in module biomech_sim_core.io.febio_result)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.FieldMetric.threshold">threshold (biomech_sim_core.steps.verification.FieldMetric attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.MeshConvergenceParams.thresholds">thresholds (biomech_sim_core.steps.verification.MeshConvergenceParams attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.MeshConvergenceParams.times">times (biomech_sim_core.steps.verification.MeshConvergenceParams attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.febio_result.Domain.to_nodes">to_nodes() (biomech_sim_core.io.febio_result.Domain method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.FieldMetric.tolerance">tolerance (biomech_sim_core.steps.verification.FieldMetric attribute)</a>
+
+        <ul>
+          <li><a href="api.html#biomech_sim_core.steps.verification.MeshConvergenceParams.tolerance">(biomech_sim_core.steps.verification.MeshConvergenceParams attribute)</a>
+</li>
+        </ul></li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.catalog.base.CatalogWriter.tombstone">tombstone() (biomech_sim_core.catalog.base.CatalogWriter method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.spool.TombstoneRecord">TombstoneRecord (class in biomech_sim_core.catalog.spool)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.provenance.ToolVersion">ToolVersion (class in biomech_sim_core.models.provenance)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.runs.JournalState.touched">touched (biomech_sim_core.runs.JournalState attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.fields.TRACTION_PRESSURE">TRACTION_PRESSURE (in module biomech_sim_core.fields)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.febio_result.FebioResult.traction_pressure">traction_pressure() (biomech_sim_core.io.febio_result.FebioResult method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.browse.Browser.tree">tree() (biomech_sim_core.catalog.browse.Browser method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.simvitro.trial_condition">trial_condition() (in module biomech_sim_core.io.simvitro)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.browse.trigram_score">trigram_score() (in module biomech_sim_core.catalog.browse)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.browse.trigrams">trigrams() (in module biomech_sim_core.catalog.browse)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="U" class="genindex-section">
+  <h2>U</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.steps.verification.FieldMetric.unit">unit (biomech_sim_core.steps.verification.FieldMetric attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.common.UnitSystem">UnitSystem (class in biomech_sim_core.models.common)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.workflow.UnpinnedCodeError">UnpinnedCodeError</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.provenance.Usage">Usage (class in biomech_sim_core.models.provenance)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.provenance.Agent.username">username (biomech_sim_core.models.provenance.Agent attribute)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="V" class="genindex-section">
+  <h2>V</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.steps.verification.GammaCriterion.value">value (biomech_sim_core.steps.verification.GammaCriterion attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.steps.verification.FieldMetric.variable">variable (biomech_sim_core.steps.verification.FieldMetric attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.febio_result.Variable">Variable (class in biomech_sim_core.io.febio_result)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.io.febio_result.FebioResult.variables">variables() (biomech_sim_core.io.febio_result.FebioResult method)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.signing.verify_manifest">verify_manifest() (in module biomech_sim_core.catalog.signing)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.catalog.signing.verify_release">verify_release() (in module biomech_sim_core.catalog.signing)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.mesh.vtk_counts_by_dimension">vtk_counts_by_dimension() (in module biomech_sim_core.io.mesh)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="W" class="genindex-section">
+  <h2>W</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.workflow.ArtifactHandle.workflow_run_id">workflow_run_id (biomech_sim_core.workflow.ArtifactHandle attribute)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.workflow.workflow_run_id">workflow_run_id() (in module biomech_sim_core.workflow)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#biomech_sim_core.workflow.WorkflowContext">WorkflowContext (class in biomech_sim_core.workflow)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.models.provenance.WorkflowRun">WorkflowRun (class in biomech_sim_core.models.provenance)</a>
+</li>
+        <li><a href="api.html#biomech_sim_core.io.labelmask.write_mask">write_mask() (in module biomech_sim_core.io.labelmask)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          
+          
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, Scott Sibole
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer no-toc">
+      
+      
+      
+    </aside>
+  </div>
+</div><script src="_static/documentation_options.js?v=938c9ccc"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/scripts/furo.js?v=46bd48cc"></script>
+    <script src="_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="_static/copybutton.js?v=cca77546"></script>
+    </body>
+</html>

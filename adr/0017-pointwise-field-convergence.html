@@ -1,0 +1,684 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="../">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="ADR-0018: Remote FEBio solves over SSH" href="0018-remote-solves-over-ssh.html"><link rel="prev" title="ADR-0016: Signed releases - SSH signatures over a release manifest" href="0016-signed-releases.html">
+
+    <!-- Generated with Sphinx 9.2.0 and Furo 2025.12.19 -->
+        <title>ADR-0017: Mesh convergence judged by pointwise RMS field change, not percentiles - biomech_sim_core</title>
+      <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="../_static/autodoc_pydantic.css" />
+    <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=8dab3a3b" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="../index.html"><div class="brand">biomech_sim_core</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="../index.html">
+  
+  <span class="sidebar-brand-text">biomech_sim_core</span>
+  
+</a><form class="sidebar-search-container" method="get" action="../search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Learn</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../concepts.html">The ideas in plain words</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../getting-started.html">Getting started</a></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../walkthrough/index.html">Walkthrough: a knee contact study</a><input aria-label="Toggle navigation of Walkthrough: a knee contact study" class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="../walkthrough/study-repo.html">1. The study repository</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../walkthrough/production.html">2. The production workflow</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../walkthrough/provenance.html">3. Provenance: what the run recorded</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../walkthrough/mesh-convergence.html">4. Is the mesh fine enough?</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../walkthrough/flexion.html">5. Flexion to 90°</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../walkthrough/joint-mechanics.html">6. The robotic test data</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../your-tools.html">Using your own tools</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../working-with-ai.html">Working on a study: by hand or with an AI assistant</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../site.html">Adapting to your site</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Understand</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="../architecture.html">Architecture</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../requirements.html">Requirements</a></li>
+<li class="toctree-l1 current has-children"><a class="reference internal" href="index.html">Decision records</a><input aria-label="Toggle navigation of Decision records" checked="" class="toctree-checkbox" id="toctree-checkbox-2" name="toctree-checkbox-2" role="switch" type="checkbox"/><label for="toctree-checkbox-2"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul class="current">
+<li class="toctree-l2"><a class="reference internal" href="0001-postgres-catalog.html">ADR-0001: PostgreSQL as the metadata &amp; lineage catalog</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0002-prov-model-and-tracker.html">ADR-0002: W3C PROV data model, captured by a Tracker API</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0003-content-addressed-blobs.html">ADR-0003: Content-addressed blob store; catalog-driven versioning (no DVC pointer files)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0004-delta-tables-lakefs-deferred.html">ADR-0004: Delta Lake (via polars) for results tables; lakeFS deferred</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0005-canonical-file-formats.html">ADR-0005: Canonical file formats</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0006-privacy-zones.html">ADR-0006: Privacy zones and PHI handling</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0007-vv40-credibility.html">ADR-0007: V&amp;V40 credibility evidence as first-class, linked records</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0008-storage-and-hpc.html">ADR-0008: Storage locations and HPC operation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0009-workflow-engine.html">ADR-0009: Snakemake orchestrating plain-Python steps</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0010-febio-results.html">ADR-0010: FEBio results - xplt archive, HDF5 analysis copy, VTKHDF for viewing</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0011-study-repos-from-template.html">ADR-0011: One git repo per study, generated from a copier template</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0012-sub-studies-as-sub-workflows.html">ADR-0012: Sub-studies (mesh convergence, calibration, validation) as sub-workflows of one study</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0013-result-viewer-in-memory-vtk.html">ADR-0013: Result viewer - trame over in-memory VTK built from the HDF5</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0014-dashboard-architecture.html">ADR-0014: Dashboard - one trame app, run locally or hosted, reading only what is shown</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0015-draft-and-record-runs.html">ADR-0015: Draft and record runs - record everything, cite only record runs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0016-signed-releases.html">ADR-0016: Signed releases - SSH signatures over a release manifest</a></li>
+<li class="toctree-l2 current current-page"><a class="current reference internal" href="#">ADR-0017: Mesh convergence judged by pointwise RMS field change, not percentiles</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0018-remote-solves-over-ssh.html">ADR-0018: Remote FEBio solves over SSH</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0019-how-runs-end.html">ADR-0019: How runs end - aborted runs leave no branches</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0020-grood-suntay-in-one-step.html">ADR-0020: Grood &amp; Suntay motion and loads in one analysis step</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0021-gamma-pass-rate-as-convergence-criterion.html">ADR-0021: Gamma pass rate as the mesh convergence criterion; free solves without replay</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0022-ingest-archived-sources-losslessly.html">ADR-0022: Ingest archived external data losslessly, then discard the local copy</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0023-traction-pressure-for-contact-qois.html">ADR-0023: Judge contact by the traction pressure recovered from the solid’s stress</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0024-mesh-quality-gate.html">ADR-0024: Mesh quality gate in the meshing step</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0025-postgres-catalog-implementation.html">ADR-0025: PostgresCatalog: idempotent SQL writes, graph rules on a snapshot</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../open-questions.html">Open questions</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Reference</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../api.html">API reference</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="view-this-page">
+  <a class="muted-link" href="../_sources/adr/0017-pointwise-field-convergence.md.txt" title="View this page">
+    <svg><use href="#svg-eye"></use></svg>
+    <span class="visually-hidden">View this page</span>
+  </a>
+</div>
+<div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section id="adr-0017-mesh-convergence-judged-by-pointwise-rms-field-change-not-percentiles">
+<h1>ADR-0017: Mesh convergence judged by pointwise RMS field change, not percentiles<a class="headerlink" href="#adr-0017-mesh-convergence-judged-by-pointwise-rms-field-change-not-percentiles" title="Link to this heading">¶</a></h1>
+<ul class="simple">
+<li><p><strong>Status:</strong> Proposed; criterion partly superseded by ADR-0021 (gamma pass rate, free solves)</p></li>
+<li><p><strong>Date:</strong> 2026-12-01</p></li>
+</ul>
+<section id="context">
+<h2>Context<a class="headerlink" href="#context" title="Link to this heading">¶</a></h2>
+<p>ADR-0012 judged mesh convergence by tail statistics of each level on its own: the
+99th / 95th percentile of a measure (principal or effective stress and strain, contact
+pressure) over a domain’s elements, compared from level to level. A tail statistic
+can stay the same while the field changes: a hot spot can move, spread or change shape
+between levels and keep the same percentile. Percentiles also count elements, not
+volume.</p>
+<p>The owner’s usual practice is to interpolate each coarser mesh’s field onto the finest
+mesh with <code class="docutils literal notranslate"><span class="pre">vtkProbeFilter</span></code> and compare the fields point by point (e.g. an RMS
+difference). That compares the same material points, so a change in where a field is
+high counts as a change.</p>
+</section>
+<section id="decision">
+<h2>Decision<a class="headerlink" href="#decision" title="Link to this heading">¶</a></h2>
+<ol class="arabic">
+<li><p><strong>New statistic <code class="docutils literal notranslate"><span class="pre">rms</span></code> for <code class="docutils literal notranslate"><span class="pre">FieldMetric</span></code></strong> (<code class="docutils literal notranslate"><span class="pre">steps.verification.field_differences</span></code>).
+For every level, the field (each item’s tensor or scalar, after the baseline is
+subtracted and copies of a surface are summed) is interpolated to the element (facet)
+centres of the finest level, in the undeformed configuration
+(<code class="docutils literal notranslate"><span class="pre">biomech_sim_core.io.transfer.probe</span></code>). Then the measure (principal, effective,
+value) is taken. The change from level a to level b is
+<code class="docutils literal notranslate"><span class="pre">RMS_w(m_a</span> <span class="pre">-</span> <span class="pre">m_b)</span> <span class="pre">/</span> <span class="pre">RMS_w(m_b)</span></code>, weighted by the finest items’ volume (area). This
+is the relative L2 norm of the difference over the region. It goes in
+<code class="docutils literal notranslate"><span class="pre">rel_change_to_finer</span></code> / <code class="docutils literal notranslate"><span class="pre">rel_diff_to_finest</span></code>, and the existing verdict logic and
+dashboard use it unchanged.</p></li>
+<li><p><strong>Interpolation <code class="docutils literal notranslate"><span class="pre">point</span></code> by default.</strong> The element values are averaged to the nodes
+within the domain (<code class="docutils literal notranslate"><span class="pre">vtkCellDataToPointData</span></code>) and interpolated with the shape
+functions. The finest level goes through the same smoothing, so every level is
+treated alike. Without that, the comparison against the finest level mixes smoothed
+and raw fields: h0_7 -&gt; h0_5 then showed 3-13% instead of 1.5-6.5%. <code class="docutils literal notranslate"><span class="pre">cell</span></code>
+(piecewise constant) is available as an option. It adds about one coarse element’s
+gradient of mapping error: 5-18% at h0_7 -&gt; h0_5.</p></li>
+<li><p><strong>Near-zero exclusion as before, applied to either level.</strong> An item is compared when
+its measure is at or above the threshold (<code class="docutils literal notranslate"><span class="pre">thresholds</span></code> / <code class="docutils literal notranslate"><span class="pre">threshold</span></code>) in <strong>either</strong>
+level. With <code class="docutils literal notranslate"><span class="pre">nonzero_only</span></code>, it is compared when it is in contact in either level.
+So unloaded tissue doesn’t dilute the RMS, but load that moves to new items still
+counts.
+<strong>Optional relative cut-off (<code class="docutils literal notranslate"><span class="pre">relative_threshold</span></code>, <code class="docutils literal notranslate"><span class="pre">relative_to</span></code>):</strong> additionally
+leave out items below a fraction of the finest level’s 99th percentile of |value|
+over the region. The percentile is used rather than the max because concentrations
+don’t converge and would move the cut-off; <code class="docutils literal notranslate"><span class="pre">relative_to:</span> <span class="pre">100</span></code> uses the max. There is
+one cut-off per region and time, applied to every level, and the table’s <code class="docutils literal notranslate"><span class="pre">cutoff</span></code>
+column records it. The library default is off. knee_contact and the template use
+0.1 x p99. Measured in knee_contact at h0_7 (2026-12-01):</p>
+<ul class="simple">
+<li><p>none / 0.05 / 0.1 / 0.2 x p99, and 0.1 x max, change every RMS QoI by &lt;= 0.6
+points. Contact pressure changes most: 4.2 -&gt; 3.7% at 0.1.</p></li>
+<li><p>The RMS normalized by the region’s own RMS is already dominated by the high values,
+unlike a per-item |change| / |value|, which low values blow up. Not used for that
+reason.</p></li>
+<li><p>Meniscal compression stays at 5.9-6.5% at every cut-off: its change is in the
+loaded tissue.</p></li>
+</ul>
+</li>
+<li><p><strong>Points outside a coarser mesh.</strong> Fine cell centres beyond a coarser mesh’s faceted
+boundary, or facet centres just off a coarser surface, are not found by
+<code class="docutils literal notranslate"><span class="pre">vtkProbeFilter</span></code>. These take the value at the closest point of the coarser mesh
+(<code class="docutils literal notranslate"><span class="pre">vtkStaticCellLocator</span></code>, using the cell’s shape functions there) when it is within
+<code class="docutils literal notranslate"><span class="pre">snap</span></code> x the coarser element size (default 0.5). Points further away are left out
+and reported as <code class="docutils literal notranslate"><span class="pre">n_unmapped</span></code>. In knee_contact, <code class="docutils literal notranslate"><span class="pre">vtkProbeFilter</span></code> found 98-99% of the
+volume centres directly and none were unmapped. The contact surfaces needed snaps
+of &lt;= 0.07 mm.</p></li>
+<li><p><strong>Defaults: rms assessed, tails reported.</strong> <code class="docutils literal notranslate"><span class="pre">DEFAULT_METRICS</span></code> assesses the RMS change
+of the 1st and 3rd principal Cauchy stress and Green-Lagrange strain. The peaks and
+99th / 95th percentiles stay in the table with <code class="docutils literal notranslate"><span class="pre">assess:</span> <span class="pre">false</span></code>. The <code class="docutils literal notranslate"><span class="pre">tolerance</span></code>
+(5%) is unchanged.</p></li>
+<li><p><strong>Difference maps on the finest mesh</strong> (added 2026-12-02; <code class="docutils literal notranslate"><span class="pre">difference_maps:</span> <span class="pre">true</span></code>).
+The step also writes <code class="docutils literal notranslate"><span class="pre">mesh_convergence_differences</span></code>, one multi-block VTKHDF file with
+a block per domain / surface (undeformed, with the finest level’s displacement).
+Cell arrays per QoI:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">value_*</span></code>: each level’s field as compared;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">diff_*</span></code>: finer minus coarser, signed, in the QoI’s unit;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">rel_diff_*</span></code>: <code class="docutils literal notranslate"><span class="pre">diff_*</span></code> over the finer level’s RMS. Its weighted RMS is exactly the
+QoI’s relative change, so it shows which cells drive a failure.</p></li>
+</ul>
+<p>Items left out of the comparison are NaN. ParaView opens the file; in the dashboard,
+the map button of an rms QoI opens it at that QoI (diverging colours, low values can
+be hidden to see inside). It is an artifact of the verification activity rather than
+a separate export, so the evidence behind a verdict has provenance. VTKHDF rather
+than VTU because one file then holds volumes and surfaces. ~42 MB for knee_contact.</p>
+</li>
+<li><p><strong>Nodal stress and strain for the rms metrics</strong> (added 2026-12-02). FEBio writes
+<code class="docutils literal notranslate"><span class="pre">stress</span></code> and <code class="docutils literal notranslate"><span class="pre">Lagrange</span> <span class="pre">strain</span></code> as one value per element. The assessed metrics now use
+<code class="docutils literal notranslate"><span class="pre">nodal</span> <span class="pre">stress</span></code> and <code class="docutils literal notranslate"><span class="pre">nodal</span> <span class="pre">strain</span></code> (Green-Lagrange), which FEBio extrapolates from the
+integration points to each element’s nodes with the shape functions. They are averaged
+at the nodes within a domain (<code class="docutils literal notranslate"><span class="pre">Domain.to_nodes</span></code>) and interpolated directly.</p>
+<ul>
+<li><p>Studies must plot both variables; result files grow about 3.6x (h0_5: 0.4 -&gt; 1.4 GB).</p></li>
+<li><p>The SPR variables also work but are not the default: they fit a patch of elements
+around each node, which is doubtful where tissue is thin, and on a tet4 test cube
+gave -3.1 to 1.3 MPa for a field of about -0.3 to -0.2 (FEBio 4.13). They are refused
+for tet4 domains. The nodal variables reduce to the element value there.</p></li>
+<li><p>At h1_4’s free surfaces, the 3rd principal stress from centroid averages differs from
+the nodal one by 30% (medial) and 22% (lateral meniscus), and 5-7% in cartilage.</p></li>
+<li><p><strong>It did not change knee_contact’s verdict</strong> (same four solutions, h0_7 -&gt; h0_5, worst
+QoI per region):</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>region</p></th>
+<th class="head"><p>centroid</p></th>
+<th class="head"><p>SPR</p></th>
+<th class="head"><p>nodal</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>medial meniscus</p></td>
+<td><p>6.2%</p></td>
+<td><p>6.6%</p></td>
+<td><p>7.9%</p></td>
+</tr>
+<tr class="row-odd"><td><p>lateral meniscus</p></td>
+<td><p>4.5%</p></td>
+<td><p>4.9%</p></td>
+<td><p>5.3%</p></td>
+</tr>
+<tr class="row-even"><td><p>femoral cartilage</p></td>
+<td><p>3.0%</p></td>
+<td><p>2.9%</p></td>
+<td><p>4.1%</p></td>
+</tr>
+<tr class="row-odd"><td><p>tibial cartilages</p></td>
+<td><p>2.0%</p></td>
+<td><p>1.9%</p></td>
+<td><p>2.5%</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>So the meniscal change is mostly not an artefact of the centroid output.</p>
+</li>
+</ul>
+</li>
+<li><p><strong>Replay the finest level’s rigid motion when a body is free to settle</strong> (<code class="docutils literal notranslate"><span class="pre">replay</span></code>,
+added 2026-12-02; default in the template and knee_contact). Where a body with free
+translations comes to rest depends on the mesh, so the levels would be compared in
+slightly different poses. Instead:</p>
+<ul class="simple">
+<li><p>the finest level settles freely and <code class="docutils literal notranslate"><span class="pre">rigid_motion</span></code> records its path;</p></li>
+<li><p>every coarser level is solved again (<code class="docutils literal notranslate"><span class="pre">&lt;level&gt;/replay</span></code>) with the path prescribed on the
+free axes (<code class="docutils literal notranslate"><span class="pre">params[&quot;prescribed_motion&quot;]</span></code> for the study’s <code class="docutils literal notranslate"><span class="pre">build_model</span></code>); loads on
+other axes are unchanged. The fields are compared between these solves;</p></li>
+<li><p>the free solves are compared on their own: <code class="docutils literal notranslate"><span class="pre">settled_translation</span></code>, with its change in
+mm. <code class="docutils literal notranslate"><span class="pre">replay_force</span></code> is the force that holds a level on the path. Both are reported,
+not assessed. A level that does not follow the path is an error.</p></li>
+</ul>
+<p>Use it whenever a rigid body has free translations; <code class="docutils literal notranslate"><span class="pre">replay:</span> <span class="pre">{}</span></code> when all are held.
+Free rotations are not supported (error). It costs one more solve per coarser level,
+not of the finest one. Holding the translations at 0 would also align the levels, but
+in a pose the joint does not settle in.</p>
+</li>
+<li><p><strong>Gamma index, reported next to the RMS change</strong> (<code class="docutils literal notranslate"><span class="pre">gamma</span></code>, added 2026-12-02): the volume
+fraction where the levels agree within 5% of the finest level’s p99 or a 0.05 mm
+shift, as in radiotherapy dose comparison. It uses the closed form with the local
+gradient (Bakai et al. 2003), valid for shifts well below the element size. The same
+fraction without any shift is reported too. Not assessed: slack can hide mesh error, so
+the distance comes from the measured change of the settled position, not the element size.</p></li>
+</ol>
+</section>
+<section id="consequences">
+<h2>Consequences<a class="headerlink" href="#consequences" title="Link to this heading">¶</a></h2>
+<ul>
+<li><p><strong>knee_contact (2026-12-01; same four solved levels, only the comparison re-run):</strong></p>
+<ul>
+<li><p>The RMS changes fall steadily with refinement (worst per level: 15.0%, 13.6%,
+6.5%), about halving per level from h1_0 on.</p></li>
+<li><p>At the production level h0_7, all cartilage and contact-pressure QoIs change
+&lt;= 4.2%. The menisci’s 3rd principal (compressive) stress does not pass: 6.5%
+medial, 6.1% lateral, and medial compressive strain is 5.9%. So the verdict for h0_7
+becomes <strong>not_converged</strong> at 5%, where the percentile criterion gave converged
+(worst 3.2%).</p></li>
+<li><p>These numbers are from before the menisci became softer (E 20 / fibres 120 MPa) and
+were remeshed (0.5 mm, kneemesh 0.2.5). With those, h0_7 changes 6.2% (medial meniscus,
+3rd principal stress), still <strong>not_converged</strong>; the lateral meniscus, cartilage and
+contact pressure pass.</p></li>
+<li><p>The difference maps (2026-12-02) put that change at the contact patches: 79% of the
+medial meniscus’s squared difference is within 1 mm of a contact-patch edge, in 29%
+of the compared volume (centroid variables).</p></li>
+<li><p>With the nodal variables (item 7) h0_7 is still <strong>not_converged</strong>: 7.9% (medial
+meniscus, 3rd principal strain).</p></li>
+<li><p><strong>The femur’s motion is not the cause either</strong> (items 8 and 9). Its settled translation
+is 2.14, 2.04, 1.98, 1.94 mm from h1_4 to h0_5 (0.044 mm from h0_7 to h0_5). Replaying
+h0_5’s path takes &lt;= 3.2 N sideways against the 1000 N load, and changes h0_7 -&gt; h0_5 to:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>region</p></th>
+<th class="head"><p>worst RMS change, free</p></th>
+<th class="head"><p>replayed</p></th>
+<th class="head"><p>lowest gamma pass, free</p></th>
+<th class="head"><p>replayed</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>medial meniscus</p></td>
+<td><p>7.9%</p></td>
+<td><p>7.8%</p></td>
+<td><p>95.8%</p></td>
+<td><p>96.3%</p></td>
+</tr>
+<tr class="row-odd"><td><p>lateral meniscus</p></td>
+<td><p>5.3%</p></td>
+<td><p>5.4%</p></td>
+<td><p>98.0%</p></td>
+<td><p>97.6%</p></td>
+</tr>
+<tr class="row-even"><td><p>femoral cartilage</p></td>
+<td><p>4.1%</p></td>
+<td><p>4.5%</p></td>
+<td><p>98.5%</p></td>
+<td><p>98.2%</p></td>
+</tr>
+<tr class="row-odd"><td><p>medial tibial cartilage</p></td>
+<td><p>2.5%</p></td>
+<td><p>3.5%</p></td>
+<td><p>99.4%</p></td>
+<td><p>98.9%</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>A 0.05 mm shift adds at most 1 point to the gamma pass rates, so what differs is
+magnitude, not position.</p>
+</li>
+<li><p>The difference is local: 3-4% of the medial meniscus’s compared volume has gamma &gt; 1 and
+holds 50-69% of the squared difference (3rd principal stress, strain). The levels’
+undeformed contact surfaces are 0.003-0.008 mm apart (RMS, where in contact). h0_7 is
+<strong>not_converged</strong> at 5%. Next step is the owner’s call.</p></li>
+</ul>
+</li>
+<li><p><strong>Meniscal stress gets its own tolerance, 7.5%</strong> (owner, 2026-12-03; <code class="docutils literal notranslate"><span class="pre">tolerance</span></code> on a
+metric overrides the study’s 5%). With kneemesh 0.2.6 (smoother contact surfaces), E 10
+(cartilage) / 5 MPa (meniscal ground substance) and <code class="docutils literal notranslate"><span class="pre">solver.max_refs:</span> <span class="pre">50</span></code>, the free solves
+at full load change from h0_7 to h0_5 by:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>region</p></th>
+<th class="head"><p>stress</p></th>
+<th class="head"><p>strain</p></th>
+<th class="head"><p>tolerance (stress / strain)</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>lateral meniscus</p></td>
+<td><p>5.9%</p></td>
+<td><p>4.7%</p></td>
+<td><p>7.5% / 5%</p></td>
+</tr>
+<tr class="row-odd"><td><p>medial meniscus</p></td>
+<td><p>5.7%</p></td>
+<td><p>3.8%</p></td>
+<td><p>7.5% / 5%</p></td>
+</tr>
+<tr class="row-even"><td><p>cartilage</p></td>
+<td><p>2.8%</p></td>
+<td><p>3.6%</p></td>
+<td><p>5% / 5%</p></td>
+</tr>
+<tr class="row-odd"><td><p>contact pressure</p></td>
+<td><p>2.1%</p></td>
+<td><p></p></td>
+<td><p>5%</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The meniscal stress changes are 7-12% from h1_0 to h0_7, so they about halve per level,
+where on 0.2.5 the medial meniscus had stalled. At least 97.6% of each region’s compared
+volume has gamma &lt;= 1. A finer production meniscus would meet 5% at a cost to every
+solve. Differences in meniscal stress below about 7.5% should not be read as more than
+mesh error. These are free solves, two of them made outside the pipeline; the replayed
+verdict is still to come.</p>
+</li>
+<li><p>Re-running only the <code class="docutils literal notranslate"><span class="pre">mesh_convergence</span></code> rule reuses every solved level; Snakemake
+re-runs it when its config changes. The comparison takes ~10 s for knee_contact’s four
+levels (up to 229k elements).</p></li>
+<li><p>New table columns for rms rows: <code class="docutils literal notranslate"><span class="pre">interpolation</span></code>, <code class="docutils literal notranslate"><span class="pre">n_unmapped</span></code>, <code class="docutils literal notranslate"><span class="pre">max_snap_distance</span></code>,
+<code class="docutils literal notranslate"><span class="pre">rms_diff_to_finer</span></code>, <code class="docutils literal notranslate"><span class="pre">rms_diff_to_finest</span></code>. For rms rows, <code class="docutils literal notranslate"><span class="pre">value</span></code> is each level’s RMS
+over its loaded items on the finest mesh, and <code class="docutils literal notranslate"><span class="pre">n_items</span></code> counts the finest mesh’s
+items.</p></li>
+<li><p>An rms metric needs every level’s mesh in its result (<code class="docutils literal notranslate"><span class="pre">meshes/0</span></code>, which pyfebio
+writes). Studies with only tail metrics are unaffected.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">FebioResult.raw</span></code> (formerly <code class="docutils literal notranslate"><span class="pre">_raw</span></code>) and <code class="docutils literal notranslate"><span class="pre">FebioResult.h5</span></code> are now public.</p></li>
+<li><p>New studies get the sub-workflow from the template (ADR-0012 decision 5), with these
+defaults.</p></li>
+<li><p>Not done yet:</p>
+<ul class="simple">
+<li><p>comparing on the finest mesh’s nodes instead of element centres;</p></li>
+<li><p>Richardson extrapolation / GCI on the RMS changes (ADR-0012).</p></li>
+</ul>
+</li>
+</ul>
+</section>
+<section id="alternatives-considered">
+<h2>Alternatives considered<a class="headerlink" href="#alternatives-considered" title="Link to this heading">¶</a></h2>
+<ul class="simple">
+<li><p><strong>Keep percentiles as the criterion:</strong> they miss hot spots that move. They are kept
+in the table as supporting information.</p></li>
+<li><p><strong>Compare on each pair’s finer mesh instead of always the finest:</strong> each pair would
+then be measured on a different set of points, so the changes would not be
+comparable from level to level. Using the finest mesh also matches the owner’s
+practice.</p></li>
+<li><p><strong>Piecewise-constant mapping (<code class="docutils literal notranslate"><span class="pre">cell</span></code>) as the default:</strong> its own mapping error is
+first order in the coarse element size and dominated the changes.</p></li>
+<li><p><strong>Max (L-infinity) difference:</strong> sits at the same contact edges and attachments as
+the peaks, which do not converge (ADR-0012).</p></li>
+</ul>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="0018-remote-solves-over-ssh.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">ADR-0018: Remote FEBio solves over SSH</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="0016-signed-releases.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">ADR-0016: Signed releases - SSH signatures over a release manifest</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, Scott Sibole
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">ADR-0017: Mesh convergence judged by pointwise RMS field change, not percentiles</a><ul>
+<li><a class="reference internal" href="#context">Context</a></li>
+<li><a class="reference internal" href="#decision">Decision</a></li>
+<li><a class="reference internal" href="#consequences">Consequences</a></li>
+<li><a class="reference internal" href="#alternatives-considered">Alternatives considered</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="../_static/documentation_options.js?v=938c9ccc"></script>
+    <script src="../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../_static/scripts/furo.js?v=46bd48cc"></script>
+    <script src="../_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="../_static/copybutton.js?v=cca77546"></script>
+    </body>
+</html>

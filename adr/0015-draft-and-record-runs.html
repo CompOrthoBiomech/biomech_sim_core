@@ -1,0 +1,490 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="../">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="ADR-0016: Signed releases - SSH signatures over a release manifest" href="0016-signed-releases.html"><link rel="prev" title="ADR-0014: Dashboard - one trame app, run locally or hosted, reading only what is shown" href="0014-dashboard-architecture.html">
+
+    <!-- Generated with Sphinx 9.2.0 and Furo 2025.12.19 -->
+        <title>ADR-0015: Draft and record runs - record everything, cite only record runs - biomech_sim_core</title>
+      <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="../_static/autodoc_pydantic.css" />
+    <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=8dab3a3b" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="../index.html"><div class="brand">biomech_sim_core</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="../index.html">
+  
+  <span class="sidebar-brand-text">biomech_sim_core</span>
+  
+</a><form class="sidebar-search-container" method="get" action="../search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Learn</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../concepts.html">The ideas in plain words</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../getting-started.html">Getting started</a></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../walkthrough/index.html">Walkthrough: a knee contact study</a><input aria-label="Toggle navigation of Walkthrough: a knee contact study" class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="../walkthrough/study-repo.html">1. The study repository</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../walkthrough/production.html">2. The production workflow</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../walkthrough/provenance.html">3. Provenance: what the run recorded</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../walkthrough/mesh-convergence.html">4. Is the mesh fine enough?</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../walkthrough/flexion.html">5. Flexion to 90°</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../walkthrough/joint-mechanics.html">6. The robotic test data</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../your-tools.html">Using your own tools</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../working-with-ai.html">Working on a study: by hand or with an AI assistant</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../site.html">Adapting to your site</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Understand</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="../architecture.html">Architecture</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../requirements.html">Requirements</a></li>
+<li class="toctree-l1 current has-children"><a class="reference internal" href="index.html">Decision records</a><input aria-label="Toggle navigation of Decision records" checked="" class="toctree-checkbox" id="toctree-checkbox-2" name="toctree-checkbox-2" role="switch" type="checkbox"/><label for="toctree-checkbox-2"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul class="current">
+<li class="toctree-l2"><a class="reference internal" href="0001-postgres-catalog.html">ADR-0001: PostgreSQL as the metadata &amp; lineage catalog</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0002-prov-model-and-tracker.html">ADR-0002: W3C PROV data model, captured by a Tracker API</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0003-content-addressed-blobs.html">ADR-0003: Content-addressed blob store; catalog-driven versioning (no DVC pointer files)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0004-delta-tables-lakefs-deferred.html">ADR-0004: Delta Lake (via polars) for results tables; lakeFS deferred</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0005-canonical-file-formats.html">ADR-0005: Canonical file formats</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0006-privacy-zones.html">ADR-0006: Privacy zones and PHI handling</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0007-vv40-credibility.html">ADR-0007: V&amp;V40 credibility evidence as first-class, linked records</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0008-storage-and-hpc.html">ADR-0008: Storage locations and HPC operation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0009-workflow-engine.html">ADR-0009: Snakemake orchestrating plain-Python steps</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0010-febio-results.html">ADR-0010: FEBio results - xplt archive, HDF5 analysis copy, VTKHDF for viewing</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0011-study-repos-from-template.html">ADR-0011: One git repo per study, generated from a copier template</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0012-sub-studies-as-sub-workflows.html">ADR-0012: Sub-studies (mesh convergence, calibration, validation) as sub-workflows of one study</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0013-result-viewer-in-memory-vtk.html">ADR-0013: Result viewer - trame over in-memory VTK built from the HDF5</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0014-dashboard-architecture.html">ADR-0014: Dashboard - one trame app, run locally or hosted, reading only what is shown</a></li>
+<li class="toctree-l2 current current-page"><a class="current reference internal" href="#">ADR-0015: Draft and record runs - record everything, cite only record runs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0016-signed-releases.html">ADR-0016: Signed releases - SSH signatures over a release manifest</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0017-pointwise-field-convergence.html">ADR-0017: Mesh convergence judged by pointwise RMS field change, not percentiles</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0018-remote-solves-over-ssh.html">ADR-0018: Remote FEBio solves over SSH</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0019-how-runs-end.html">ADR-0019: How runs end - aborted runs leave no branches</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0020-grood-suntay-in-one-step.html">ADR-0020: Grood &amp; Suntay motion and loads in one analysis step</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0021-gamma-pass-rate-as-convergence-criterion.html">ADR-0021: Gamma pass rate as the mesh convergence criterion; free solves without replay</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0022-ingest-archived-sources-losslessly.html">ADR-0022: Ingest archived external data losslessly, then discard the local copy</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0023-traction-pressure-for-contact-qois.html">ADR-0023: Judge contact by the traction pressure recovered from the solid’s stress</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0024-mesh-quality-gate.html">ADR-0024: Mesh quality gate in the meshing step</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0025-postgres-catalog-implementation.html">ADR-0025: PostgresCatalog: idempotent SQL writes, graph rules on a snapshot</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../open-questions.html">Open questions</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Reference</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../api.html">API reference</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="view-this-page">
+  <a class="muted-link" href="../_sources/adr/0015-draft-and-record-runs.md.txt" title="View this page">
+    <svg><use href="#svg-eye"></use></svg>
+    <span class="visually-hidden">View this page</span>
+  </a>
+</div>
+<div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section id="adr-0015-draft-and-record-runs-record-everything-cite-only-record-runs">
+<span id="adr-0015-draft-and-record-runs---record-everything-cite-only-record-runs"></span><h1>ADR-0015: Draft and record runs - record everything, cite only record runs<a class="headerlink" href="#adr-0015-draft-and-record-runs-record-everything-cite-only-record-runs" title="Link to this heading">¶</a></h1>
+<ul class="simple">
+<li><p><strong>Status:</strong> Accepted (owner, 2026-11-30)</p></li>
+<li><p><strong>Date:</strong> 2026-11-30</p></li>
+</ul>
+<section id="context">
+<h2>Context<a class="headerlink" href="#context" title="Link to this heading">¶</a></h2>
+<ul>
+<li><p>Lineage is immutable (ADR-0002, ADR-0003): every activity is recorded, including
+failed ones, and GC evicts bytes but never records.</p></li>
+<li><p>Troubleshooting produces a lot of runs. knee_contact had 61 production and 98
+convergence activities by 2026-11-30, of which 4 + 4 are current. The rest are
+failed attempts and superseded strategies. Tombstoning and GC (2026-11-25) freed
+their bytes, but the records stay, and nothing marked which runs may back a claim.</p></li>
+<li><p>Other fields solve this the same way: they record everything and publish
+deliberately.</p>
+<ul class="simple">
+<li><p>Data lakes use write-audit-publish (lakeFS / Nessie branches).</p></li>
+<li><p>Experiment trackers (MLflow, W&amp;B) log every run and promote a few to a registry.</p></li>
+<li><p>DVC keeps experiments separate until they are applied.</p></li>
+<li><p>Regulated V&amp;V counts only runs from controlled code as evidence, and exploration
+is never cited.</p></li>
+</ul>
+<p>The common point is that <em>what happened</em> is immutable, while <em>whether it may be
+cited</em> is a separate standing. The same split already exists for artifacts
+(immutable) versus their labels and tombstones (mutable).</p>
+</li>
+<li><p>ADR-0012 decision 4 proposed <code class="docutils literal notranslate"><span class="pre">WorkflowRun.purpose</span></code>, which was not implemented yet.</p></li>
+</ul>
+</section>
+<section id="decision">
+<h2>Decision<a class="headerlink" href="#decision" title="Link to this heading">¶</a></h2>
+<ol class="arabic">
+<li><p><strong>One record per study.</strong> There is no separate troubleshooting catalog or study:
+draft runs build on the same ingested data and B-reps, and splitting them would
+break lineage and bring back “which copy is real”.</p></li>
+<li><p><strong>Every workflow run is a <em>draft</em> or a <em>record</em>, decided automatically when it
+starts</strong> (<code class="docutils literal notranslate"><span class="pre">WorkflowContext.register_run</span></code>, <code class="docutils literal notranslate"><span class="pre">workflow.draft_reasons_for</span></code>). A run is
+a draft if any of these hold:</p>
+<ul class="simple">
+<li><p>the code tree is dirty or not a git checkout;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">biomech_sim_core</span></code> is installed from a local directory (not pinned by
+<code class="docutils literal notranslate"><span class="pre">uv.lock</span></code>);</p></li>
+<li><p>its purpose is <code class="docutils literal notranslate"><span class="pre">exploratory</span></code>.</p></li>
+</ul>
+<p><code class="docutils literal notranslate"><span class="pre">WorkflowRun.draft_reasons</span></code> lists the reasons (<code class="docutils literal notranslate"><span class="pre">[]</span></code> means record), and the run
+prints a warning when it is a draft. Nobody has to remember to mark anything.</p>
+</li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">WorkflowRun.purpose</span></code></strong> is one of <code class="docutils literal notranslate"><span class="pre">production</span> <span class="pre">|</span> <span class="pre">verification</span> <span class="pre">|</span> <span class="pre">calibration</span> <span class="pre">|</span> <span class="pre">validation</span> <span class="pre">|</span> <span class="pre">exploratory</span></code> (ADR-0012 decision 4).</p>
+<ul class="simple">
+<li><p>The production Snakefile registers <code class="docutils literal notranslate"><span class="pre">production</span></code>; <code class="docutils literal notranslate"><span class="pre">mesh_convergence.smk</span></code>
+registers <code class="docutils literal notranslate"><span class="pre">verification</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">--config</span> <span class="pre">provenance='{purpose:</span> <span class="pre">exploratory}'</span></code> marks a try-out of any workflow
+as exploratory, which makes it a draft.</p></li>
+</ul>
+</li>
+<li><p><strong>Only record artifacts may be cited</strong> (<code class="docutils literal notranslate"><span class="pre">catalog.standing.check_citable</span></code>).</p>
+<ul class="simple">
+<li><p>An artifact is record if its generating activity belongs to a record run.
+Primary data (ingested with no generating activity) is also record: nothing was
+computed, so there is no code state to judge.</p></li>
+<li><p>Releases enforce this for their members. A release that pins its upstream
+enforces it for everything those members were made from, since a clean result
+built on a draft segmentation is still a draft.</p></li>
+<li><p>V&amp;V40 credibility evidence must apply the same check when it gets a catalog
+API.</p></li>
+<li><p>Work outside any workflow run (e.g. a notebook Tracker) is a draft.</p></li>
+</ul>
+</li>
+<li><p><strong>A draft becomes citable by re-running from a clean commit, not by
+relabelling.</strong> A relabel would claim a provenance (clean, pinned code) that the
+run never had. Re-running is cheap where outputs are unchanged: blobs are
+content-addressed, so identical results share bytes.</p></li>
+<li><p><strong>Drafts stay visible but can be filtered out.</strong></p>
+<ul class="simple">
+<li><p>The dashboard marks drafts: a chip on the artifact, a “standing” row in its
+details, and a draft/record chip for each run.</p></li>
+<li><p>A <strong>Record runs only</strong> switch filters the tree and search to what may be
+cited.</p></li>
+</ul>
+</li>
+<li><p><strong>Retention policy for drafts:</strong>
+<code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">-m</span> <span class="pre">biomech_sim_core.maintenance</span> <span class="pre">gc</span> <span class="pre">&lt;study&gt;</span> <span class="pre">--superseded</span> <span class="pre">--drafts-only</span> <span class="pre">--older-than</span> <span class="pre">14d</span> <span class="pre">--execute</span></code> tombstones superseded draft outputs older than 14 days
+(spool <code class="docutils literal notranslate"><span class="pre">TombstoneRecord</span></code>), then runs GC. Current artifacts, their upstream and
+anything a release pins are never tombstoned. Records stay, so “what did we try?”
+can still be answered.</p></li>
+<li><p><strong>Older records</strong> (before this ADR, with no <code class="docutils literal notranslate"><span class="pre">draft_reasons</span></code>) are drafts.</p></li>
+</ol>
+</section>
+<section id="consequences">
+<h2>Consequences<a class="headerlink" href="#consequences" title="Link to this heading">¶</a></h2>
+<ul class="simple">
+<li><p>Troubleshooting stays fully recorded and searchable, but it cannot leak into a
+release or into credibility evidence.</p></li>
+<li><p>The rule is mechanical and checked when a run starts. That matters given the DVC
+experience (ADR-0003): nothing depends on remembering to tag runs.</p></li>
+<li><p>Storage for drafts is bounded by the retention policy.</p></li>
+</ul>
+<ul class="simple">
+<li><p><strong>Every knee_contact and knee_fe run so far is a draft</strong> (dirty tree; older
+records). The first record runs will be a production run and a convergence run
+from a clean commit with a pinned core (<code class="docutils literal notranslate"><span class="pre">provenance.require_clean_tree</span></code> can enforce
+this for production).</p></li>
+<li><p>A clean commit does not make a run good, only reproducible. Scientific acceptance
+of a record run (e.g. convergence verdicts) remains a separate review, recorded as
+credibility evidence.</p></li>
+<li><p>Schema: <code class="docutils literal notranslate"><span class="pre">workflow_run.purpose</span></code> (with a CHECK) and <code class="docutils literal notranslate"><span class="pre">workflow_run.draft_reasons</span> <span class="pre">text[]</span></code>. The Postgres catalog must enforce the release check in the same
+transaction as the release insert.</p></li>
+</ul>
+</section>
+<section id="alternatives-considered">
+<h2>Alternatives considered<a class="headerlink" href="#alternatives-considered" title="Link to this heading">¶</a></h2>
+<ul class="simple">
+<li><p><strong>A separate sandbox catalog / study for troubleshooting:</strong> breaks lineage to
+shared inputs, and promoting results needs a copy or sync. Rejected (decision 1).</p></li>
+<li><p><strong>Manual tags (“this run is final”):</strong> easy to forget and easy to get wrong in
+both directions. Rejected in favour of deciding from the code state.</p></li>
+<li><p><strong>Promotion by relabelling a draft:</strong> misstates provenance. Rejected (decision 5).</p></li>
+<li><p><strong>Deleting troubleshooting records:</strong> violates ADR-0002 immutability and loses
+“what was tried”. Rejected; GC already removes their bytes.</p></li>
+</ul>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="0016-signed-releases.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">ADR-0016: Signed releases - SSH signatures over a release manifest</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="0014-dashboard-architecture.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">ADR-0014: Dashboard - one trame app, run locally or hosted, reading only what is shown</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, Scott Sibole
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">ADR-0015: Draft and record runs - record everything, cite only record runs</a><ul>
+<li><a class="reference internal" href="#context">Context</a></li>
+<li><a class="reference internal" href="#decision">Decision</a></li>
+<li><a class="reference internal" href="#consequences">Consequences</a></li>
+<li><a class="reference internal" href="#alternatives-considered">Alternatives considered</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="../_static/documentation_options.js?v=938c9ccc"></script>
+    <script src="../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../_static/scripts/furo.js?v=46bd48cc"></script>
+    <script src="../_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="../_static/copybutton.js?v=cca77546"></script>
+    </body>
+</html>

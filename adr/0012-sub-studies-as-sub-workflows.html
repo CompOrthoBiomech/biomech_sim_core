@@ -1,0 +1,606 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="../">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="ADR-0013: Result viewer - trame over in-memory VTK built from the HDF5" href="0013-result-viewer-in-memory-vtk.html"><link rel="prev" title="ADR-0011: One git repo per study, generated from a copier template" href="0011-study-repos-from-template.html">
+
+    <!-- Generated with Sphinx 9.2.0 and Furo 2025.12.19 -->
+        <title>ADR-0012: Sub-studies (mesh convergence, calibration, validation) as sub-workflows of one study - biomech_sim_core</title>
+      <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="../_static/autodoc_pydantic.css" />
+    <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=8dab3a3b" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="../index.html"><div class="brand">biomech_sim_core</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="../index.html">
+  
+  <span class="sidebar-brand-text">biomech_sim_core</span>
+  
+</a><form class="sidebar-search-container" method="get" action="../search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Learn</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../concepts.html">The ideas in plain words</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../getting-started.html">Getting started</a></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../walkthrough/index.html">Walkthrough: a knee contact study</a><input aria-label="Toggle navigation of Walkthrough: a knee contact study" class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="../walkthrough/study-repo.html">1. The study repository</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../walkthrough/production.html">2. The production workflow</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../walkthrough/provenance.html">3. Provenance: what the run recorded</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../walkthrough/mesh-convergence.html">4. Is the mesh fine enough?</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../walkthrough/flexion.html">5. Flexion to 90°</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../walkthrough/joint-mechanics.html">6. The robotic test data</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../your-tools.html">Using your own tools</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../working-with-ai.html">Working on a study: by hand or with an AI assistant</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../site.html">Adapting to your site</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Understand</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="../architecture.html">Architecture</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../requirements.html">Requirements</a></li>
+<li class="toctree-l1 current has-children"><a class="reference internal" href="index.html">Decision records</a><input aria-label="Toggle navigation of Decision records" checked="" class="toctree-checkbox" id="toctree-checkbox-2" name="toctree-checkbox-2" role="switch" type="checkbox"/><label for="toctree-checkbox-2"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul class="current">
+<li class="toctree-l2"><a class="reference internal" href="0001-postgres-catalog.html">ADR-0001: PostgreSQL as the metadata &amp; lineage catalog</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0002-prov-model-and-tracker.html">ADR-0002: W3C PROV data model, captured by a Tracker API</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0003-content-addressed-blobs.html">ADR-0003: Content-addressed blob store; catalog-driven versioning (no DVC pointer files)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0004-delta-tables-lakefs-deferred.html">ADR-0004: Delta Lake (via polars) for results tables; lakeFS deferred</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0005-canonical-file-formats.html">ADR-0005: Canonical file formats</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0006-privacy-zones.html">ADR-0006: Privacy zones and PHI handling</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0007-vv40-credibility.html">ADR-0007: V&amp;V40 credibility evidence as first-class, linked records</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0008-storage-and-hpc.html">ADR-0008: Storage locations and HPC operation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0009-workflow-engine.html">ADR-0009: Snakemake orchestrating plain-Python steps</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0010-febio-results.html">ADR-0010: FEBio results - xplt archive, HDF5 analysis copy, VTKHDF for viewing</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0011-study-repos-from-template.html">ADR-0011: One git repo per study, generated from a copier template</a></li>
+<li class="toctree-l2 current current-page"><a class="current reference internal" href="#">ADR-0012: Sub-studies (mesh convergence, calibration, validation) as sub-workflows of one study</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0013-result-viewer-in-memory-vtk.html">ADR-0013: Result viewer - trame over in-memory VTK built from the HDF5</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0014-dashboard-architecture.html">ADR-0014: Dashboard - one trame app, run locally or hosted, reading only what is shown</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0015-draft-and-record-runs.html">ADR-0015: Draft and record runs - record everything, cite only record runs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0016-signed-releases.html">ADR-0016: Signed releases - SSH signatures over a release manifest</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0017-pointwise-field-convergence.html">ADR-0017: Mesh convergence judged by pointwise RMS field change, not percentiles</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0018-remote-solves-over-ssh.html">ADR-0018: Remote FEBio solves over SSH</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0019-how-runs-end.html">ADR-0019: How runs end - aborted runs leave no branches</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0020-grood-suntay-in-one-step.html">ADR-0020: Grood &amp; Suntay motion and loads in one analysis step</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0021-gamma-pass-rate-as-convergence-criterion.html">ADR-0021: Gamma pass rate as the mesh convergence criterion; free solves without replay</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0022-ingest-archived-sources-losslessly.html">ADR-0022: Ingest archived external data losslessly, then discard the local copy</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0023-traction-pressure-for-contact-qois.html">ADR-0023: Judge contact by the traction pressure recovered from the solid’s stress</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0024-mesh-quality-gate.html">ADR-0024: Mesh quality gate in the meshing step</a></li>
+<li class="toctree-l2"><a class="reference internal" href="0025-postgres-catalog-implementation.html">ADR-0025: PostgresCatalog: idempotent SQL writes, graph rules on a snapshot</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../open-questions.html">Open questions</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Reference</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../api.html">API reference</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="view-this-page">
+  <a class="muted-link" href="../_sources/adr/0012-sub-studies-as-sub-workflows.md.txt" title="View this page">
+    <svg><use href="#svg-eye"></use></svg>
+    <span class="visually-hidden">View this page</span>
+  </a>
+</div>
+<div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section id="adr-0012-sub-studies-mesh-convergence-calibration-validation-as-sub-workflows-of-one-study">
+<h1>ADR-0012: Sub-studies (mesh convergence, calibration, validation) as sub-workflows of one study<a class="headerlink" href="#adr-0012-sub-studies-mesh-convergence-calibration-validation-as-sub-workflows-of-one-study" title="Link to this heading">¶</a></h1>
+<ul class="simple">
+<li><p><strong>Status:</strong> Accepted. Decisions 1-5 are implemented (4 by ADR-0015).
+The default QoIs and criterion of decision 3 are revised by ADR-0017 (pointwise RMS field change).</p></li>
+<li><p><strong>Date:</strong> 2026-11-23</p></li>
+</ul>
+<section id="context">
+<h2>Context<a class="headerlink" href="#context" title="Link to this heading">¶</a></h2>
+<p>A study needs supporting analyses besides its production runs: mesh convergence
+(calculation verification), material/boundary-condition calibration, and validation
+against experiments. These analyses share the study’s subjects, segmentations and FE
+model, and their results become V&amp;V40 credibility evidence for the study’s context of
+use (ADR-0007).</p>
+<p>Before this ADR there was nowhere to put them. A copier study (ADR-0011) has one
+Snakefile and one <code class="docutils literal notranslate"><span class="pre">workflow_name</span></code>. The catalog has <code class="docutils literal notranslate"><span class="pre">Study</span></code> and then <code class="docutils literal notranslate"><span class="pre">WorkflowRun</span></code>, with
+nothing in between. <code class="docutils literal notranslate"><span class="pre">Activity.activity_type</span></code> had <code class="docutils literal notranslate"><span class="pre">verification</span></code> and <code class="docutils literal notranslate"><span class="pre">validation</span></code>, but no
+type for calibration.</p>
+<p>Making each sub-study its own copier study looks tidy, but it would split the record. The
+same segmentation would be ingested under several study ids. <code class="docutils literal notranslate"><span class="pre">downstream_artifacts()</span></code>
+could then no longer show that correcting a segmentation invalidates the convergence and
+validation evidence. A V&amp;V40 matrix would also have to span studies.</p>
+</section>
+<section id="decision">
+<h2>Decision<a class="headerlink" href="#decision" title="Link to this heading">¶</a></h2>
+<ol class="arabic">
+<li><p><strong>A sub-study is a sub-workflow inside the study repo, recorded under the same
+<code class="docutils literal notranslate"><span class="pre">Study</span></code>.</strong> Each sub-study gets these files:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">workflows/&lt;name&gt;.smk</span></code>, run from the study root with
+<code class="docutils literal notranslate"><span class="pre">uv</span> <span class="pre">run</span> <span class="pre">snakemake</span> <span class="pre">-s</span> <span class="pre">workflows/&lt;name&gt;.smk</span> <span class="pre">--profile</span> <span class="pre">profiles/&lt;profile&gt;</span></code>;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">config/&lt;name&gt;.yaml</span></code>, read on top of <code class="docutils literal notranslate"><span class="pre">config/config.yaml</span></code>. It holds only its own
+top-level section, so the Slurm profile’s <code class="docutils literal notranslate"><span class="pre">configfile</span></code> list (which re-applies
+<code class="docutils literal notranslate"><span class="pre">config.yaml</span></code>) can’t override it.</p></li>
+</ul>
+<p>The sub-workflow records its runs as <code class="docutils literal notranslate"><span class="pre">workflow_name</span> <span class="pre">=</span> <span class="pre">&quot;&lt;study</span> <span class="pre">workflow_name&gt;_&lt;name&gt;&quot;</span></code>.
+It shares the study’s data, blob store, spool and Delta root. It declares the same
+upstream rules (ingest, B-rep) with the <strong>same handle paths</strong> as the production
+Snakefile, so if production has already run, it reuses those exact artifacts instead
+of making copies. Its own outputs go under <code class="docutils literal notranslate"><span class="pre">handles/&lt;name&gt;/</span></code>.
+Rule names match production where the job is the same (<code class="docutils literal notranslate"><span class="pre">kneemesh_mesh</span></code>, <code class="docutils literal notranslate"><span class="pre">run_febio</span></code>),
+so the Slurm profile’s resources apply unchanged.
+Snakemake locks the working directory, so production and sub-workflows run one at a
+time, not in parallel.</p>
+</li>
+<li><p><strong>Activity types:</strong> mesh convergence is <code class="docutils literal notranslate"><span class="pre">verification</span></code> and comparison with
+experiment is <code class="docutils literal notranslate"><span class="pre">validation</span></code> (unchanged). The new type <code class="docutils literal notranslate"><span class="pre">calibration</span></code> covers parameter
+identification. Calibration fits the model to data, so it is <strong>not</strong> validation
+evidence. Keeping the types separate means a credibility query can’t count a
+calibration fit as validation. The data a calibration fits to should be different
+from the data used to validate.</p></li>
+<li><p><strong>Mesh convergence is a shared step</strong>,
+<code class="docutils literal notranslate"><span class="pre">biomech_sim_core.steps.verification.mesh_convergence</span></code>. The worked example is
+<code class="docutils literal notranslate"><span class="pre">workflows/knee_contact/workflows/mesh_convergence.smk</span></code>.</p>
+<ul class="simple">
+<li><p><strong>Levels:</strong> each refinement level is a set of overrides deep-merged
+(<code class="docutils literal notranslate"><span class="pre">workflow.deep_merge</span></code>) into the config’s <code class="docutils literal notranslate"><span class="pre">kneemesh.mesh</span></code>, listed coarse to fine.
+The level <code class="docutils literal notranslate"><span class="pre">{}</span></code> is the production mesh. Each level is built, run and converted by
+the same steps and study model as production.</p></li>
+<li><p><strong>Default QoIs:</strong> for each deformable domain, at the chosen analysis times, the 1st
+principal value’s upper tail and the 3rd principal value’s lower tail of <strong>Cauchy
+stress</strong> (<code class="docutils literal notranslate"><span class="pre">stress</span></code>) and <strong>Green-Lagrange strain</strong> (<code class="docutils literal notranslate"><span class="pre">Lagrange</span> <span class="pre">strain</span></code>). Each is taken
+at the 99th and 95th percentile over the domain’s elements; for the lower tail that
+means the 1st and 5th percentiles. These are computed from FEBio’s <code class="docutils literal notranslate"><span class="pre">mat3fs</span></code>
+components, in the order xx, yy, zz, xy, yz, xz. Units come from the result’s
+<code class="docutils literal notranslate"><span class="pre">UnitSystem</span></code> (stress) or are <code class="docutils literal notranslate"><span class="pre">1</span></code> (strain).</p></li>
+<li><p><strong>Peaks are reported, not judged:</strong> the single-element max/min is in the table with
+<code class="docutils literal notranslate"><span class="pre">assess:</span> <span class="pre">false</span></code>. In knee_contact, peaks at contact edges and rigid attachments kept
+growing with refinement (e.g. femoral cartilage peak 1st principal strain went
+0.061 -&gt; 0.158 over the four levels), so including them would make every verdict
+<code class="docutils literal notranslate"><span class="pre">not_converged</span></code>. Any metric’s <code class="docutils literal notranslate"><span class="pre">assess</span></code> can be changed in the config.</p></li>
+<li><p><strong>Meniscal horns are excluded (<code class="docutils literal notranslate"><span class="pre">horn_exclusion</span></code>):</strong> elements within a fraction of
+the horn-to-horn arc length of either horn end are left out of every QoI for the
+listed menisci. The horns are tied rigidly to fixed points, and the lateral
+posterior horn’s kink concentrates compression at its base; those values reflect
+the attachment idealisation, not the discretization of the rest of the meniscus.
+Arc length is measured along each element’s circumferential chord of the
+structured hex mesh (<code class="docutils literal notranslate"><span class="pre">biomech_sim_core.knee.meniscus</span></code>). Hex mesh topology gives
+this exactly; graph geodesics over mesh edges were tried first and are too
+distorted (zig-zag paths) to use. The table records <code class="docutils literal notranslate"><span class="pre">n_elements</span></code> (domain size)
+and <code class="docutils literal notranslate"><span class="pre">n_items</span></code> (elements used).</p></li>
+<li><p><strong>Element counts</strong> come from the result’s domains. <code class="docutils literal notranslate"><span class="pre">MeshMeta.n_cells</span></code> also counts
+a mesh’s boundary face cells, so it overstated hex counts by ~15-20%.</p></li>
+<li><p><strong>Criterion:</strong> the relative change to the next finer level,
+<code class="docutils literal notranslate"><span class="pre">|q_finer</span> <span class="pre">-</span> <span class="pre">q|</span> <span class="pre">/</span> <span class="pre">|q_finer|</span></code>, must be &lt;= <code class="docutils literal notranslate"><span class="pre">tolerance</span></code> (5% by default) for every QoI.
+The relative difference to the finest level is also reported.</p></li>
+<li><p><strong>Verdict:</strong> the production level is <code class="docutils literal notranslate"><span class="pre">converged</span></code> or <code class="docutils literal notranslate"><span class="pre">not_converged</span></code>. The verdict is
+<code class="docutils literal notranslate"><span class="pre">not_assessed</span></code> if any FEBio run at any level did not terminate normally, if element
+counts don’t increase from level to level, or if the production level is the finest.</p></li>
+<li><p><strong>Outputs:</strong> a long Parquet table (level x QoI x domain x time) and a JSON summary.
+The summary is also stored in the artifact’s metadata, so the verdict can be queried
+in the catalog. A <code class="docutils literal notranslate"><span class="pre">CredibilityEvidence</span></code> record for the V&amp;V40 discretization-error
+factor links to this activity.</p></li>
+</ul>
+</li>
+<li><p><strong>(Implemented by ADR-0015) <code class="docutils literal notranslate"><span class="pre">WorkflowRun.purpose</span></code></strong>, one of <code class="docutils literal notranslate"><span class="pre">production</span> <span class="pre">|</span> <span class="pre">verification</span> <span class="pre">|</span> <span class="pre">calibration</span> <span class="pre">|</span> <span class="pre">validation</span> <span class="pre">|</span> <span class="pre">exploratory</span></code>. Without it, the only way to find a study’s
+convergence runs is the <code class="docutils literal notranslate"><span class="pre">workflow_name</span></code> suffix convention. That convention is fragile,
+and a rename breaks the queries. Implementing this means a model field, a
+<code class="docutils literal notranslate"><span class="pre">schema.sql</span></code> column with a CHECK, and a migration. Sub-workflows would set it in
+<code class="docutils literal notranslate"><span class="pre">register_run</span></code>.</p></li>
+<li><p><strong>(Implemented 2026-12-01) Template scaffolding.</strong> The copier question
+<code class="docutils literal notranslate"><span class="pre">mesh_convergence</span></code> (default yes) generates <code class="docutils literal notranslate"><span class="pre">workflows/mesh_convergence.smk</span></code> and
+<code class="docutils literal notranslate"><span class="pre">config/mesh_convergence.yaml</span></code>. The <code class="docutils literal notranslate"><span class="pre">.smk</span></code> is a template-owned shared file, kept
+identical to <code class="docutils literal notranslate"><span class="pre">knee_contact</span></code>’s by <code class="docutils literal notranslate"><span class="pre">tests/test_template.py</span></code>, so <code class="docutils literal notranslate"><span class="pre">copier</span> <span class="pre">update</span></code> delivers
+fixes. The config is the study’s own, rendered for the chosen element types:</p>
+<ul class="simple">
+<li><p>three levels around the production mesh (1.4 / 1.0 = production / 0.7 mm soft
+tissue);</p></li>
+<li><p>bone shells scaled by <code class="docutils literal notranslate"><span class="pre">element_size</span></code>, tetrahedra (soft tissue and bone) by
+<code class="docutils literal notranslate"><span class="pre">max_size</span></code>;</p></li>
+<li><p>horn exclusion only for hexahedral menisci;</p></li>
+<li><p>the same QoIs as knee_contact.</p></li>
+</ul>
+<p><code class="docutils literal notranslate"><span class="pre">tests/test_template.py</span></code> renders it for hex and tet studies and checks it against
+<code class="docutils literal notranslate"><span class="pre">MeshConvergenceParams</span></code> and kneemesh’s settings. Calibration and validation
+sub-workflows are too study-specific to template now. They would start as stubs
+that call study code in <code class="docutils literal notranslate"><span class="pre">steps/</span></code>, the way <code class="docutils literal notranslate"><span class="pre">model_definition.py</span></code> does.</p>
+</li>
+</ol>
+</section>
+<section id="consequences">
+<h2>Consequences<a class="headerlink" href="#consequences" title="Link to this heading">¶</a></h2>
+<ul>
+<li><p>Every sub-study’s results trace back to the same subject, segmentation and B-rep
+artifacts as production. One lineage query answers “what does this correction affect?”</p></li>
+<li><p>If the production FE model changes (code or <code class="docutils literal notranslate"><span class="pre">febio</span></code> config), the convergence evidence
+is stale. Snakemake re-runs on a config change but not on a code change
+(<code class="docutils literal notranslate"><span class="pre">--forcerun</span> <span class="pre">build_febio_model</span></code>, as for production). Follow-up: flag credibility
+evidence whose model <code class="docutils literal notranslate"><span class="pre">code_ref</span></code>/commit differs from production’s.</p></li>
+<li><p>Convergence studies are expensive: each hex8 level costs roughly 2-3 times the previous
+one, and every level is a full solve. The finest level dominates.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">Lagrange</span> <span class="pre">strain</span></code> is added to the template’s and knee_contact’s <code class="docutils literal notranslate"><span class="pre">plot_variables</span></code>, so
+production results carry the default QoIs too.</p></li>
+<li><p>The criterion is a plain relative-change test. Not done yet: Richardson extrapolation /
+GCI (Roache; Celik et al. 2008) with an observed order of accuracy. This needs &gt;= 3
+levels with a roughly constant refinement ratio, and it isn’t meaningful when
+convergence oscillates, which contact problems often do. It can be added to the summary
+later, alongside the current test.</p></li>
+<li><p>Production QoI extraction (<code class="docutils literal notranslate"><span class="pre">steps.qoi</span></code>) does not apply the horn exclusion yet; if
+study QoIs should leave out the horns too, reuse <code class="docutils literal notranslate"><span class="pre">knee.meniscus.near_horns</span></code> there.</p></li>
+<li><p>Percentiles are taken over elements, not weighted by volume. That assumes element
+sizes are roughly uniform within a domain, which is true of kneemesh’s hex meshes. If
+meshes get local refinement, add volume weighting (it needs element volumes from the
+mesh).</p></li>
+<li><p>Relative change is unreliable for values near zero, for example at a time point just
+after contact starts, where most of a domain is barely loaded. Choose comparison times
+under load. In knee_contact, t = 2.0 (end of compress, femur back at its original
+pose) gave 50-200% changes even for percentiles, so the comparison is at t = 3.0 only.</p></li>
+<li><p>Steps that only initialize the model need not converge, and shouldn’t be judged.
+<code class="docutils literal notranslate"><span class="pre">baseline_time</span></code> subtracts each element’s tensor at the load step’s start, so the
+QoIs measure only the load step. In knee_contact, compress resolves the
+segmentations’ overclosure (up to ~0.8 mm) by contact, and that squeeze depends on
+how the overlapping surfaces are faceted. The lateral meniscus’s preload at t = 2.0
+fell 74 -&gt; 26 N over the four levels, while the load step added 48-50 N at every
+level. With the baseline, both menisci are within 5% at the production mesh.
+Limitation: where the load step relaxes part of that preload, the increment
+carries the (unconverged) relaxed part. In knee_contact, the cartilage
+1st-principal stress increments (up to ~2 MPa, against absolute tension of
+0.05-0.3 MPa) are mostly that.</p></li>
+<li><p>Better still, start from geometry without overlap. knee_contact now uses kneemesh</p>
+<blockquote>
+<div><p>= 0.2.4’s B-rep overclosure removal and no distract step. Mesh optimization must
+then keep boundary nodes on the B-reps: with kneemesh’s default <code class="docutils literal notranslate"><span class="pre">surface_deviation</span></code>
+(0.1 of the local edge) neighbouring meshes overlapped again by up to 0.13 mm; at
+0.01 they overlap by &lt;= 0.05 mm (0.03 mm at production) with almost the same
+element quality. The menisci then start the load step unloaded at every level.
+Meniscal load shares converge (lateral 3.3 / 3.0 / 3.0 %, medial 6.4 / 6.4 / 6.5 %
+over the three finer levels), and 38 of 40 QoIs change &lt;= 5% between the two finest
+levels.</p>
+</div></blockquote>
+</li>
+<li><p>Every surface that is part of the solution should be refined with the levels,
+including rigid contact surfaces, so the levels scale the bone shells too. In
+knee_contact this was not what limited convergence: refining the shells changed the
+QoIs by at most 4% (0.2% median).</p></li>
+<li><p>Refinement should change one thing at a time. The first knee_contact levels coupled
+cartilage elements_through to the in-plane size (2, 2, 3, 4), and the production level
+changed the most at exactly the step where through-thickness refinement started. Now
+elements_through is fixed (4, production too) and only the in-plane size varies.</p></li>
+<li><p><strong>pyfebio &gt;= 0.3.1 is required</strong> (the <code class="docutils literal notranslate"><span class="pre">[febio]</span></code> extra pins it). In 0.3.0,
+<code class="docutils literal notranslate"><span class="pre">xplt.to_hdf5</span></code> failed on FEBio 4.13 plot files:</p>
+<ul class="simple">
+<li><p>shell, beam and discrete domains have no name (<code class="docutils literal notranslate"><span class="pre">KeyError:</span> <span class="pre">'name'</span></code> in <code class="docutils literal notranslate"><span class="pre">parse_mesh</span></code>);</p></li>
+<li><p>state data was mapped to domains by part id instead of position, so element data
+could land on the wrong domain;</p></li>
+<li><p>surface face lists were also written as HDF5 attributes, which overflow on large
+surfaces.</p></li>
+</ul>
+</li>
+<li><p><strong>QoIs follow the tissue model, and contact pressure is one of them</strong> (knee_contact,
+2026-11-24). For isotropic cartilage the QoIs are effective (von Mises) and 3rd
+principal stress and strain; for the fibre-reinforced menisci, 1st and 3rd
+principal. 1st principal tension in isotropic cartilage is small (0.04–0.35 MPa)
+and was the main reason earlier runs did not converge. Contact pressure is judged on
+each cartilage surface, measured over the contact patch only (1–13% of a surface’s
+facets are in contact). The per-interface copies (below) are summed facet by facet
+(<code class="docutils literal notranslate"><span class="pre">sum_copies</span></code>), so it is the total pressure from both the other cartilage and the
+meniscus, as FEBio Studio shows it. That needs <code class="docutils literal notranslate"><span class="pre">two_pass</span></code>, because tibial cartilage
+is always the secondary surface. Meniscal surfaces are left out: only 65–80 of their
+facets are in contact at the production mesh, so p99 is one or two facets. Each
+metric names its own <code class="docutils literal notranslate"><span class="pre">regions</span></code>.</p></li>
+<li><p><strong>Near-zero values are left out before percentiles</strong> (<code class="docutils literal notranslate"><span class="pre">thresholds</span></code> per variable, or a
+metric’s own <code class="docutils literal notranslate"><span class="pre">threshold</span></code>; 2026-11-30). Unloaded regions are mostly near zero after
+the baseline is subtracted. In knee_contact, 70-86% of femoral cartilage elements
+were within 5% of zero, so whole-domain tails measured the loaded region’s edge
+(e.g. p5 3rd principal stress -2.0 MPa over all elements, -5.9 MPa over loaded
+ones). The threshold is absolute, in the variable’s unit (0.05 MPa, strain 0.001),
+not relative to the peak, because peaks do not converge.</p>
+<ul class="simple">
+<li><p>With it, h0_7 passes with a worst change of 3.2% (4.8% before).</p></li>
+<li><p>h1_0 still does not pass (worst 9.6%), but its failing QoIs moved to cartilage
+compression in the loaded tissue.</p></li>
+<li><p>The viewer’s robust colour range leaves out near-zero values the same way (1%
+of the largest value, or the QoI’s own threshold).</p></li>
+</ul>
+</li>
+<li><p><strong>Each contact interface has its own copy of its surfaces</strong>
+(<code class="docutils literal notranslate"><span class="pre">&lt;surface&gt;&#64;&lt;other</span> <span class="pre">surface&gt;</span></code>). FEBio writes a surface to the plot file once, with
+the contact pressure of only the first interface that uses it. With shared
+surfaces, the roughly 900 N of femoral–tibial cartilage contact was missing from
+the plot file, and the femoral cartilage pressure was its meniscus contact.</p></li>
+</ul>
+</section>
+<section id="alternatives-considered">
+<h2>Alternatives considered<a class="headerlink" href="#alternatives-considered" title="Link to this heading">¶</a></h2>
+<ul class="simple">
+<li><p><strong>A copier study per sub-study:</strong> splits lineage and subjects across study ids (see
+Context). Rejected.</p></li>
+<li><p><strong>A first-class <code class="docutils literal notranslate"><span class="pre">SubStudy</span></code> / campaign table:</strong> most of what it would hold is already in
+<code class="docutils literal notranslate"><span class="pre">WorkflowRun</span></code> (plus decision 4’s <code class="docutils literal notranslate"><span class="pre">purpose</span></code>) and in V&amp;V40 <code class="docutils literal notranslate"><span class="pre">ContextOfUse</span></code>. Revisit if a
+sub-study ever needs its own access control or release.</p></li>
+<li><p><strong>Rules added to the production Snakefile:</strong> that Snakefile is template-owned and
+identical across studies. Optional V&amp;V work would make every <code class="docutils literal notranslate"><span class="pre">rule</span> <span class="pre">all</span></code> heavier, and
+production and verification runs would share one <code class="docutils literal notranslate"><span class="pre">workflow_name</span></code>.</p></li>
+<li><p><strong>Snakemake <code class="docutils literal notranslate"><span class="pre">module</span></code>/<code class="docutils literal notranslate"><span class="pre">use</span> <span class="pre">rule</span></code> importing the production Snakefile:</strong> that file’s
+<code class="docutils literal notranslate"><span class="pre">configfile</span></code>, <code class="docutils literal notranslate"><span class="pre">onstart</span></code> and <code class="docutils literal notranslate"><span class="pre">CTX</span></code> would be imported with it. Redeclaring two short rules
+is simpler and easier to read.</p></li>
+</ul>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="0013-result-viewer-in-memory-vtk.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">ADR-0013: Result viewer - trame over in-memory VTK built from the HDF5</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="0011-study-repos-from-template.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">ADR-0011: One git repo per study, generated from a copier template</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, Scott Sibole
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">ADR-0012: Sub-studies (mesh convergence, calibration, validation) as sub-workflows of one study</a><ul>
+<li><a class="reference internal" href="#context">Context</a></li>
+<li><a class="reference internal" href="#decision">Decision</a></li>
+<li><a class="reference internal" href="#consequences">Consequences</a></li>
+<li><a class="reference internal" href="#alternatives-considered">Alternatives considered</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="../_static/documentation_options.js?v=938c9ccc"></script>
+    <script src="../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../_static/scripts/furo.js?v=46bd48cc"></script>
+    <script src="../_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="../_static/copybutton.js?v=cca77546"></script>
+    </body>
+</html>
