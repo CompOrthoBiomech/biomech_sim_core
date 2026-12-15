@@ -26,7 +26,8 @@ robotic test data.
 the production workflow, what provenance it recorded, mesh convergence, flexion, and
 ingesting robotic test data. Then [adapt it to your site](site.md): cluster, storage,
 solver machine and database, kept outside the public repositories, and
-[use your own tools](your-tools.md) in any step.
+[use your own tools](your-tools.md) in any step. Work [by hand or with an AI
+assistant](working-with-ai.md) - both are first-class.
 
 **Understand:** the [architecture](architecture.md), the [requirements](requirements.md)
 it answers, and the [decision records](adr/index.md) behind each design choice.
@@ -41,6 +42,7 @@ concepts
 getting-started
 walkthrough/index
 your-tools
+working-with-ai
 site
 ```
 

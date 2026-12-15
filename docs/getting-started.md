@@ -56,7 +56,8 @@ It asks for a short name (*slug*), a title and the anatomical regions, and wheth
 include a mesh-convergence sub-workflow. Then set the subjects, labels and settings in
 `config/config.yaml` and write the model in `steps/model_definition.py`. The template
 starts from the reference knee workflow (kneemesh, FEBio); replace any step with your
-own tools as described in [](your-tools.md). The
+own tools as described in [](your-tools.md). You can do all of this by hand or with an AI coding
+assistant; see [](working-with-ai.md). The
 [walkthrough](walkthrough/index.md) shows a complete study built this way.
 
 To run studies on a cluster or a separate solver machine, see [](site.md): paths,
