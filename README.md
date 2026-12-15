@@ -1,14 +1,20 @@
 # biomech_sim_core
 
-A core suite for designing and deploying provenance-tracked data management
-systems for computational biomechanics: medical images, segmentations,
-geometry, meshes, model definitions, simulation results, and logs.
+Keeps track of every file a computational biomechanics study makes - medical images,
+segmentations, geometry, meshes, model definitions, simulation results, logs - and of
+how each one was made: from which inputs, by which step, with which settings and which
+version of the software (its *provenance*). Files are stored once and never overwritten;
+the record is written automatically as the study runs.
+
+Any step can use the tools you prefer (segmentation, meshing, solvers, post-processing);
+the reference studies use [kneemesh](https://github.com/CompOrthoBiomech/kneemesh) and
+[FEBio](https://febio.org). No database is needed to start; PostgreSQL is optional.
 
 **Status:** early and under active development; interfaces may change between
 releases. Issues, questions, and feedback are welcome on the
 [issue tracker](https://github.com/CompOrthoBiomech/biomech_sim_core/issues).
 
-**Documentation** (Sphinx, in [`docs/`](docs/)): getting started, a walkthrough of the
+**Documentation** (Sphinx, in [`docs/`](docs/)): the ideas in plain words, getting started, using your own tools, a walkthrough of the
 reference knee contact study with its sub-workflows, the architecture, the decision
 records ([`docs/adr/`](docs/adr/)) and the API. Build it with
 `uv sync --group dev --group docs && uv run sphinx-build -W -b html docs docs/_build/html`.

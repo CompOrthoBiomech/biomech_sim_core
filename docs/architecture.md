@@ -21,6 +21,8 @@ ReleaseSignature ──signs──► Release manifest (ADR-0016)
 ```
 
 ## Typical pipeline
+The reference studies' tools, as an example; any stage can use other tools
+(see [](your-tools.md)), and the Tracker records them the same way.
 ```
 [intake / partner]  DICOM ─deidentify─► CT.nrrd ─segment─► labels.nrrd
 [kneemesh]          labels ─assemble─► multilabel.nrrd ─brep─► *.brep / bone surfaces
@@ -43,7 +45,8 @@ The Tracker is engine-agnostic. Snakemake is the recommended orchestrator (HPC/S
 friendly, Python); each rule's script opens a `tracker.activity(...)`. A
 `WorkflowRun` groups the activities of one invocation. Generic steps are
 `biomech_sim_core.steps`; each study is its own repo generated from `template/`
-(ADR-0011) holding only its Snakefile, config and FE model.
+(ADR-0011) holding only its Snakefile, config and FE model. Steps wrap any tool (command-line
+program or Python library); nothing in the catalog is specific to one solver or mesher.
 
 ## Deployment tiers
 1. **Dev/laptop:** InMemoryCatalog or Postgres in docker compose; LocalBlobStore.

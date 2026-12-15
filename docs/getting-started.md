@@ -1,8 +1,14 @@
 # Getting started
 
+This page installs the library, starts a study of your own, and (optionally) sets up a
+database. If words like *artifact*, *spool* or *catalog* are new, read
+[](concepts.md) first; it takes five minutes.
+
 ## Install
 
-biomech_sim_core needs Python 3.13 and [uv](https://docs.astral.sh/uv/). From a checkout:
+biomech_sim_core needs Python 3.13 and [uv](https://docs.astral.sh/uv/), a tool that
+installs Python and the packages a project needs into the project's own environment
+(nothing system-wide). From a checkout of this repository:
 
 ```bash
 uv sync --group dev          # the library with every extra, plus pytest, ruff, ty
@@ -13,12 +19,17 @@ The heavy dependencies (SimpleITK, VTK, polars, deltalake, psycopg, kneemesh, py
 are optional extras; `biomech_sim_core.models` imports with pydantic alone. A study
 installs only the extras it needs.
 
-To solve FEBio models, put `febio4` on `PATH` (or give its path in the study's config).
+The reference studies solve with FEBio: to run them, put `febio4` on `PATH` (or give
+its path in the study's config). Your own studies need only the tools their steps use
+([](your-tools.md)).
 
 ## A local catalog (optional)
 
-Studies record provenance to a *spool*, a folder of JSON records next to their data,
-and need no database. To keep a PostgreSQL catalog as well, start the one in
+You can skip this section: studies need no database. They write their records to a
+*spool*, a folder of small JSON files next to their data, and the dashboard reads those
+directly. A database (PostgreSQL) becomes useful when a group wants one shared catalog
+across many studies; you never write queries for it yourself. To try one on your own
+machine, with [Docker](https://docs.docker.com/get-started/), start the one in
 `docker-compose.yml` (PostgreSQL 17; the schema is applied on first start) and replay
 a study's spool into it:
 
@@ -41,9 +52,11 @@ uvx copier copy gh:CompOrthoBiomech/biomech_sim_core my_study   # asks for slug,
 cd my_study && git init && uv sync
 ```
 
-It asks for the study's slug, title and anatomical regions, and whether to include a
-mesh-convergence sub-workflow. Then set the subjects, labels and settings in
-`config/config.yaml` and write the FE model in `steps/model_definition.py`. The
+It asks for a short name (*slug*), a title and the anatomical regions, and whether to
+include a mesh-convergence sub-workflow. Then set the subjects, labels and settings in
+`config/config.yaml` and write the model in `steps/model_definition.py`. The template
+starts from the reference knee workflow (kneemesh, FEBio); replace any step with your
+own tools as described in [](your-tools.md). The
 [walkthrough](walkthrough/index.md) shows a complete study built this way.
 
 To run studies on a cluster or a separate solver machine, see [](site.md): paths,

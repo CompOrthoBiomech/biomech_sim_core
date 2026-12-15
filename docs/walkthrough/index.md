@@ -10,6 +10,10 @@ robotic joint tests (CC BY 4.0). The model is the tibiofemoral joint: rigid femu
 tibia, hexahedral cartilage and menisci, placeholder ligaments, and a Grood & Suntay
 joint that loads the femur against the tibia.
 
+The study meshes with kneemesh and solves with FEBio, so those tools appear throughout.
+What the walkthrough shows about provenance, convergence and record runs applies to any
+tools; see [](../your-tools.md) for swapping them.
+
 The study has one main workflow and three sub-workflows, each a Snakemake file:
 
 | Workflow | File | What it does | Record run |
