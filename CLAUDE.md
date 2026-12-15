@@ -73,7 +73,7 @@ Read before designing anything: `docs/requirements.md`, `docs/architecture.md`,
 - New study repo: `uvx copier copy gh:CompOrthoBiomech/biomech_sim_core <name>`
   (local: `uvx copier copy . /tmp/<name>`; then `uv sync`)
 - Dashboard (trame; `dashboard` extra, ADR-0014): `uv run biomech-sim-dashboard workflows`
-  (study roots or folders of them; search, study tree, lineage, 3-D results). One study's
+  (study roots or folders of them; search, metadata filters, study tree, lineage, 3-D results). One study's
   results only: `uv run biomech-sim-viewer workflows/knee_contact`. Add `--server --port 8080`
   to skip opening a browser.
 - Inspect provenance: `uv run python -m biomech_sim_core.catalog.spool show <spool_dir>`

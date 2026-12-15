@@ -75,13 +75,29 @@ collected.
 ## Looking at results
 
 The dashboard shows studies as a tree (study → workflow → subject → step → artifact),
-searches them, draws lineage, and renders results in 3-D
+searches them, filters them by metadata values, draws lineage, and renders results in 3-D
 ({doc}`../adr/0014-dashboard-architecture`):
 
 ```bash
 uv run biomech-sim-dashboard workflows                 # every study under workflows/
 uv run biomech-sim-viewer workflows/knee_contact       # one study's results
 ```
+
+Search finds things by name; the *Filter by kind and metadata* panel finds them by
+value. Kind `mesh`, field `quality.scaled_jacobian_min`, `<`, `0.3` lists five meshes,
+worst first: the medial meniscus at every convergence level, from 0.21 at `h1_0` to
+0.28 at `h0_5`, and in production (0.27). The same from Python, no database needed:
+
+```python
+from biomech_sim_core.catalog.browse import Condition
+from biomech_sim_core.dashboard.results import Studies
+
+browser = Studies.load(["workflows/knee_contact"]).browser()
+for mesh in browser.find("mesh", [Condition("quality.scaled_jacobian_min", "<", 0.3)]):
+    print(mesh.name, browser.current[mesh.id], mesh.metadata.quality["scaled_jacobian_min"])
+```
+
+`browser.fields("mesh")` lists what can be filtered on.
 
 To get an artifact out as a named file, for ParaView or a colleague:
 

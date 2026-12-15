@@ -1,5 +1,5 @@
 """Read-side catalog queries for the dashboard and notebooks (ADR-0014): fuzzy search,
-the study tree and lineage.
+filters on metadata values, the study tree and lineage.
 
 `Browser` works on an `InMemoryCatalog`, loaded from study spools or from
 `PostgresCatalog.snapshot()` (ADR-0025). A Postgres-backed browser could later do the
@@ -18,6 +18,16 @@ Tree (node ids in brackets):
 An artifact is *current* when a study's handles point to it (`current` maps artifact
 id -> handle label, e.g. "mesh_convergence/knee001/h0_5"); the others are superseded
 by re-runs and are left out unless asked for.
+
+Filters select artifacts by kind and by values in their metadata, e.g. every mesh whose
+worst element is poor::
+
+    browser.find("mesh", [Condition("quality.scaled_jacobian_min", "<", 0.3)])
+
+A field is a dotted path into the artifact's metadata (`quality.scaled_jacobian_min`,
+`solver.name`, `units.length`) or into its labels (`labels.<key>`); `Browser.fields`
+lists the ones present. In PostgreSQL the same is a JSONB query on
+`artifact.metadata`, e.g. `(metadata->'quality'->>'scaled_jacobian_min')::float < 0.3`.
 """
 
 from __future__ import annotations
@@ -34,6 +44,9 @@ from ..models import Activity, Artifact, run_standing
 from .memory import InMemoryCatalog
 
 NodeKind = Literal["study", "workflow", "subject", "stage", "artifact"]
+Op = Literal["<", "<=", ">", ">=", "==", "!=", "contains"]
+OPS: tuple[Op, ...] = ("<", "<=", ">", ">=", "==", "!=", "contains")
+FieldType = Literal["number", "text", "bool"]
 NO_SUBJECT = "(study level)"
 NO_WORKFLOW = "(no workflow)"
 
@@ -127,8 +140,83 @@ class Node:
             yield from child.walk(path)
 
 
+@dataclass(frozen=True)
+class Condition:
+    """`field op value` on an artifact's metadata or labels (see the module docstring).
+    Numbers compare as numbers; text compares exactly (`==`, `!=`), alphabetically
+    (`<` ...) or by substring, ignoring case (`contains`). An artifact without the field
+    never matches."""
+
+    field: str
+    op: Op
+    value: float | str | bool
+
+    def __post_init__(self) -> None:
+        if self.op not in OPS:
+            raise ValueError(f"unknown operator {self.op!r}; use one of {', '.join(OPS)}")
+
+    def matches(self, artifact: Artifact) -> bool:
+        v = field_value(artifact, self.field)
+        if v is None or isinstance(v, (dict, list)):
+            return False
+        want = self.value
+        if self.op == "contains":
+            return str(want).lower() in str(v).lower()
+        if isinstance(v, bool) or isinstance(want, bool):
+            want = want if isinstance(want, bool) else str(want).strip().lower() in ("true", "yes", "1")
+            return (v == want) if self.op == "==" else (v != want) if self.op == "!=" else False
+        if isinstance(v, (int, float)):
+            try:
+                return _compare(float(v), self.op, float(want))
+            except ValueError:
+                return False
+        return _compare(str(v), self.op, str(want))
+
+
+def _compare[T: (float, str)](v: T, op: Op, want: T) -> bool:
+    match op:
+        case "<":
+            return v < want
+        case "<=":
+            return v <= want
+        case ">":
+            return v > want
+        case ">=":
+            return v >= want
+        case "==":
+            return v == want
+        case _:
+            return v != want
+
+
+def field_value(artifact: Artifact, path: str) -> Any:
+    """The value at a dotted path into the artifact's metadata, or `labels.<key>`;
+    None if absent."""
+    if path.startswith("labels."):
+        return artifact.labels.get(path.removeprefix("labels."))
+    value: Any = artifact.metadata.model_dump(mode="json")
+    for part in path.split("."):
+        if not isinstance(value, dict) or part not in value:
+            return None
+        value = value[part]
+    return value
+
+
+def _leaves(value: Any, prefix: str = "") -> Iterator[tuple[str, FieldType]]:
+    """(dotted path, type) of the scalar leaves of JSON-like metadata; lists are skipped."""
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield from _leaves(v, f"{prefix}.{k}" if prefix else str(k))
+    elif isinstance(value, bool):
+        yield prefix, "bool"
+    elif isinstance(value, (int, float)):
+        yield prefix, "number"
+    elif isinstance(value, str):
+        yield prefix, "text"
+
+
 class Browser:
-    """Search, tree and lineage over a catalog."""
+    """Search, filters, tree and lineage over a catalog."""
 
     def __init__(self, catalog: InMemoryCatalog, current: Mapping[UUID, str] | None = None, running: Iterable[UUID] = ()) -> None:
         """`running`: workflow runs known to be alive. Any other run that promised an
@@ -265,10 +353,17 @@ class Browser:
         return superseded or not self.current or artifact.id in self.current
 
     # -- tree ------------------------------------------------------------------------
-    def tree(self, superseded: bool = False, studies: Iterable[UUID] | None = None, record_only: bool = False) -> list[Node]:
+    def tree(
+        self,
+        superseded: bool = False,
+        studies: Iterable[UUID] | None = None,
+        record_only: bool = False,
+        artifacts: Iterable[UUID] | None = None,
+    ) -> list[Node]:
         """The study tree (see the module docstring). Without `current` (no handles
-        known) every artifact is shown."""
+        known) every artifact is shown. `studies` / `artifacts`: only these."""
         wanted = set(studies) if studies is not None else None
+        only = set(artifacts) if artifacts is not None else None
         roots: dict[UUID, Node] = {}
         index: dict[str, Node] = {}
 
@@ -279,7 +374,9 @@ class Browser:
             return index[node_id]
 
         for art in sorted(self.catalog.artifacts.values(), key=lambda a: a.created_at, reverse=True):
-            if (wanted is not None and art.study_id not in wanted) or not self._visible(art, superseded, record_only):
+            if (wanted is not None and art.study_id not in wanted) or (only is not None and art.id not in only):
+                continue
+            if not self._visible(art, superseded, record_only):
                 continue
             study = self.catalog.studies.get(art.study_id)
             if art.study_id not in roots:
@@ -293,15 +390,65 @@ class Browser:
             _sort(root)
         return sorted(roots.values(), key=lambda n: n.title)
 
+    # -- filters ---------------------------------------------------------------------
+    def kinds(self, superseded: bool = False, record_only: bool = False) -> list[str]:
+        """Artifact kinds present (e.g. "mesh", "simulation_result")."""
+        return sorted({a.kind for a in self._shown(superseded, record_only)})
+
+    def fields(self, kind: str | None = None, superseded: bool = False, record_only: bool = False) -> dict[str, FieldType]:
+        """Filterable fields of the artifacts shown (of one kind, if given): dotted
+        path -> type, sorted by path. A path with mixed types counts as text."""
+        out: dict[str, FieldType] = {}
+        for a in self._shown(superseded, record_only):
+            if kind is not None and a.kind != kind:
+                continue
+            labels: list[tuple[str, FieldType]] = [(f"labels.{k}", "text") for k in a.labels]
+            for path, t in [*_leaves(a.metadata.model_dump(mode="json")), *labels]:
+                if path == "kind":
+                    continue
+                out[path] = t if out.get(path, t) == t else "text"
+        return dict(sorted(out.items()))
+
+    def find(
+        self,
+        kind: str | None = None,
+        where: Iterable[Condition] = (),
+        superseded: bool = False,
+        record_only: bool = False,
+    ) -> list[Artifact]:
+        """Artifacts of `kind` (any, if None) meeting every condition, current ones only
+        unless `superseded`. Ordered by the first numeric condition's value (lowest
+        first for `<`/`<=`, highest first for `>`/`>=`), else newest first."""
+        conds = list(where)
+        out = [a for a in self._shown(superseded, record_only) if (kind is None or a.kind == kind) and all(c.matches(a) for c in conds)]
+        out.sort(key=lambda a: a.created_at, reverse=True)
+        for c in conds:
+            if c.op in ("<", "<=", ">", ">=") and all(isinstance(field_value(a, c.field), (int, float)) for a in out):
+                out.sort(key=lambda a: field_value(a, c.field), reverse=c.op in (">", ">="))
+                break
+        return out
+
+    def _shown(self, superseded: bool, record_only: bool) -> Iterator[Artifact]:
+        return (a for a in self.catalog.artifacts.values() if self._visible(a, superseded, record_only))
+
     # -- search ----------------------------------------------------------------------
-    def search(self, query: str, limit: int = 50, threshold: float = 0.5, superseded: bool = False, record_only: bool = False) -> list[Hit]:
+    def search(
+        self,
+        query: str,
+        limit: int = 50,
+        threshold: float = 0.5,
+        superseded: bool = False,
+        record_only: bool = False,
+        artifacts: Iterable[UUID] | None = None,
+    ) -> list[Hit]:
         """Tree nodes matching `query`, best first. Each node is matched on its title and,
-        for studies, subjects and artifacts, on their text fields and metadata."""
+        for studies, subjects and artifacts, on their text fields and metadata.
+        `artifacts`: search only the tree of these (e.g. a filter's matches)."""
         if not query.strip():
             return []
         texts = self._texts()
         hits = []
-        for root in self.tree(superseded, record_only=record_only):
+        for root in self.tree(superseded, record_only=record_only, artifacts=artifacts):
             for node, path in root.walk():
                 text = " ".join([node.title, *texts.get(node.id, [])])
                 score = trigram_score(query, text)

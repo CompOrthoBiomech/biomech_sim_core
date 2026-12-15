@@ -1,4 +1,4 @@
-"""The study dashboard (ADR-0014): fuzzy search, a study tree, artifact details and
+"""The study dashboard (ADR-0014): fuzzy search, filters on metadata values, a study tree, artifact details and
 lineage, and the 3-D result panel for HDF5 FEBio results.
 
     biomech-sim-dashboard <study root or folder of studies> ... [--server --port 8080]
@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -22,7 +23,7 @@ from trame.ui.vuetify3 import SinglePageWithDrawerLayout
 from trame.widgets import html
 from trame.widgets import vuetify3 as v3
 
-from ..catalog.browse import Browser, Node, Run, stage_graph
+from ..catalog.browse import OPS, Browser, Condition, Node, Run, field_value, stage_graph
 from ..fields import difference_array
 from ..models import Artifact
 from .convergence import ConvergencePanel, is_convergence, load_convergence
@@ -53,6 +54,16 @@ class Scope:
     workflow: str | None = None
     subject: str | None = None
     stage: str | None = None
+
+
+_MAX_MATCHES = 200  # filter matches listed (the tree shows them all)
+
+
+def _number(value: str) -> float | str:
+    try:
+        return float(value)
+    except ValueError:
+        return value  # never matches a number; the user sees no results
 
 
 _ICONS = {
@@ -106,6 +117,14 @@ class Dashboard:
                 "superseded": False,
                 "record_only": False,
                 "hits": [],
+                # Filter: artifacts of a kind whose metadata meet every condition row
+                # ({field, op, value}; incomplete rows are ignored).
+                "filter_open": [],
+                "filter_kind": None,
+                "filter_rows": [{"field": None, "op": "<", "value": ""}],
+                "filter_kinds": [],
+                "filter_fields": [],
+                "filter_n": -1,  # matches; -1: no filter
                 "tree_items": [],
                 "tree_opened": [],
                 "tree_active": [],
@@ -138,34 +157,85 @@ class Dashboard:
                 "back": None,  # {"node", "title"}: return to where a link came from
             }
         )
-        s.change("query", "superseded", "record_only")(lambda **_: self.refresh())
+        s.change("query", "superseded", "record_only", "filter_kind")(lambda **_: self.refresh())
         s.change("graph_vertical", "graph_history")(lambda **_: self._show_scope(self._scope) if self.state.main == "graph" and self._scope else None)
         s.change("runs_failed_only")(lambda **_: self._list_runs())
         # An empty tree selection (e.g. a stage opened from the graph that has no tree
         # node) keeps what is shown.
         s.change("tree_active")(lambda tree_active, **_: self.select(tree_active[0]) if tree_active else None)
         self.server.trigger("pick_stage")(self.pick_stage)
+        self.server.trigger("filter_row")(self.set_filter_row)
         self.server.controller.on_server_bind.add(self._bind_routes)
         self.refresh()
         self._build_ui()
 
     # -- tree and search -------------------------------------------------------------
     def refresh(self) -> None:
-        """Rebuild the tree (only the studies with hits while searching) and the hits."""
+        """Rebuild the tree (only the studies with hits while searching, only the
+        filter's matches while filtering) and the hits."""
         s = self.state
         superseded = bool(s.superseded)
         record_only = bool(s.record_only)
-        hits = self.browser.search(s.query or "", superseded=superseded, record_only=record_only) if s.query else []
+        b = self.browser
+        s.filter_kinds = b.kinds(superseded, record_only)
+        types = b.fields(s.filter_kind or None, superseded, record_only)
+        s.filter_fields = [{"title": f, "value": f, "subtitle": t} for f, t in types.items()]
+        conds = self._conditions(types)
+        matches = b.find(s.filter_kind or None, conds, superseded, record_only) if s.filter_kind or conds else None
+        ids = [a.id for a in matches] if matches is not None else None
+        s.filter_n = -1 if matches is None else len(matches)
+        hits = b.search(s.query or "", superseded=superseded, record_only=record_only, artifacts=ids) if s.query else []
         studies = {UUID(h.path[0].split(":", 1)[1]) for h in hits} if s.query else None
-        tree = self.browser.tree(superseded, studies, record_only=record_only)
+        tree = b.tree(superseded, studies, record_only=record_only, artifacts=ids)
         self._paths, self._nodes = {}, {}
         for root in tree:
             for node, path in root.walk():
                 self._paths[node.id], self._nodes[node.id] = path, node
         s.tree_items = [_item(n) for n in tree]
-        s.hits = [{"node": h.node, "title": h.title, "detail": h.detail, "icon": _ICONS[h.kind]} for h in hits]
+        if s.query or matches is None:
+            s.hits = [{"node": h.node, "title": h.title, "detail": h.detail, "icon": _ICONS[h.kind]} for h in hits]
+        else:  # the filter's matches, in its order, with the values it tested
+            s.hits = [self._match(a, conds) for a in matches[:_MAX_MATCHES]]
         if len(tree) == 1 and not s.tree_opened:
             s.tree_opened = [tree[0].id]
+
+    def _conditions(self, types: Mapping[str, str]) -> list[Condition]:
+        out = []
+        for row in self.state.filter_rows or []:
+            field, op, value = row.get("field"), row.get("op"), str(row.get("value") or "").strip()
+            if field and op and value:
+                out.append(Condition(field, op, value if types.get(field) != "number" else _number(value)))
+        return out
+
+    def _match(self, art: Artifact, conds: list[Condition]) -> dict[str, Any]:
+        node = f"artifact:{art.id}"
+        path = self._paths.get(node, ())
+        where = " / ".join(self._nodes[i].title.split(" — ")[0] for i in path[:-1])
+        values = " · ".join(f"{c.field.rsplit('.', 1)[-1]} {_short(field_value(art, c.field))}" for c in conds)
+        return {
+            "node": node,
+            "title": self._nodes[node].title if node in self._nodes else art.name,
+            "detail": " · ".join(x for x in (values, where) if x),
+            "icon": _ICONS["artifact"],
+        }
+
+    def set_filter_row(self, index: int | None, key: str, value: Any = None) -> None:
+        """Edit the filter's condition rows: key "field"/"op"/"value" of row `index`,
+        "add" a row, or "remove" row `index`."""
+        rows = [dict(r) for r in self.state.filter_rows or []]
+        if key == "add":
+            rows.append({"field": None, "op": "<", "value": ""})
+        elif index is not None and 0 <= index < len(rows):
+            if key == "remove":
+                rows.pop(index)
+            else:
+                rows[index][key] = value
+        self.state.filter_rows = rows or [{"field": None, "op": "<", "value": ""}]
+        self.refresh()
+
+    def clear_filter(self) -> None:
+        self.state.update({"filter_kind": None, "filter_rows": [{"field": None, "op": "<", "value": ""}]})
+        self.refresh()
 
     def reveal(self, node_id: str, back: dict[str, str] | None = None) -> None:
         """Open the tree down to a node and select it (turns on superseded artifacts if
@@ -520,8 +590,9 @@ class Dashboard:
                             hide_details=True,
                             title="Only outputs of record runs (clean, pinned code): what may be cited (ADR-0015)",
                         )
+                    self._filter_ui()
                     with v3.VList(density="compact", v_if="hits.length", classes="mb-2", max_height=280, style="overflow-y: auto"):
-                        v3.VListSubheader("{{ hits.length }} matches")
+                        v3.VListSubheader("{{ filter_n > hits.length && !query ? `first ${hits.length} of ${filter_n}` : hits.length }} matches")
                         v3.VListItem(
                             v_for="hit in hits",
                             key="hit.node",
@@ -616,6 +687,82 @@ class Dashboard:
                             classes="bms-zoom",
                             click="trigger('pick_stage', [($event.target.closest('[data-stage]') || {getAttribute: () => null}).getAttribute('data-stage')])",
                         )
+
+    def _filter_ui(self) -> None:
+        """Filter by kind and metadata values, e.g. meshes with quality.scaled_jacobian_min < 0.3."""
+        with (
+            v3.VExpansionPanels(v_model=("filter_open",), multiple=True, variant="accordion", classes="my-2"),
+            v3.VExpansionPanel(value="filter"),
+        ):
+            v3.VExpansionPanelTitle(
+                "{{ filter_n < 0 ? 'Filter by kind and metadata' : `Filter: ${filter_n} artifact${filter_n === 1 ? '' : 's'}` }}",
+                classes="text-body-2",
+            )
+            with v3.VExpansionPanelText():
+                v3.VSelect(
+                    v_model=("filter_kind",),
+                    items=("filter_kinds",),
+                    label="Kind",
+                    clearable=True,
+                    density="compact",
+                    hide_details=True,
+                    classes="mb-2",
+                )
+                # One condition per row: the field on its own line (paths are long), then
+                # the operator, the value and a remove button.
+                with html.Div(v_for="(row, i) in filter_rows", key="i", classes="mb-2"):
+                    v3.VAutocomplete(
+                        model_value=("row.field",),
+                        update_modelValue="trigger('filter_row', [i, 'field', $event])",
+                        items=("filter_fields",),
+                        item_props=True,
+                        label="Field",
+                        clearable=True,
+                        density="compact",
+                        hide_details=True,
+                        classes="mb-1",
+                    )
+                    with html.Div(classes="d-flex align-center", style="gap: 4px"):
+                        v3.VSelect(
+                            model_value=("row.op",),
+                            update_modelValue="trigger('filter_row', [i, 'op', $event])",
+                            items=("filter_ops", list(OPS)),
+                            density="compact",
+                            hide_details=True,
+                            style="flex: 0 0 120px",
+                        )
+                        v3.VTextField(
+                            model_value=("row.value",),
+                            update_modelValue="trigger('filter_row', [i, 'value', $event])",
+                            label="Value",
+                            density="compact",
+                            hide_details=True,
+                            debounce=400,
+                            style="flex: 1 1 0; min-width: 0",
+                        )
+                        v3.VBtn(
+                            icon="mdi-close",
+                            variant="text",
+                            size="small",
+                            density="comfortable",
+                            title="Remove this condition",
+                            click="trigger('filter_row', [i, 'remove'])",
+                        )
+                with html.Div(classes="d-flex"):
+                    v3.VBtn(
+                        "And ...",
+                        prepend_icon="mdi-plus",
+                        variant="text",
+                        size="small",
+                        click="trigger('filter_row', [null, 'add'])",
+                        title="Add a condition; an artifact must meet all of them",
+                    )
+                    v3.VSpacer()
+                    v3.VBtn("Clear", variant="text", size="small", click=self.clear_filter, disabled=("filter_n < 0",))
+                html.Div(
+                    "Numbers compare as numbers (< 0.3); text exactly (==) or by part (contains). Matches are listed worst first for < and >.",
+                    classes="text-caption text-medium-emphasis mt-1",
+                )
 
     def _details(self) -> None:
         """The details column: title (+ download), the panel's controls, the details."""
@@ -760,6 +907,11 @@ def _ref(b: Browser, art: Artifact, studies: Studies) -> dict[str, str]:
 
 def _value(v: Any) -> str:
     return str(getattr(v, "value", v))
+
+
+def _short(v: Any) -> str:
+    """A value for a one-line list: floats to 4 significant digits."""
+    return f"{v:.4g}" if isinstance(v, float) else _value(v)
 
 
 def _size(n: int) -> str:

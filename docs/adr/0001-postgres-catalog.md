@@ -16,7 +16,8 @@ human-readable reference.
 
 ## Consequences
 + ACID transactions make "activity + outputs" atomic.
-+ JSONB + GIN index allows queries like "all meshes with min_scaled_jacobian < 0.2".
++ JSONB + GIN index allows queries like "all meshes with `quality.scaled_jacobian_min` < 0.2"
+  (the same filter works without a server: `Browser.find`, ADR-0014 update 2026-12-15).
 + Mature backups, roles (RBAC), row-level security, managed offerings with BAAs.
 - Requires a server; HPC compute nodes without network need a spool-and-sync mode (open question).
 

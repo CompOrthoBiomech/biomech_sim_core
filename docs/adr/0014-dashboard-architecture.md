@@ -145,6 +145,27 @@
    - `biomech-sim-viewer` stays as a one-study shell around it; `biomech-sim-dashboard`
      is the full app.
 
+## Update 2026-12-15: filters on metadata values
+Fuzzy search matches text only, so it cannot answer "every mesh whose worst element has
+a scaled Jacobian below 0.3". `catalog.browse` gains filters:
+
+- `Condition(field, op, value)`: a dotted path into an artifact's metadata
+  (`quality.scaled_jacobian_min`, `solver.name`) or `labels.<key>`; operators `<`,
+  `<=`, `>`, `>=`, `==`, `!=`, `contains`. Numbers compare as numbers, text exactly,
+  alphabetically or by substring; an artifact without the field never matches.
+- `Browser.find(kind, conditions)` returns the matching artifacts (current only unless
+  asked), worst first for a `<`/`>` condition; `Browser.kinds()` and `Browser.fields(kind)`
+  list what can be filtered, with each field's type.
+- The dashboard's *Filter by kind and metadata* panel builds the conditions (an artifact
+  must meet all of them), lists the matches with the values tested, and narrows the
+  tree to them; text search then works within the matches.
+
+They run on the in-memory catalog, so they need no database, from spools or a
+`PostgresCatalog.snapshot()`. With a shared catalog, the same filter is a JSONB query
+(`(metadata->'quality'->>'scaled_jacobian_min')::float < 0.3`) served by the GIN index
+of ADR-0001; a Postgres-backed `find` can translate conditions to that when catalogs
+grow too large to load.
+
 ## Consequences
 + No data service has to exist before the dashboard is useful: the local mode works
   today, against the spools and the mounted blob store.

@@ -49,13 +49,18 @@ def run_mysolver(ctx: WorkflowContext, subject: str, model_handle: Path, params:
     model = ArtifactHandle.read(model_handle).one("model")
     tracker = ctx.tracker(tools=[ToolVersion(name="mysolver", version="2.1")])
     with tracker.activity(
-        "run_mysolver", "simulation",
-        subject_id=ctx.subject_id(subject), parameters=params, code_ref=f"{__name__}:run_mysolver",
+        "run_mysolver",
+        "simulation",
+        subject_id=ctx.subject_id(subject),
+        parameters=params,
+        code_ref=f"{__name__}:run_mysolver",
     ) as act:
-        model_path = act.use(model, role="model")       # a read-only copy, in the step's work folder
+        model_path = act.use(model, role="model")  # a read-only copy, in the step's work folder
         subprocess.run(["mysolver", str(model_path), "-o", "result.h5"], cwd=act.workdir, check=True)
         result = act.produce(
-            act.workdir / "result.h5", name="result", format=FileFormat.HDF5,
+            act.workdir / "result.h5",
+            name="result",
+            format=FileFormat.HDF5,
             metadata=SimulationResultMeta(solver=SolverRef(name="other", version="2.1"), converged=True),
         )
     ArtifactHandle(activity_id=act.id, artifacts={"result": result}).write(out)

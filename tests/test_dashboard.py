@@ -45,6 +45,45 @@ def test_studies_tree_search_and_lineage(study):
     assert entry is not None and studies.result_entry(seg) is None
 
 
+def test_conditions_compare_numbers_text_and_labels():
+    from biomech_sim_core.catalog.browse import Condition, field_value
+    from biomech_sim_core.models import Artifact, FileFormat, MeshMeta
+
+    def mesh(sj: float, **labels: str) -> Artifact:
+        meta = MeshMeta(n_points=8, n_cells=1, cell_types=["hex8"], quality={"scaled_jacobian_min": sj})
+        return Artifact(
+            study_id=UUID(int=1), name="m", digest="sha256:" + "0" * 64, size_bytes=1, format=FileFormat.VTU, metadata=meta, labels=labels
+        )
+
+    poor, good = mesh(0.21, structure="medial_meniscus"), mesh(0.6)
+    below = Condition("quality.scaled_jacobian_min", "<", 0.3)
+    assert below.matches(poor) and not below.matches(good)
+    assert Condition("quality.scaled_jacobian_min", ">=", "0.6").matches(good)  # typed text is read as a number
+    assert Condition("labels.structure", "contains", "MENISC").matches(poor)
+    assert not Condition("labels.structure", "==", "x").matches(good)  # no such label: never matches
+    assert Condition("cell_types", "contains", "hex8").matches(good) is False  # lists are not compared
+    assert Condition("n_cells", "==", 1).matches(good) and field_value(good, "quality.nope") is None
+    with pytest.raises(ValueError, match="unknown operator"):
+        Condition("x", "~", 1)  # ty: ignore[invalid-argument-type]
+
+
+def test_find_filters_current_artifacts_by_kind_and_metadata(study):
+    from biomech_sim_core.catalog.browse import Condition
+    from biomech_sim_core.dashboard.results import Studies
+
+    b = Studies.load([study]).browser()
+    assert b.kinds() == ["other", "simulation_result"]
+    fields = b.fields("simulation_result")
+    assert fields["converged"] == "bool" and fields["solver.name"] == "text" and "kind" not in fields
+    converged = [Condition("converged", "==", "true"), Condition("solver.version", "contains", "4.13")]
+    [current] = b.find("simulation_result", converged)
+    assert b.current.get(current.id) == "knee007"
+    assert len(b.find("simulation_result", converged, superseded=True)) == 2
+    assert b.find("simulation_result", [Condition("solver.name", "==", "abaqus")]) == []
+    [root] = b.tree(artifacts=[current.id])  # the tree of just the matches
+    assert [n.artifact for n, _ in root.walk() if n.artifact] == [current]
+
+
 def test_dashboard_selects_and_views_a_result(study):
     pytest.importorskip("trame")
     from biomech_sim_core.dashboard.app import Dashboard, study_roots
@@ -81,6 +120,23 @@ def test_dashboard_selects_and_views_a_result(study):
     dash.panel.focus("element:stress", "xx", 2.0, 1.0, ["block"], label="QoI")
     assert dash.panel.get("time_index") == 1 and dash.panel.get("baseline") == 0
     assert dash.panel.result_view.range == pytest.approx((1.0, 2.0), abs=0.02)  # (2, 4) at t = 2 minus (1, 2) at t = 1 (robust range)
+
+    # the filter: matches listed with the values tested; the tree shows only them
+    s.query = ""
+    s.filter_kind = "simulation_result"
+    dash.set_filter_row(0, "field", "converged")
+    dash.set_filter_row(0, "op", "==")
+    dash.set_filter_row(0, "value", "true")
+    assert s.filter_n == 1 and s.hits[0]["detail"].startswith("converged True · demo / demo_wf")
+    assert [i["title"] for i in s.tree_items] == ["demo — Demo knee"]
+    dash.set_filter_row(None, "add")
+    dash.set_filter_row(1, "field", "solver.name")
+    dash.set_filter_row(1, "value", "abaqus")  # op "<" on text: alphabetical, "febio" < "abaqus" is false
+    assert s.filter_n == 0 and s.tree_items == []
+    dash.set_filter_row(1, "remove")
+    assert s.filter_n == 1 and len(s.filter_rows) == 1
+    dash.clear_filter()
+    assert s.filter_n == -1 and s.filter_kind is None
 
     dash.reveal(s.upstream[0]["node"])  # follow lineage to the segmentation: no preview for this format
     assert s.main == "" and s.detail["title"] == "segmentation" and not dash.panel.get("loaded")
