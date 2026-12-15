@@ -146,12 +146,13 @@ CREATE INDEX artifact_subject_kind ON artifact (subject_id, kind);
 CREATE INDEX artifact_generated_by ON artifact (generated_by);
 CREATE INDEX artifact_metadata_gin ON artifact USING gin (metadata jsonb_path_ops);
 
--- PROV used
+-- PROV used. position keeps Activity.inputs in order (release manifests hash it).
 CREATE TABLE activity_input (
     activity_id uuid NOT NULL REFERENCES activity(id),
+    position    int  NOT NULL,
     artifact_id uuid NOT NULL REFERENCES artifact(id),
     role        text NOT NULL,
-    PRIMARY KEY (activity_id, artifact_id, role)
+    PRIMARY KEY (activity_id, position)
 );
 CREATE INDEX activity_input_artifact ON activity_input (artifact_id);
 

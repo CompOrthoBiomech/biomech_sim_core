@@ -1,9 +1,9 @@
 """Read-side catalog queries for the dashboard and notebooks (ADR-0014): fuzzy search,
 the study tree and lineage.
 
-`Browser` works on an `InMemoryCatalog`, e.g. loaded from study spools while the
-Postgres catalog is a stub. The Postgres catalog should provide the same methods
-with SQL: `pg_trgm` `word_similarity` for `search` (see the trigram indexes in
+`Browser` works on an `InMemoryCatalog`, loaded from study spools or from
+`PostgresCatalog.snapshot()` (ADR-0025). A Postgres-backed browser could later do the
+same with SQL: `pg_trgm` `word_similarity` for `search` (see the trigram indexes in
 `schema.sql`), and `upstream_artifacts()`/`downstream_artifacts()` for lineage.
 `trigram_score` follows pg_trgm's tokenising, so both rank results alike.
 

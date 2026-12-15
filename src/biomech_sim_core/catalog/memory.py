@@ -38,11 +38,13 @@ class InMemoryCatalog:
         self.tombstone_reasons: dict[UUID, str] = {}
 
     # --- registry
+    # Every workflow run re-sends its study and subjects: the first record stands
+    # (its created_at is the study's), as in PostgresCatalog.
     def add_study(self, study: Study) -> None:
-        self.studies[study.id] = study
+        self.studies.setdefault(study.id, study)
 
     def add_subject(self, subject: Subject) -> None:
-        self.subjects[subject.id] = subject
+        self.subjects.setdefault(subject.id, subject)
 
     def upsert_agent(self, agent: Agent) -> None:
         self.agents[agent.id] = agent

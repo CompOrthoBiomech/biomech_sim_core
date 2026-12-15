@@ -248,14 +248,38 @@ def _show(spool_dir: Path) -> None:
             print(f"  final: {art.name} <- {chain}")
 
 
+def _ingest(spool_dir: Path, database_url: str | None, keep: bool) -> None:
+    """Replay a spool into PostgreSQL (ADR-0001, ADR-0008)."""
+    from ..config import Settings
+    from .postgres import PostgresCatalog
+
+    url = database_url or (s.get_secret_value() if (s := Settings().database_url) else None)
+    if not url:
+        raise SystemExit("no database: pass --database-url or set BIOMECH_SIM_DATABASE_URL")
+    catalog = PostgresCatalog(url)
+    n = 0
+    for d in (spool_dir / "done", spool_dir):  # records ingested elsewhere before, then pending
+        if d.is_dir():
+            n += ingest_spool(d, catalog, move=not keep and d == spool_dir)
+    left = sorted(spool_dir.glob("*.json"))
+    print(f"{n} records ingested from {spool_dir}" + (f"; {len(left)} left in the spool (inputs missing)" if left and not keep else ""))
+
+
 if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser(description="Inspect or ingest a provenance spool.")
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("show", help="summarise without moving files").add_argument("spool_dir", type=Path)
+    ing = sub.add_parser("ingest", help="replay into PostgreSQL; ingested files move to done/ (re-ingest is harmless)")
+    ing.add_argument("spool_dir", type=Path)
+    ing.add_argument("--database-url", help="postgresql://... (default: BIOMECH_SIM_DATABASE_URL)")
+    ing.add_argument("--keep", action="store_true", help="leave the files where they are")
     args = parser.parse_args()
-    _show(args.spool_dir)
+    if args.cmd == "ingest":
+        _ingest(args.spool_dir, args.database_url, args.keep)
+    else:
+        _show(args.spool_dir)
 
 
 __all__ = ["SpoolCatalog", "TombstoneRecord", "ingest_spool"]

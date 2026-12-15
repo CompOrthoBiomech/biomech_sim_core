@@ -35,7 +35,7 @@ then the decision records in [`docs/adr/`](docs/adr/).
 ```bash
 uv sync --group dev
 uv run pytest
-docker compose up -d   # PostgreSQL for when PostgresCatalog is implemented
+docker compose up -d   # local PostgreSQL 17 (schema applied on first start); its tests skip without it
 ```
 
 Try the end-to-end demo workflow: see [`workflows/knee_fe/README.md`](workflows/knee_fe/README.md).

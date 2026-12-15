@@ -1,7 +1,7 @@
 # ADR-0001: PostgreSQL as the metadata & lineage catalog
 
 - **Status:** Accepted
-- **Date:** 2026-11-18
+- **Date:** 2026-11-18 (implemented 2026-12-15: ADR-0025)
 
 ## Context
 Metadata is heterogeneous (per-kind fields) but lineage is relational/graph-shaped and

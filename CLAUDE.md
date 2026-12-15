@@ -70,6 +70,10 @@ Read before designing anything: `docs/requirements.md`, `docs/architecture.md`,
   results only: `uv run biomech-sim-viewer workflows/knee_contact`. Add `--server --port 8080`
   to skip opening a browser.
 - Inspect provenance: `uv run python -m biomech_sim_core.catalog.spool show <spool_dir>`
+- Ingest a spool into PostgreSQL (ADR-0025; idempotent, files move to `done/` unless `--keep`):
+  `uv run python -m biomech_sim_core.catalog.spool ingest <spool_dir> --database-url postgresql://biomech_sim:biomech_sim@localhost:5432/biomech_sim`
+  (or set `BIOMECH_SIM_DATABASE_URL`). `tests/test_postgres_catalog.py` needs `docker compose up -d`
+  (else skipped); after a `schema.sql` change, recreate the dev DB: `docker compose down -v && docker compose up -d`.
 - Archived external sources (ADR-0022): a subject's `segmentation` may be a mask folder
   (`{masks: <folder>, compose: {structure: file}}`), ingested losslessly (cropped uint8 NRRD,
   SHA-256 per raw file); robotic joint tests via `steps.ingest.joint_mechanics` (simVITRO;
