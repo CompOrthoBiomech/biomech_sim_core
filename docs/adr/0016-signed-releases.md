@@ -35,7 +35,7 @@
    bytes.
 4. **Keys: the signer's own SSH key, via `ssh-keygen -Y sign`** with namespace
    `biomech-sim-release`.
-   - No new infrastructure: OpenSSH is everywhere (Kamiak, laptops) and git already
+   - No new infrastructure: OpenSSH is everywhere (clusters, laptops) and git already
      signs commits the same way. ssh-agent handles passphrases.
    - Each study repo keeps an `allowed_signers` file that maps principals (e.g. an
      email) to public keys, reviewed like any other commit.
@@ -85,7 +85,7 @@
 - **A lab-wide signing key on the catalog VM:** easier to verify, but it loses *who*
   approved, and anyone with server access can sign. Rejected.
 - **GPG:** works, but brings its own keyrings and web-of-trust. SSH keys already
-  exist for Kamiak and GitHub. Rejected.
+  exist for the cluster and GitHub. Rejected.
 - **Signing every activity on compute nodes:** puts keys on shared HPC nodes and is
   mostly redundant with signing at release. Rejected.
 - **Atomic (atomic.dev) as the provenance store:** it tracks code changes, not data

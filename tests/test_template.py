@@ -10,8 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 #: Files the template owns verbatim: a study gets them, and `copier update` changes them.
 SHARED = [
     "Snakefile",
-    "profiles/kamiak/config.yaml",
-    "config/kamiak.yaml",
+    "profiles/slurm/config.yaml",
+    "config/cluster.yaml",
     "profiles/remote/config.yaml",
     "config/remote.yaml",
     ".gitignore",

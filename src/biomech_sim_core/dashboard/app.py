@@ -4,7 +4,7 @@ lineage, and the 3-D result panel for HDF5 FEBio results.
     biomech-sim-dashboard <study root or folder of studies> ... [--server --port 8080]
 
 Local mode: the provenance is loaded from each study's spool and blobs are read in
-place from its blob store (e.g. on the CougShare mount); only what is shown is read.
+place from its blob store (e.g. on a mounted group share); only what is shown is read.
 """
 
 from __future__ import annotations

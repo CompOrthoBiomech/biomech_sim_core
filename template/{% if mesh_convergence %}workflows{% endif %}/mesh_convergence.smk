@@ -13,7 +13,7 @@
 # and reuses the production workflow's segmentation and B-rep handles:
 #
 #   uv run snakemake -s workflows/mesh_convergence.smk --profile profiles/local -n
-#   uv run snakemake -s workflows/mesh_convergence.smk --profile profiles/kamiak
+#   uv run snakemake -s workflows/mesh_convergence.smk --profile profiles/slurm
 #
 # Runs are recorded as workflow "<workflow_name>_mesh_convergence" and the comparison
 # as a `verification` activity per subject.

@@ -150,4 +150,4 @@ def test_the_remote_profiles_config_is_valid():
     import yaml
 
     text = (Path(__file__).resolve().parents[1] / "template/config/remote.yaml").read_text()
-    assert RemoteConfig.model_validate(yaml.safe_load(text)["remote_febio"]).host == "win-compute"
+    assert RemoteConfig.model_validate(yaml.safe_load(text)["remote_febio"]).host == "biomech-solver"

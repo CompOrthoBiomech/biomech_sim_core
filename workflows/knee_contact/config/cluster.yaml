@@ -1,0 +1,19 @@
+# Overrides for a cluster with shared storage: the slurm profile adds this file to
+# config/config.yaml (or: --configfile config/config.yaml config/cluster.yaml).
+# Paths come from your environment, so the same file works at every site:
+#   BIOMECH_SIM_SHARED   lab storage that every node sees, e.g. a project or lab folder
+#   BIOMECH_SIM_SCRATCH  fast scratch space for work folders
+# A run stops if either is unset (see "Adapting to your site" in the docs).
+storage:
+  blob_root: $BIOMECH_SIM_SHARED/biomech_sim/blobs
+  spool_dir: $BIOMECH_SIM_SHARED/biomech_sim/spool
+  delta_root: $BIOMECH_SIM_SHARED/biomech_sim/tables
+  scratch_root: $BIOMECH_SIM_SCRATCH/biomech_sim
+
+febio:
+  executable: febio4   # on the nodes' PATH (e.g. after `module load`), or an absolute path / container
+
+# Production runs: refuse to start from uncommitted code or a local-path
+# biomech_sim_core install, so every run traces back to exact commits.
+provenance:
+  require_clean_tree: true

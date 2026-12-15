@@ -15,7 +15,8 @@ knee_contact/
     flexion.yaml               the flexion load case (overrides config.yaml's joint phases)
     joint_mechanics.yaml       where the robotic test export is, and its source
     remote.yaml                the machine FEBio runs on for profiles/remote
-  profiles/                    Snakemake profiles: local, remote (FEBio over SSH), kamiak (Slurm)
+    cluster.yaml               storage and scratch paths for profiles/slurm
+  profiles/                    Snakemake profiles: local, remote (FEBio over SSH), slurm (Slurm cluster)
   steps/model_definition.py    the FE model: the study's own science
   scripts/                     fetching the input data
   data/                        input data (not in git)
@@ -77,6 +78,9 @@ The same workflow runs in three places, chosen by the Snakemake profile:
 |---|---|---|
 | `profiles/local` | everything on this machine | a workstation with FEBio |
 | `profiles/remote` | FEBio solves on another machine over SSH, the rest here | a larger solver machine ({doc}`../adr/0018-remote-solves-over-ssh`) |
-| `profiles/kamiak` | every step as a Slurm job | an HPC cluster; compute nodes need no database ({doc}`../adr/0008-storage-and-hpc`) |
+| `profiles/slurm` | every step as a Slurm job | an HPC cluster; compute nodes need no database ({doc}`../adr/0008-storage-and-hpc`) |
+
+Site details (partition, account, storage paths, the solver machine's address) stay out
+of the study repo: see {doc}`../site`.
 
 The record run used `profiles/remote`, with FEBio on a 24-core workstation.

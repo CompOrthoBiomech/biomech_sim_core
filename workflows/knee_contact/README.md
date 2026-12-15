@@ -167,16 +167,21 @@ If you stop a run (Ctrl-C) or it is killed, nothing it made is used: the next ru
 the results before it. To continue from its finished steps instead, for a draft, add
 `--config provenance='{resume_aborted: true}'`.
 
-## Kamiak
+## Slurm cluster
 
 ```bash
-uv run snakemake --profile profiles/kamiak      # inside tmux/screen on a login node
+uv run snakemake --profile profiles/slurm       # inside tmux/screen on a login node
 ```
 
-The profile adds `config/kamiak.yaml` (lab storage + scratch paths - edit `<lab>`)
-and Slurm resources (FEBio: 8 cores, 16 GB, 12 h - adjust). TODOs to confirm on
-first use: partition/account names, scratch path, how FEBio is provided
-(module or Apptainer image). Compute nodes never need database access.
+The profile adds `config/cluster.yaml` and Slurm resources (FEBio: 8 cores, 16 GB, 12 h -
+adjust). `config/cluster.yaml` puts the blob store and spool under `$BIOMECH_SIM_SHARED`
+(backed-up group storage) and FEBio's working files under `$BIOMECH_SIM_SCRATCH`; set both
+in your shell (the run stops if one is unset). Partition/account and how FEBio is provided
+(module or Apptainer image) are site settings: keep them in a site profile outside the
+repo (`--profile <site>`, see "Adapting to your site" in the biomech_sim_core docs).
+It also sets `provenance.require_clean_tree: true`: the run refuses to start with
+uncommitted changes or a local-path `biomech_sim_core`, so every result traces back to
+exact commits. Compute nodes never need database access.
 
 ## Known issues
 

@@ -29,10 +29,10 @@ apply: nothing may depend on someone remembering to sync pointer files or submod
   Both are deliberate, committed changes.
 - **Reference workflows stay here.** `workflows/knee_fe` and `workflows/knee_contact` run
   against the working-tree core. `tests/test_template.py` fails if their shared files
-  (Snakefile, Kamiak profile/config, .gitignore) drift from `template/`.
+  (Snakefile, Slurm profile, cluster config, .gitignore) drift from `template/`.
   `knee_contact` is the template's worked example.
 - **Production runs are pinned.** With `provenance.require_clean_tree: true` (set by
-  the Kamiak config), `WorkflowContext.register_run` refuses to start if:
+  `config/cluster.yaml`), `WorkflowContext.register_run` refuses to start if:
   - the study repo has uncommitted changes to tracked files;
   - the study is not a git checkout;
   - biomech_sim_core is installed from a local directory (the editable dev override).
@@ -58,7 +58,7 @@ apply: nothing may depend on someone remembering to sync pointer files or submod
 - Follow-ups:
   - Tag core releases (`v0.x.y`) and default `core_rev` to the latest tag.
   - CI should run both reference workflows (FEBio needed) and a `copier copy` smoke test.
-  - The GitHub repo must be reachable from Kamiak: https if public, ssh keys if private.
+  - The GitHub repo must be reachable from the cluster: https if public, ssh keys if private.
 
 ## Alternatives considered
 - **Studies as directories in this repo:** this repo's history fills with study churn,

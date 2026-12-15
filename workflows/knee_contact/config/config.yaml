@@ -11,10 +11,10 @@ study:
   agreements: ["Open Knee(s) data: cite the project (https://simtk.org/projects/openknee)"]
 
 storage:
-  blob_root: .biomech_sim/blobs   # Kamiak: /data/lab/<lab>/biomech_sim/blobs
-  spool_dir: .biomech_sim/spool   # Kamiak: /data/lab/<lab>/biomech_sim/spool
+  blob_root: .biomech_sim/blobs   # cluster: config/cluster.yaml
+  spool_dir: .biomech_sim/spool   # cluster: config/cluster.yaml
   delta_root: .biomech_sim/tables
-  scratch_root: .biomech_sim/scratch   # Kamiak: a scratch workspace
+  scratch_root: .biomech_sim/scratch   # cluster: config/cluster.yaml
 
 # Structures in the model and their label values in the composed segmentation. The
 # specimen's patella and patellar cartilage are segmented too, but left out.

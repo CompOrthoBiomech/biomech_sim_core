@@ -34,7 +34,7 @@
    - Only handles the aborted run wrote or deleted are put back, so another workflow
      running in the same study is not affected.
    - If steps of a killed run are still going, the next run refuses to start.
-   - On another machine (e.g. another Kamiak login node) a dead run cannot be told from
+   - On another machine (e.g. another cluster login node) a dead run cannot be told from
      a living one. `python -m biomech_sim_core.maintenance settle <study> --force` says
      that it is dead.
 5. **Resuming is explicit:** `--config provenance='{resume_aborted: true}'` continues from

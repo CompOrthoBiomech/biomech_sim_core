@@ -15,6 +15,9 @@ Read before designing anything: `docs/requirements.md`, `docs/architecture.md`,
   xplt -> HDF5 converter. Adapter notes: `adapters/febio.py`, ADR-0010.
 - Storage and HPC deployment (Slurm, compute nodes without DB access -> `catalog/spool.py`):
   ADR-0008. Remote FEBio solves over SSH (`--profile profiles/remote`): ADR-0018.
+  Site specifics (cluster, storage, hosts) never go in this repo: studies read them from
+  `$BIOMECH_SIM_SHARED`/`$BIOMECH_SIM_SCRATCH`, a site Snakemake profile, the SSH alias
+  `biomech-solver` and `BIOMECH_SIM_DATABASE_URL` (`docs/site.md`).
 - Site- and owner-specific context, if present, is in `CLAUDE.local.md` (gitignored).
 
 ## Non-negotiable invariants

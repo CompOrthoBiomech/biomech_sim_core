@@ -5,7 +5,7 @@
 
 ## Context
 Owner finds plain Python easier to grasp but worries it invites human error;
-Snakemake is appealing for Slurm (Kamiak) and cloud portability.
+Snakemake is appealing for Slurm (the group's cluster) and cloud portability.
 
 ## Decision
 Use both, each for what it is good at:

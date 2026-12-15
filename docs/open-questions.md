@@ -7,16 +7,12 @@ Owner answers are inline; `>` blocks record the resulting decision. Agents: ask 
    > **Resolved (2026-11-18):** `Study.anatomical_regions` + `facial_reidentification_reviewed`; head/neck regions are rejected (model + DB CHECK) until reviewed. ADR-0006.
 2. **Compute:** which HPC cluster / scheduler? Is outbound network available on compute
    nodes (affects whether activities can write to Postgres directly or must spool & sync)?
-   We don't know yet. We can request access to the Kamiak cluster at Washington State University. We haven't budget for S3 storage or EC2 compute, but this may also be an option.
-   > **Proposed:** Kamiak (Slurm). Compute nodes use `SpoolCatalog`, so network access is not required. ADR-0008.
-   Owner (2026-11-19): Kamiak does not support database hosting.
-   > **Resolved:** Postgres lives off-cluster; Kamiak jobs always use `SpoolCatalog`, ingested from the login node or the DB host. ADR-0008.
+   Owner: a shared university Slurm cluster; no budget for cloud storage or compute (S3/EC2 remain an option). The cluster does not host databases.
+   > **Resolved:** Slurm cluster; Postgres lives off-cluster, and cluster jobs always use `SpoolCatalog`, ingested from the login node or the DB host. ADR-0008.
 3. **Storage:** where do blobs live at lab tier (NAS path, institutional S3, cloud)? Budget?
-   Currently, I store our DVC remotes on our Microsoft storage referred to as CougShare. I am not sure what platform that is built on. Again, we don't have budget specifically allocated for storage. Kamiak is again an option, there is documentation on the web.
-   > **Proposed:** filesystem blob store on Kamiak lab storage; CougShare (campus-IT SMB server) as replica/archive. ADR-0008.
-   Owner (2026-11-19): options are a rented WSU ITS virtual server; the existing lab VM (hosts Subversion); or a Windows compute workstation (UPS, but no RAID/redundant PSU; 1 Gbps network with occasional slowdowns) as a last resort.
-   > **Proposed:** WSU ITS VM first, existing SVN VM second, Windows workstation last. The catalog is metadata only (small), so a modest VM suffices. ADR-0008.
-   > **Still open:** is CougShare approved for our data classification? ITS VM cost/specs; does the SVN VM have spare capacity and backups?
+   Owner: DVC remotes currently live on a campus-IT file share (SMB); no budget allocated for storage; the cluster's group storage is an option. Postgres host options: a rented central-IT VM, an existing group VM, or a compute workstation as a last resort.
+   > **Proposed:** filesystem blob store in cluster group storage; the campus share as replica/archive. Central-IT VM first for Postgres; the catalog is metadata only (small), so a modest VM suffices. ADR-0008.
+   > **Still open (per site):** is the campus share approved for the data classification? VM cost/specs. Each site records its answers outside this repo ("Adapting to your site").
 4. **Multi-site:** single lab or multi-institution sharing? (federation, auth/SSO)
    Some projects will be internal while others multi-institutional. We are part of the KneeHub project, which has one foreign collaborator from New Zealand.
    > **Proposed:** share frozen `Release`s exported as RO-Crate (de-identified only) - e.g. via SimTK for KneeHub - rather than federating the live catalog. Record DUAs/transfer agreements in `Study.agreements`.
@@ -37,4 +33,4 @@ Owner answers are inline; `>` blocks record the resulting decision. Agents: ask 
 9. **UI:** is a web catalog browser needed (FastAPI + Girder-style UI / trame), or CLI + notebooks enough?
    I had a look at girder a while back. Given it is kitware it appeals to me, but I'm not sure if it is the right tool for the job. I use trame often for interactive web apps with 3-D visualization. This may be a nice tool for some studies, but a dashboard that enables searching, relationships queuries, etc. is probably for important on the browser side.
    > **Proposed (not yet an ADR):** a read-only FastAPI service over the catalog first (search, lineage, V&V40 queries; also usable from notebooks). Browser UI on top - trame is a reasonable choice given familiarity and lets 3-D previews of meshes/results sit next to lineage. Girder is a file/folder/metadata store; it would duplicate the catalog rather than complement it, so not recommended as the core.
-   > **Decided (ADR-0014):** one trame app (search, tree, metadata, lineage, 3-D previews) over library query functions (`catalog.browse`); FastAPI only once a non-Python client needs it. Runs locally (CougShare mount + VPN) or hosted on the ITS VM.
+   > **Decided (ADR-0014):** one trame app (search, tree, metadata, lineage, 3-D previews) over library query functions (`catalog.browse`); FastAPI only once a non-Python client needs it. Runs locally (campus-share mount + VPN) or hosted on the catalog VM.

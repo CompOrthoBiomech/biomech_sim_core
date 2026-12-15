@@ -32,7 +32,7 @@ def test_spool_roundtrip_preserves_lineage(tmp_path, env):
     """Compute node writes JSON records; login node ingests them into the catalog."""
     store = LocalBlobStore(tmp_path / "blobs")
     spool = SpoolCatalog(tmp_path / "spool")
-    study = Study(slug="kamiak", title="HPC run")
+    study = Study(slug="hpc_study", title="HPC run")
     tracker = Tracker(spool, store, study.id, environment=env, scratch_root=tmp_path)
 
     img = tmp_path / "ct.nrrd"

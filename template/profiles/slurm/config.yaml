@@ -1,0 +1,36 @@
+# Snakemake profile for a Slurm cluster. Requires snakemake-executor-plugin-slurm.
+#   uv run snakemake --profile profiles/slurm
+# Run the main snakemake process on a login node inside tmux/screen (it only submits
+# and watches jobs), or submit it as a long, 1-core Slurm job itself.
+#
+# Site settings (partition, account, resources) differ between clusters: set them
+# below, or keep a copy of this profile with your site's values in
+# ~/.config/snakemake/<site>/ and run --profile <site> (see "Adapting to your site"
+# in the docs). Shared storage paths come from config/cluster.yaml.
+executor: slurm
+jobs: 50
+latency-wait: 60          # shared filesystem lag between nodes
+rerun-incomplete: true
+retries: 1
+configfile:
+  - config/config.yaml
+  - config/cluster.yaml
+
+default-resources:
+  # slurm_partition: ""    # your site's partition, if it needs one
+  # slurm_account: ""      # your site's account, if it needs one
+  runtime: 60              # minutes
+  mem_mb: 4000
+  cpus_per_task: 1
+
+set-threads:
+  run_febio: 8
+
+set-resources:
+  kneemesh_mesh:
+    runtime: 120
+    mem_mb: 8000
+  run_febio:
+    runtime: 720
+    mem_mb: 16000
+    cpus_per_task: 8

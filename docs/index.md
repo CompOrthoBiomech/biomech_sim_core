@@ -20,7 +20,8 @@ converged mesh, a flexion simulation and robotic test data.
 **Learn:** [install and start a study](getting-started.md), then the
 [walkthrough](walkthrough/index.md) in six short chapters: the study repository,
 the production workflow, what provenance it recorded, mesh convergence, flexion, and
-ingesting robotic test data.
+ingesting robotic test data. Then [adapt it to your site](site.md): cluster, storage,
+solver machine and database, kept outside the public repositories.
 
 **Understand:** the [architecture](architecture.md), the [requirements](requirements.md)
 it answers, and the [decision records](adr/index.md) behind each design choice.
@@ -33,6 +34,7 @@ it answers, and the [decision records](adr/index.md) behind each design choice.
 
 getting-started
 walkthrough/index
+site
 ```
 
 ```{toctree}

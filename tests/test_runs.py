@@ -232,7 +232,7 @@ def test_settle_asks_before_judging_another_machine(s, capsys):
     s.step(ctx, "a", "a2")
     die(ctx)
     [journal] = journals(s.root)
-    journal.update(host="kamiak-login1")
+    journal.update(host="cluster-login1")
     s.ctx().prepare()
     assert s.content()["a"] == "a2" and "has not ended" in capsys.readouterr().out
     settle_study(s.root, force=False)

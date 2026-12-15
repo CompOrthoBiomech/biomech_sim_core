@@ -27,7 +27,7 @@ validation evidence. A V&V40 matrix would also have to span studies.
    - `workflows/<name>.smk`, run from the study root with
      `uv run snakemake -s workflows/<name>.smk --profile profiles/<profile>`;
    - `config/<name>.yaml`, read on top of `config/config.yaml`. It holds only its own
-     top-level section, so the Kamiak profile's `configfile` list (which re-applies
+     top-level section, so the Slurm profile's `configfile` list (which re-applies
      `config.yaml`) can't override it.
 
    The sub-workflow records its runs as `workflow_name = "<study workflow_name>_<name>"`.
@@ -36,7 +36,7 @@ validation evidence. A V&V40 matrix would also have to span studies.
    Snakefile, so if production has already run, it reuses those exact artifacts instead
    of making copies. Its own outputs go under `handles/<name>/`.
    Rule names match production where the job is the same (`kneemesh_mesh`, `run_febio`),
-   so the Kamiak profile's resources apply unchanged.
+   so the Slurm profile's resources apply unchanged.
    Snakemake locks the working directory, so production and sub-workflows run one at a
    time, not in parallel.
 2. **Activity types:** mesh convergence is `verification` and comparison with

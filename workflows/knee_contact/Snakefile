@@ -6,7 +6,7 @@
 # content-addressed blob store, and provenance to the spool (ADR-0008).
 #
 #   uv run snakemake --profile profiles/local            # workstation
-#   uv run snakemake --profile profiles/kamiak           # Slurm on Kamiak
+#   uv run snakemake --profile profiles/slurm            # a Slurm cluster
 #   uv run snakemake --profile profiles/local -n         # dry run: show the plan
 
 import sys

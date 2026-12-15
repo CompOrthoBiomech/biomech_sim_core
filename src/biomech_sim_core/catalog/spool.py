@@ -2,8 +2,8 @@
 
 On the compute node, `SpoolCatalog` is a *write-only* Catalog: every record the
 Tracker would send to Postgres is written instead as one JSON file (validated
-pydantic models) into a spool directory on shared storage (e.g. Kamiak
-/data/lab/<lab>/biomech_sim/spool). Later, `ingest_spool()` - run from the login
+pydantic models) into a spool directory on shared storage (e.g.
+$BIOMECH_SIM_SHARED/biomech_sim/spool). Later, `ingest_spool()` - run from the login
 node, the lab server, or a cron job - replays the records into the real
 catalog and moves each file to `done/`.
 

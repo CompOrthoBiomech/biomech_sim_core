@@ -4,8 +4,8 @@
 - **Date:** 2026-12-03
 
 ## Context
-The lab has a Windows workstation (24 cores, 128 GB) that is reachable over SSH but has no
-scheduler, so Snakemake's Slurm executor (Kamiak) does not fit. Running FEBio there by hand
+A group often has a large workstation (here a Windows machine, 24 cores, 128 GB) that is
+reachable over SSH but has no scheduler, so Snakemake's Slurm executor does not fit. Running FEBio there by hand
 works, but leaves no provenance, so the study and the dashboard cannot use the result. A
 single solve is no faster there than on the owner's workstation; the gains are memory, side
 by side solves, and a free local machine.

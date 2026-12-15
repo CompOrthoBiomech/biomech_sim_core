@@ -160,3 +160,15 @@ def test_guard_off_by_default_and_from_config(tmp_path, ctx):
     storage = {k: str(tmp_path / k) for k in ("blob_root", "spool_dir", "delta_root")}
     cfg = {"study": {"slug": "x", "title": "x"}, "storage": storage, "provenance": {"require_clean_tree": True}}
     assert WorkflowContext.from_config(cfg, workflow_name="t").provenance.require_clean_tree
+
+
+def test_storage_paths_expand_variables_and_refuse_unset_ones(monkeypatch, tmp_path):
+    """config/cluster.yaml's paths come from the site's environment ("Adapting to your site")."""
+    from biomech_sim_core.workflow import expand_path
+
+    monkeypatch.setenv("BIOMECH_SIM_SHARED", str(tmp_path))
+    assert expand_path("$BIOMECH_SIM_SHARED/biomech_sim/blobs") == f"{tmp_path}/biomech_sim/blobs"
+    assert expand_path(".biomech_sim/blobs") == ".biomech_sim/blobs"
+    monkeypatch.delenv("BIOMECH_SIM_SHARED")
+    with pytest.raises(ValueError, match="BIOMECH_SIM_SHARED is not set"):
+        expand_path("${BIOMECH_SIM_SHARED}/biomech_sim/blobs")

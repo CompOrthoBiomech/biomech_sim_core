@@ -46,6 +46,9 @@ mesh-convergence sub-workflow. Then set the subjects, labels and settings in
 `config/config.yaml` and write the FE model in `steps/model_definition.py`. The
 [walkthrough](walkthrough/index.md) shows a complete study built this way.
 
+To run studies on a cluster or a separate solver machine, see [](site.md): paths,
+partitions and host names come from your environment, not from the study repository.
+
 ## Build these docs
 
 ```bash

@@ -12,8 +12,8 @@
   - previews such as the 3-D result viewer.
 - Open question #9 proposed a read-only FastAPI service over the catalog, with a
   browser UI on top, possibly trame.
-- Where would the dashboard run? The blob store is on CougShare (SMB) or Kamiak
-  `/data`, the catalog is Postgres (the host is still open, ADR-0008), and there is no
+- Where would the dashboard run? The blob store is on a campus file share (SMB) or cluster
+  group storage, the catalog is Postgres (the host is still open, ADR-0008), and there is no
   cloud budget. A trame app always has a Python process (state, data reading, VTK) and
   a browser page. The question is where the Python process runs relative to the data.
 - Results are large, but each view needs little of them. Take knee_contact `h0_5`
@@ -41,14 +41,14 @@
    needs it.
 2. **The same code runs two ways:**
    - **Local (first):** the app runs on the user's machine.
-     - Blobs are read from the CougShare mount, in place.
-     - The catalog is reached over VPN, or loaded from study spools until the Postgres
+     - Blobs are read from the share's mount, in place.
+     - The catalog is reached over the campus VPN, or loaded from study spools until the Postgres
        catalog exists.
      - Nothing is copied to the laptop except the bytes being viewed.
    - **Hosted (later):** the app runs on the machine with the catalog and blobs (the
-     WSU ITS VM, ADR-0008). Collaborators need only a browser.
+     central-IT VM, ADR-0008). Collaborators need only a browser.
      - trame's launcher gives each user their own process.
-     - For results still on Kamiak scratch, run it on a node over an SSH tunnel.
+     - For results still on cluster scratch, run it on a node over an SSH tunnel.
 3. **Read only what is shown.**
    - `FebioResult` takes a path or any seekable binary file object, and reads one
      (state, variable) dataset at a time (ADR-0013).
@@ -153,8 +153,8 @@
 - SMB and HTTP add latency per read. That is fine at one dataset per (state, variable).
   It would not be fine for a reader that touches many small datasets, so keep reads
   coarse.
-- The local mode needs the VPN and the CougShare mount. The hosted mode needs the ITS
-  VM (ADR-0008, still open).
+- The local mode needs the VPN and the share's mount. The hosted mode needs the
+  catalog VM (ADR-0008, still open).
 - `pg_trgm` is a Postgres extension that a database superuser must enable once. It
   ships with standard Postgres builds.
 - With no API layer, non-Python tools (e.g. a separate web front end) can't query the

@@ -7,7 +7,6 @@ the provenance is loaded from the study's spool into an in-memory catalog.
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import BinaryIO
@@ -57,7 +56,9 @@ def _config(study_root: Path) -> dict:
 
 
 def _path(study_root: Path, value: str) -> Path:
-    p = Path(os.path.expandvars(os.path.expanduser(value)))
+    from ..workflow import expand_path
+
+    p = Path(expand_path(value))
     return p if p.is_absolute() else study_root / p
 
 

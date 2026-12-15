@@ -16,7 +16,7 @@ package = false
 # uv.lock pins the exact core commit; upgrade deliberately with
 #   uv lock --upgrade-package biomech-sim-core
 biomech-sim-core = { git = "{{ core_source }}", rev = "{{ core_rev }}" }
-# Developing core and study together: use a local checkout instead (the Kamiak
+# Developing core and study together: use a local checkout instead (the Slurm
 # profile refuses to run with this, so production runs stay pinned):
 # biomech-sim-core = { path = "../biomech_sim_core", editable = true }
 

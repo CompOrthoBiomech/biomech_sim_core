@@ -9,7 +9,7 @@ step reads the handle and calls `act.use(artifact)` to get the bytes.
 
   * Handles are tiny, so Snakemake's working directory stays small.
   * Handles carry everything a downstream step needs, so compute nodes never
-    query the catalog (works with the write-only SpoolCatalog on Kamiak).
+    query the catalog (works with the write-only SpoolCatalog on a cluster).
   * Deleting a handle just makes Snakemake re-run that step; the catalog keeps
     the full history either way.
 
@@ -29,7 +29,7 @@ run the next one starts from the results before it (ADR-0019, `runs.py`).
 
 Production runs
 ---------------
-With `provenance: {require_clean_tree: true}` in the config (the Kamiak profile
+With `provenance: {require_clean_tree: true}` in the config (the Slurm profile
 sets it), `register_run` refuses to start unless the workflow repo is a git
 checkout with no uncommitted changes to tracked files *and* biomech_sim_core is
 installed from a pinned source (not an editable/local-path override). Every
@@ -41,6 +41,7 @@ from __future__ import annotations
 import getpass
 import json
 import os
+import re
 import signal
 import threading
 from collections.abc import Iterable, Mapping, Sequence
@@ -183,8 +184,16 @@ class StudyConfig(BioSimModel):
     agreements: list[str] = Field(default_factory=list)
 
 
-def _expand(p: Any) -> Any:
-    return os.path.expandvars(os.path.expanduser(p)) if isinstance(p, str) else p
+def expand_path(p: Any) -> Any:
+    """`~` and `$VARS` in a configured path, e.g. config/cluster.yaml's
+    `$BIOMECH_SIM_SHARED/biomech_sim/blobs`. An unset variable is an error, not a folder
+    literally named `$BIOMECH_SIM_SHARED`."""
+    if not isinstance(p, str):
+        return p
+    out = os.path.expandvars(os.path.expanduser(p))
+    if unset := re.findall(r"\$\{?(\w+)", out):
+        raise ValueError(f"{p!r}: environment variable {', '.join(sorted(set(unset)))} is not set (see 'Adapting to your site' in the docs)")
+    return out
 
 
 class WorkflowContext:
@@ -228,7 +237,7 @@ class WorkflowContext:
 
     @classmethod
     def from_config(cls, config: Mapping[str, Any], workflow_name: str, repo: Path | str = ".") -> WorkflowContext:
-        storage = StorageConfig.model_validate({k: _expand(v) for k, v in config["storage"].items()})
+        storage = StorageConfig.model_validate({k: expand_path(v) for k, v in config["storage"].items()})
         provenance = ProvenanceConfig.model_validate(config.get("provenance") or {})
         remote = RemoteConfig.model_validate(config["remote_febio"]) if config.get("remote_febio") else None
         return cls(
