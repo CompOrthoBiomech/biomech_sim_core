@@ -37,6 +37,8 @@ biomech-sim-dashboard = "biomech_sim_core.dashboard.app:main"
 # The core dev env installs every extra so all of src/ type-checks and tests run.
 # Study/workflow environments install only the extras they need (see workflows/*/pyproject.toml).
 dev = ["biomech-sim-core[all]", "pytest>=8", "ruff>=0.6", "ty>=1.0", "copier>=9"]
+# Sphinx documentation (docs/): uv sync --group dev --group docs; see docs/README.md.
+docs = ["sphinx>=8", "furo>=2025.9", "myst-parser>=4", "autodoc-pydantic>=2.2", "sphinx-copybutton>=0.5", "matplotlib>=3.9"]
 
 [build-system]
 requires = ["uv_build>=0.8.13,<0.10"]

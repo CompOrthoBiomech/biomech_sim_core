@@ -110,7 +110,8 @@ Tensor measures are in `biomech_sim_core.fields` (FEBio's component order is
 xx, yy, zz, xy, yz, xz).
 
 Criterion (`criterion`): for each assessed QoI, region and time point, from a level to the
-next finer one,
+next finer one::
+
   rms (default): the relative change must be <= `tolerance` (the study's, or the metric's
     own): for rms metrics the RMS of the difference relative to the finer level's RMS
     (above); for tail statistics |q_finer - q| / |q_finer|;
@@ -121,6 +122,7 @@ next finer one,
     `replay`) must move <= `gamma.distance` from its finer level's settled position, so
     free solves can be compared directly without `replay`. Tail statistics keep their
     relative change.
+
 Each row's `criterion` and `margin` (<= 1 passes) are in the table, and the summary
 reports each level's lowest gamma pass rate. A level passes when all its assessed QoIs do. The
 production level (the mesh the study actually uses) is "converged" when it passes and every level's FEBio run terminated normally. The
@@ -323,8 +325,8 @@ class GammaCriterion(BioSimModel):
     #: Allowed difference, as a fraction of the finest level's `relative_to` percentile of
     #: |value| over the region.
     value: float = Field(default=0.05, gt=0)
-    #: With `criterion: gamma`: the volume (area) fraction of the compared items that must
-    #: have gamma <= 1 (radiotherapy's usual 95%).
+    #: The volume (area) fraction of the compared items that must have gamma <= 1
+    #: (radiotherapy's usual 95%), with `criterion: gamma`.
     pass_rate: float = Field(default=0.95, gt=0, le=1)
 
 

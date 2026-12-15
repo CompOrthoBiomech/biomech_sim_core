@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
 Digest = Annotated[str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")]
 
 #: Short, URL/path-safe identifier (study slugs, pseudonyms, names).
-Slug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_\-.]{0,127}$")]
+Slug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][-_.a-z0-9]{0,127}$")]
 
 
 def utcnow() -> datetime:

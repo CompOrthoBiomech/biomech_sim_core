@@ -2,7 +2,7 @@
 
 For workstations without a scheduler; a Slurm cluster uses Snakemake's executor instead.
 Needs an SSH alias that logs in without prompts, with PowerShell as the remote shell.
-Everything else (provenance, blobs, catalog) stays on the calling machine:
+Everything else (provenance, blobs, catalog) stays on the calling machine::
 
   probe   which executable, its hash, and which machine
   run     copy the inputs to a job folder -> start the job -> wait -> copy the outputs back,

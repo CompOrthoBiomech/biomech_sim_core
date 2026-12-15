@@ -13,8 +13,10 @@ radial or vertical ones. So for every element:
   horn-to-horn length, measured between the centres of the faces the chord passes
   through.
 
-Local axes use VTK/FEBio hex corner order (nodes 1-8 = indices 0-7):
+Local axes use VTK/FEBio hex corner order (nodes 1-8 = indices 0-7)::
+
   0: local edge 1->2,  1: local edge 1->4,  2: local edge 1->5.
+
 For hex20/hex27 pass the first 8 (corner) nodes.
 """
 

@@ -27,10 +27,12 @@ def segmentation(
 ) -> None:
     """Register a multilabel segmentation as primary data for `subject`.
 
-    `source` documents provenance from outside our system, e.g.
-    {"name": "KneeHub", "url": "https://simtk.org/projects/kneehub", "version": "1.2",
-     "method": "manual", "phi_level": "deidentified"}. It becomes the activity's
-    parameters, so it is queryable later. The original file name is recorded but
+    `source` documents provenance from outside our system, e.g.::
+
+        {"name": "KneeHub", "url": "https://simtk.org/projects/kneehub", "version": "1.2",
+         "method": "manual", "phi_level": "deidentified"}
+
+    It becomes the activity's parameters, so it is queryable later. The original file name is recorded but
     not the full path (paths can leak names/dates and are not provenance).
     """
     suffix = "".join(path.suffixes[-2:]) if path.name.endswith(".nii.gz") else path.suffix

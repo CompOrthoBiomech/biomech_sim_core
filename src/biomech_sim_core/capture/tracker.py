@@ -1,4 +1,4 @@
-"""The Tracker: the one API pipeline code uses to read inputs and write outputs.
+"""The Tracker: the one API pipeline code uses to read inputs and write outputs::
 
     tracker = Tracker(catalog, store, study_id=study.id)
     with tracker.activity("mesh_tibia", "meshing", parameters={"target_edge_mm": 0.8}) as act:

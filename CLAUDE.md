@@ -57,6 +57,10 @@ Read before designing anything: `docs/requirements.md`, `docs/architecture.md`,
 - `uv run pytest` - tests
 - `uv run ruff check . && uv run ruff format .`
 - `uv run ty check` - type check (ty; config in `[tool.ty]`, defaults = real bugs only)
+- Docs (Sphinx, MyST, furo; as kneemesh): `uv sync --group dev --group docs && uv run sphinx-build -W -b html docs docs/_build/html`.
+  The walkthrough (`docs/walkthrough/`) quotes knee_contact's 2026-12-14 record run; its figures come from
+  `uv run python docs/scripts/walkthrough_figures.py workflows/knee_contact`. Docstrings are plain/Markdown-style
+  (`|x|` and trailing `_` are escaped by a hook in `docs/conf.py`); an indented block needs a preceding `::`.
 - `docker compose up -d` - local PostgreSQL
 - Workflow (own uv env): `cd workflows/knee_fe && uv sync &&
   uv run snakemake --profile profiles/local` (FEBio on PATH; demo input via

@@ -18,7 +18,7 @@ Convention (Grood & Suntay 1983), for the femur relative to the tibia:
 The tibia is fixed in space. A chain of three cylindrical joints (tibia -e3- ghost -e2-
 ghost -e1- femur) holds the prescribed rotations and translations; what is not given is
 free. Everything happens in one analysis step, because FEBio's joints do not carry their
-values from one step to the next. The step is divided into `Phase`s, and a degree of
+values from one step to the next. The step is divided into phases (`Phase`), and a degree of
 freedom is either prescribed or free in all of them.
 
 Soft springs between the bones keep a free joint in place until contact and ligaments

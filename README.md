@@ -6,8 +6,12 @@ geometry, meshes, model definitions, simulation results, and logs.
 
 **Status:** early and under active development; interfaces may change between
 releases. Issues, questions, and feedback are welcome on the
-[issue tracker](https://github.com/CompOrthoBiomech/biomech_sim_core/issues). Read [`docs/architecture.md`](docs/architecture.md) first,
-then the decision records in [`docs/adr/`](docs/adr/).
+[issue tracker](https://github.com/CompOrthoBiomech/biomech_sim_core/issues).
+
+**Documentation** (Sphinx, in [`docs/`](docs/)): getting started, a walkthrough of the
+reference knee contact study with its sub-workflows, the architecture, the decision
+records ([`docs/adr/`](docs/adr/)) and the API. Build it with
+`uv sync --group dev --group docs && uv run sphinx-build -W -b html docs docs/_build/html`.
 
 ## The idea in one picture
 
@@ -66,8 +70,8 @@ template/      copier template for a study repo (copier.yml at the root)
 workflows/     reference workflows, run against this checkout
   knee_fe/       demo: synthetic segmentation -> kneemesh -> FEBio -> QoIs
   knee_contact/  hex8 knee with menisci under femoral compression (template's example)
-docs/
-  architecture.md  requirements.md  open-questions.md  adr/
+docs/          Sphinx site: index, getting-started, walkthrough/ (knee_contact), api,
+               architecture.md  requirements.md  open-questions.md  adr/
 ```
 
 ## License
