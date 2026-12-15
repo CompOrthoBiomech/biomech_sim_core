@@ -50,6 +50,8 @@ intersphinx_mapping = {
 
 # Docstrings use `single backticks` for code, as in Markdown.
 default_role = "literal"
+# Untagged code blocks (and docstring `::` blocks) are shown as plain text, not guessed.
+highlight_language = "text"
 
 html_theme = "furo"
 html_title = "biomech_sim_core"

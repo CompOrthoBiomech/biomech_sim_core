@@ -8,7 +8,7 @@ A dry run lists the steps without running them:
 uv run snakemake --profile profiles/remote -n
 ```
 
-```
+```text
 ingest_segmentation → kneemesh_brep → kneemesh_mesh → build_febio_model → run_febio
     → xplt_to_hdf5 → extract_qois → collect_qois
 ```
@@ -23,7 +23,7 @@ plain-Python step, and the step does both ({doc}`../adr/0009-workflow-engine`).
 uv run snakemake --profile profiles/remote
 ```
 
-```
+```text
 biomech_sim_core: workflow run 26a26a05-7a62-4fee-bdb2-4a456d82a462; spool -> .biomech_sim/spool
 ...
 9 of 9 steps (100%) done

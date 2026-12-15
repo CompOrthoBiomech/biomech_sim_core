@@ -15,7 +15,7 @@ spool needs no database, so it works on cluster nodes that cannot reach one
 uv run python -m biomech_sim_core.catalog.spool show .biomech_sim/spool
 ```
 
-```
+```text
 83 records, 32 activities, 207 artifacts
   23:24:47 succeeded ingest_masks                23.7s -> ['2016-08-23-Scene.mrml', 'MANIFEST.sha256', ...]
   23:25:11 succeeded compose_segmentation         0.0s -> ['segmentation']
@@ -40,7 +40,7 @@ The run printed no warning, which means it is a *record* run: the study's tree w
 clean, `biomech_sim_core` was installed from a pinned commit, and the run was not
 marked exploratory. Anything else is a *draft*, and says so when it starts:
 
-```
+```text
 biomech_sim_core: this run is a DRAFT (uncommitted changes; exploratory run); its outputs cannot be cited (ADR-0015)
 ```
 

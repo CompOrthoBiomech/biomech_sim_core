@@ -10,7 +10,7 @@
 | Intake | Orthanc or XNAT + de-id (CTP/DicomEdit) | DICOM with PHI | keep PHI out of research zone (ADR-0006) |
 
 ## Core data model (W3C PROV)
-```
+```text
 Agent ──wasAssociatedWith── Activity ──used(role)──► Artifact
                                ▲                       │
                                └──── wasGeneratedBy ───┘
@@ -23,7 +23,7 @@ ReleaseSignature ──signs──► Release manifest (ADR-0016)
 ## Typical pipeline
 The reference studies' tools, as an example; any stage can use other tools
 (see [](your-tools.md)), and the Tracker records them the same way.
-```
+```text
 [intake / partner]  DICOM ─deidentify─► CT.nrrd ─segment─► labels.nrrd
 [kneemesh]          labels ─assemble─► multilabel.nrrd ─brep─► *.brep / bone surfaces
                            ─mesh─► <structure>.vtu + knee.vtkhdf (named sets, quality)

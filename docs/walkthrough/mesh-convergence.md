@@ -46,7 +46,7 @@ more.
 
 ## The verdict
 
-```
+```text
 mesh convergence knee001: converged (every assessed field has gamma <= 1 on >= 95%
 of its compared volume at the next finer level (0.05 of p99 or 0.05 shift; lowest 95.6%))
 ```

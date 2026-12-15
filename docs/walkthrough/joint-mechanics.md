@@ -44,7 +44,7 @@ blob store, and it starts with a dry run:
 uv run python -m biomech_sim_core.maintenance discard-sources . data/knee001/joint_mechanics
 ```
 
-```
+```text
 data/knee001/joint_mechanics: 1115 of 1115 files are held by ingested artifacts (0.93 GB)
 dry run: nothing deleted (add --execute)
 ```

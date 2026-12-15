@@ -5,7 +5,7 @@ A study is a git repository of its own, generated from this repository's templat
 study; everything generic comes from `biomech_sim_core`, pinned to a commit in its
 `pyproject.toml`.
 
-```
+```text
 knee_contact/
   Snakefile                    production workflow
   workflows/                   sub-workflows: mesh_convergence.smk, flexion.smk, joint_mechanics.smk
